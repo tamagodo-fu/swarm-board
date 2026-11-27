@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import { attention } from "../src/index.ts";
+import type { Store } from "../src/types.ts";
+import { ATT, backends, fakeClock } from "./support/backends.ts";
+
+const DEF = { outcome: "done", acceptance: ["ok"], deliverableForm: "doc" };
+const GOAL = "room/KR1-1";
+
+describe.each(backends)("attention ($name)", (b) => {
+  const it_ = b.skip ? it.skip : it;
+
+  it_("classifies what is asked of you: rev / wait / work / land (mock att())", async () => {
+    const s = await b.open({ landingDelayMs: 0 });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const drafting = await s.createTask(org.id, { title: "drafting" });
+    const defined = await s.createTask(org.id, { title: "defined", definition: DEF, goal: GOAL, attachments: ATT });
+    const backlog = await s.createTask(org.id, { title: "later", state: "Backlog" });
+    expect(attention(drafting)).toBe("work");
+    expect(attention(defined)).toBe("wait");
+    expect(attention(backlog)).toBeNull();
+
+    await s.act(defined.id, "go");
+    expect(attention((await s.getTask(defined.id))!)).toBeNull(); // Todo
+    await s.claimTask(defined.id, { agent: "codex" });
+    expect(attention((await s.getTask(defined.id))!)).toBe("work");
+    await s.openAsk(defined.id, { agent: "codex", kind: "permission", payload: { cmd: "x" } });
+    expect(attention((await s.getTask(defined.id))!)).toBe("wait");
+    await s.act(defined.id, "go");
+    await s.submitForReview(defined.id, "codex", { output: { body: "o" }, effects: [{ kind: "slack.post", target: "C", payload: {} }] });
+    expect(attention((await s.getTask(defined.id))!)).toBe("rev");
+    await s.act(defined.id, "go");
+    expect(attention((await s.getTask(defined.id))!)).toBe("land");
+  });
+});
+
+async function inReview(s: Store, orgId: string, title: string, extra: Parameters<Store["createTask"]>[1] = { title }) {
+  const t = await s.createTask(orgId, { ...extra, title, definition: DEF, goal: GOAL, attachments: ATT, state: "Todo" });
+  await s.claimTask(t.id, { agent: "claude-code" });
+  return s.submitForReview(t.id, "claude-code", { output: { body: title } });
+}
+
+describe.each(backends)("inbox queue ($name)", (b) => {
+  const it_ = b.skip ? it.skip : it;
+
+  it_("lists only what waits on you, one org at a time: asks, then reviews, then definitions", async () => {
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const other = await s.createOrg({ key: "PER", name: "Personal" });
+    await s.createTask(other.id, { title: "other org", definition: DEF, goal: GOAL, attachments: ATT });
+
+    const def = await s.createTask(org.id, { title: "definition", definition: DEF, goal: GOAL, attachments: ATT });
+    await s.createTask(org.id, { title: "still drafting" });
+    clock.advance(1000);
+    const rev = await inReview(s, org.id, "review");
+    clock.advance(1000);
+    const w = await s.createTask(org.id, { title: "working", definition: DEF, goal: GOAL, attachments: ATT, state: "Todo" });
+    await s.claimTask(w.id, { agent: "codex" });
+    const ask = await s.openAsk(w.id, { agent: "codex", kind: "question", payload: { question: "?" } });
+
+    const q = await s.inboxQueue(org.id);
+    expect(q.map((i) => [i.task.title, i.kind])).toEqual([
+      ["working", "ask"],
+      ["review", "review"],
+      ["definition", "definition"],
+    ]);
+    expect(q[0]!.ask?.id).toBe(ask.id);
+    expect(q[0]!.since).toBe(ask.createdAt);
+    expect(q[2]!.since).toBe(def.stateChangedAt);
+    expect((await s.nextInboxItem(org.id))?.task.id).toBe(w.id);
+    expect(rev.state.name).toBe("In Review");
+  });
+
+  it_("puts due-soon items first, then priority, then the longest-waiting", async () => {
+    const clock = fakeClock("2026-11-22T10:00:00.000Z");
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    await inReview(s, org.id, "old low", { title: "", priority: 4 });
+    clock.advance(60_000);
+    await inReview(s, org.id, "new urgent", { title: "", priority: 1 });
+    clock.advance(60_000);
+    await inReview(s, org.id, "newer no priority", { title: "", priority: 0 });
+    clock.advance(60_000);
+    await inReview(s, org.id, "due tomorrow", { title: "", dueDate: "2026-11-23", priority: 4 });
+    await inReview(s, org.id, "due next week", { title: "", dueDate: "2026-11-29" });
+    clock.advance(60_000);
+    await inReview(s, org.id, "old low twin", { title: "", priority: 4 });
+
+    expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual([
+      "due tomorrow",
+      "new urgent",
+      "old low",
+      "old low twin",
+      "newer no priority",
+      "due next week",
+    ]);
+  });
+
+  it_("puts importance before the kind of decision: an urgent definition comes before a low-priority ask", async () => {
+    const clock = fakeClock("2026-11-22T10:00:00.000Z");
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const w = await s.createTask(org.id, { title: "low ask", priority: 4, definition: DEF, goal: GOAL, attachments: ATT, state: "Todo" });
+    await s.claimTask(w.id, { agent: "codex" });
+    await s.openAsk(w.id, { agent: "codex", kind: "question", payload: { question: "?" } });
+    await inReview(s, org.id, "medium review", { title: "", priority: 3 });
+    await s.createTask(org.id, { title: "urgent definition", priority: 1, definition: DEF, attachments: ATT });
+    await s.createTask(org.id, { title: "low definition due today", priority: 4, dueDate: "2026-11-22", definition: DEF, attachments: ATT });
+
+    expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual([
+      "low definition due today",
+      "urgent definition",
+      "medium review",
+      "low ask",
+    ]);
+  });
+
+  it_("a long-overdue item is ranked by importance, not pushed to the top (it is a leftover)", async () => {
+    const clock = fakeClock("2026-11-24T10:00:00.000Z");
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    await s.createTask(org.id, { title: "overdue for a month", priority: 3, dueDate: "2026-10-15", definition: DEF, attachments: ATT });
+    await s.createTask(org.id, { title: "urgent board deck", priority: 1, definition: DEF, attachments: ATT });
+    await s.createTask(org.id, { title: "missed yesterday", priority: 3, dueDate: "2026-11-23", definition: DEF, attachments: ATT });
+
+    expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual(["missed yesterday", "urgent board deck", "overdue for a month"]);
+  });
+
+  it_("later lowers the priority to Low, so the task stops coming back ahead of other work", async () => {
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const a = await s.createTask(org.id, { title: "a", definition: DEF, attachments: ATT, priority: 2 });
+    await s.createTask(org.id, { title: "b", definition: DEF, attachments: ATT, priority: 3 });
+
+    await s.snooze(a.id, new Date(clock.now().getTime() + 3600_000).toISOString());
+    expect((await s.getTask(a.id))!.priority).toBe(4);
+    clock.advance(3601_000);
+    expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual(["b", "a"]);
+  });
+
+  it_("a second later on a Triage task moves it to Backlog, out of the Inbox", async () => {
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const a = await s.createTask(org.id, { title: "a", definition: DEF, attachments: ATT, priority: 2 });
+    const soon = () => new Date(clock.now().getTime() + 1000).toISOString();
+
+    await s.snooze(a.id, soon());
+    expect((await s.getTask(a.id))!.state.name).toBe("Triage");
+    await s.snooze(a.id, soon());
+    expect((await s.getTask(a.id))!.state.name).toBe("Backlog");
+    expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual([]);
+
+    await s.undo(org.id);
+    expect((await s.getTask(a.id))!).toMatchObject({ state: { name: "Triage" }, priority: 4 });
+  });
+
+  it_("snoozed items go to the end until their time comes", async () => {
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const a = await s.createTask(org.id, { title: "a", definition: DEF, goal: GOAL, attachments: ATT });
+    clock.advance(1000);
+    await s.createTask(org.id, { title: "b", definition: DEF, goal: GOAL, attachments: ATT });
+    await s.snooze(a.id, new Date(clock.now().getTime() + 3600_000).toISOString());
+
+    let q = await s.inboxQueue(org.id);
+    expect(q.map((i) => [i.task.title, i.snoozed])).toEqual([
+      ["b", false],
+      ["a", true],
+    ]);
+    clock.advance(3601_000);
+    q = await s.inboxQueue(org.id);
+    expect(q.map((i) => [i.task.title, i.snoozed])).toEqual([
+      ["a", false],
+      ["b", false],
+    ]);
+  });
+
+  it_("is empty when nothing waits on you", async () => {
+    const s = await b.open();
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    expect(await s.nextInboxItem(org.id)).toBeNull();
+  });
+});

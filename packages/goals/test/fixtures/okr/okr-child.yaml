@@ -1,0 +1,20 @@
+# Synthetic team OKR that contributes to root-team.
+version: 2
+date: 2026-11-18
+team: child-team
+parent: root-team
+
+objectives:
+  - id: O1
+    statement: Child releases faster
+    parent_id: O1
+    key-results:
+      - id: KR1-1
+        statement: Three child workflows at ideal speed
+        type: aspirational
+        parent_id: KR1-1
+        milestones: {2027-03: all three at ideal, 2028-03: frozen ones at ideal}
+      - id: KR1-9
+        statement: A KR without a parent KR
+        type: committed
+        milestones: {2027-03: "", 2028-03: ""}

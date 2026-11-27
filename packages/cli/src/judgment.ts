@@ -1,0 +1,148 @@
+// The judgement skill's numbers and proposals (written by the runner's weekly loop under <state>/judgment/):
+// `sb judgment scores` shows the latest score and the trend per judgement; `sb judgment apply` writes an approved
+// proposal into that org's folder, orgs/<key>/judgment/ (the agent of the proposal task runs it). The shipped
+// agents/skills/judgment/ is a template: it is read, never written.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { SwarmBoardError } from "@swarm-board/core";
+import { getTask, resolveOrg, type OpsContext } from "./ops.ts";
+
+export const PROPOSAL_LABEL = "judgment-proposal";
+
+export interface ScoreCell {
+  score: number | null;
+  n: number;
+}
+
+/** The part of the runner's evaluation result the CLI reads. */
+export interface SavedEval {
+  at: string;
+  label: string;
+  since: string;
+  until: string;
+  scores: Record<string, ScoreCell>;
+  usage: { calls: number; costUsd: number };
+}
+
+export interface Proposal {
+  id: string;
+  org: string;
+  createdAt: string;
+  /** The Triage task the person approves or rejects. */
+  task: string;
+  status: "open" | "applied" | "rejected";
+  /** Where an approved proposal is written: the org's own judgement folder. */
+  dir: string;
+  /** The shipped files the org's folder starts from. */
+  template: string;
+  /** skillHash of the skill files the proposal was made against. */
+  baseHash: string;
+  /** Changed files only: name → full new text (front matter included). */
+  files: Record<string, string>;
+  /** The person's words when they rejected it (material for the next proposal). */
+  comments: string[];
+}
+
+/** Every judgement file of the folder (`goal.md` → its full text); SKILL.md is for people, not prompts. */
+export function readSkillFiles(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "SKILL.md").sort()) files[f] = readFileSync(join(dir, f), "utf8");
+  return files;
+}
+
+/** The files an org uses: the template's, each replaced by the org's own file of the same name. */
+export const readOrgSkillFiles = (template: string, orgDir: string | null): Record<string, string> => ({
+  ...readSkillFiles(template),
+  ...(orgDir && existsSync(orgDir) ? readSkillFiles(orgDir) : {}),
+});
+
+/** One hash over the files (what an evaluation or a proposal was made against). */
+export function skillHash(files: Record<string, string>): string {
+  const h = createHash("sha256");
+  for (const [name, text] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) h.update(`${name}\0${text}\0`);
+  return h.digest("hex").slice(0, 16);
+}
+
+const judgmentDir = (stateDir: string, kind: "evals" | "proposals", org: string) => join(stateDir, "judgment", kind, org);
+
+export function loadProposals(stateDir: string, org: string): Proposal[] {
+  try {
+    const dir = judgmentDir(stateDir, "proposals", org);
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Proposal)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export function saveProposal(stateDir: string, p: Proposal): void {
+  const dir = judgmentDir(stateDir, "proposals", p.org);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${p.id}.json`), JSON.stringify(p, null, 2));
+}
+
+export function loadEvalsOf(stateDir: string, org: string): SavedEval[] {
+  try {
+    const dir = judgmentDir(stateDir, "evals", org);
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as SavedEval)
+      .sort((a, b) => a.at.localeCompare(b.at));
+  } catch {
+    return [];
+  }
+}
+
+export interface ScoreRow {
+  judgment: string;
+  latest: ScoreCell;
+  /** The skill in use, oldest first (one per evaluation). */
+  trend: Array<{ at: string; score: number | null }>;
+}
+
+/** The skill in use (label "current"), per judgement: the latest score and every earlier one. */
+export async function scores(ctx: OpsContext, stateDir: string): Promise<{ rows: ScoreRow[]; latest: SavedEval | null }> {
+  const org = await resolveOrg(ctx);
+  const evals = loadEvalsOf(stateDir, org.key).filter((e) => e.label === "current");
+  const latest = evals.at(-1) ?? null;
+  const rows = Object.keys(latest?.scores ?? {}).map((judgment) => ({
+    judgment,
+    latest: latest!.scores[judgment]!,
+    trend: evals.map((e) => ({ at: e.at.slice(0, 10), score: e.scores[judgment]?.score ?? null })),
+  }));
+  return { rows, latest };
+}
+
+/** Writes an approved proposal into the org's judgement folder (`to`, else the proposal's), copying the template's
+ * files there the first time. Refused unless the person went ahead with its task and the rules are still the
+ * ones it was made against. */
+export async function applyProposal(ctx: OpsContext, stateDir: string, id: string, to?: string): Promise<Proposal> {
+  const org = await resolveOrg(ctx);
+  const p = loadProposals(stateDir, org.key).find((x) => x.id === id);
+  if (!p) throw new SwarmBoardError("not_found", `no judgment proposal ${id}`);
+  if (p.status !== "open") throw new SwarmBoardError("invalid_transition", `proposal ${id} is ${p.status}`);
+  const task = await getTask(ctx, p.task);
+  const events = await ctx.store.listEvents(task.id);
+  // The person's latest decision that was not undone must be a go, and the task must still stand on it.
+  const undone = new Set(events.flatMap((e) => (e.type === "undo" && e.undoesEventId ? [e.undoesEventId] : [])));
+  const decisions = events.filter((e) => e.actor.kind === "human" && !undone.has(e.id) && ["approved_definition", "rejected", "archived", "restored"].includes(e.type));
+  if (decisions.at(-1)?.type !== "approved_definition" || task.state.name === "Canceled" || task.state.name === "Triage") {
+    throw new SwarmBoardError("invalid_transition", `the person has not approved ${task.identifier}`);
+  }
+  const dir = resolve(to ?? p.dir);
+  if (dir === resolve(p.template)) throw new SwarmBoardError("validation", `${dir} is the shipped template; it is never written`);
+  const current = readOrgSkillFiles(p.template, dir);
+  if (skillHash(current) !== p.baseHash) throw new SwarmBoardError("conflict", `the rules in ${dir} changed since the proposal was made; it is not applied`);
+  const names = Object.keys(p.files);
+  if (names.some((n) => !/^[a-z-]+\.md$/.test(n) || n === "SKILL.md")) throw new SwarmBoardError("validation", `proposal ${id} names a file outside the judgement files`);
+  mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries({ ...current, ...p.files })) {
+    if (name in p.files || !existsSync(join(dir, name))) writeFileSync(join(dir, name), text);
+  }
+  const applied: Proposal = { ...p, dir, status: "applied" };
+  saveProposal(stateDir, applied);
+  return applied;
+}

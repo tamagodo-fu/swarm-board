@@ -1,0 +1,309 @@
+// Operations shared by the CLI and the MCP server. Each returns plain JSON-able values.
+import {
+  STATE_NAMES,
+  SwarmBoardError,
+  type Ask,
+  type Attachment,
+  type AskKind,
+  type HumanAction,
+  type Org,
+  type Priority,
+  type StateName,
+  type Store,
+  type SubmitInput,
+  type Task,
+} from "@swarm-board/core";
+import { saveArtifacts, type OutputArtifact } from "./artifacts.ts";
+import { runOutputComment, shortRun } from "./run-output.ts";
+import { checkClaims, claimLines, type CheckedClaim, type SubmitClaim } from "./claims.ts";
+
+export interface OpsContext {
+  store: Store;
+  /** Org key or id from --org / SWARM_BOARD_ORG. */
+  org?: string | undefined;
+}
+
+export async function resolveOrg({ store, org }: OpsContext): Promise<Org> {
+  if (org) {
+    const found = await store.getOrg(org);
+    if (!found) throw new SwarmBoardError("not_found", `org ${org} not found`);
+    return found;
+  }
+  const orgs = await store.listOrgs();
+  if (orgs.length === 1) return orgs[0]!;
+  throw new SwarmBoardError(
+    "validation",
+    orgs.length ? "several orgs exist; pass --org or set SWARM_BOARD_ORG" : "no org yet; run `sb orgs create --key KEY --name NAME`",
+  );
+}
+
+export interface ListInput {
+  states?: StateName[];
+  project?: string;
+  goal?: string;
+  delegate?: string;
+  includeCanceled?: boolean;
+}
+
+export async function getTask({ store }: OpsContext, idOrIdentifier: string) {
+  const task = await store.getTask(idOrIdentifier);
+  if (!task) throw new SwarmBoardError("not_found", `task ${idOrIdentifier} not found`);
+  return task;
+}
+
+export async function listTasks(ctx: OpsContext, filter: ListInput = {}) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.listTasks(org.id, filter);
+}
+
+/** "in progress", "InProgress", "in_progress" → "In Progress". */
+export function stateName(s: string): StateName {
+  const found = STATE_NAMES.find((n) => n.toLowerCase().replace(" ", "") === s.toLowerCase().replace(/[\s_-]/g, ""));
+  if (!found) throw new SwarmBoardError("validation", `unknown state ${s} (one of ${STATE_NAMES.join(", ")})`);
+  return found;
+}
+
+// ---------- human operations ----------
+
+/** "a"…"g" or "0"… → option index. */
+export function optionIndex(option: string | number | undefined): number | undefined {
+  if (option === undefined || typeof option === "number") return option;
+  if (/^[a-z]$/i.test(option)) return option.toLowerCase().charCodeAt(0) - 97;
+  if (/^\d+$/.test(option)) return Number(option);
+  throw new SwarmBoardError("validation", `option must be a letter (a, b, …) or an index, got ${option}`);
+}
+
+export async function act(
+  ctx: OpsContext,
+  task: string,
+  action: HumanAction,
+  opts: { comment?: string; option?: string | number; askId?: string } = {},
+) {
+  const t = await getTask(ctx, task);
+  return decided(ctx, await ctx.store.act(t.id, action, { comment: opts.comment, option: optionIndex(opts.option), askId: opts.askId }), opts.comment);
+}
+
+export async function move(ctx: OpsContext, task: string, to: StateName, comment?: string) {
+  const t = await getTask(ctx, task);
+  return decided(ctx, await ctx.store.move(t.id, to, { comment }), comment);
+}
+
+export async function snooze(ctx: OpsContext, task: string, until: string | null, comment?: string) {
+  const t = await getTask(ctx, task);
+  return decided(ctx, until ? await ctx.store.snooze(t.id, until) : await ctx.store.unsnooze(t.id), comment);
+}
+
+/** A decision's comment also stays on the task as the person's comment, right after the decision (nothing when empty). */
+async function decided(ctx: OpsContext, result: Task, comment: string | undefined): Promise<Task> {
+  const text = comment?.trim();
+  if (text) await ctx.store.comment(result.id, text, YOU);
+  return result;
+}
+
+const YOU = { kind: "human", name: "you" } as const;
+
+export async function undo(ctx: OpsContext) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.undo(org.id);
+}
+
+// ---------- agent side ----------
+
+export function agentName(agent: string | undefined): string {
+  if (!agent) throw new SwarmBoardError("validation", "no agent name; pass --agent NAME or set SWARM_BOARD_AGENT");
+  return agent;
+}
+
+export interface ClaimInput {
+  agent: string;
+  /** Without a task, the oldest claimable task delegated to this agent (or to no one). */
+  task?: string;
+  ttlMs?: number;
+  herdrWorkspace?: string;
+  herdrPane?: string;
+  sessionId?: string;
+}
+
+/** Returns null when nothing is claimable. */
+export async function claim(ctx: OpsContext, input: ClaimInput) {
+  const { agent, task, ...opts } = input;
+  let taskId: string;
+  if (task) {
+    taskId = (await getTask(ctx, task)).id;
+  } else {
+    const org = await resolveOrg(ctx);
+    const next = (await ctx.store.listClaimable(org.id)).find((t) => t.delegate === null || t.delegate === agent);
+    if (!next) return null;
+    taskId = next.id;
+  }
+  return ctx.store.claimTask(taskId, { agent, ...opts });
+}
+
+/** Where the agent runs. A run claimed without it (the agent re-claimed by itself) gets it on the next heartbeat. */
+export interface HerdrPlace {
+  herdrWorkspace?: string;
+  herdrPane?: string;
+}
+
+export async function heartbeat(ctx: OpsContext, task: string, agent: string, ttlMs?: number, place: HerdrPlace = {}) {
+  const t = await getTask(ctx, task);
+  const lease = await ctx.store.renewLease(t.id, agent, ttlMs);
+  const run = t.runs.find((r) => r.id === lease.runId);
+  if (run && !run.herdrPane && place.herdrPane) {
+    await ctx.store.updateRun(run.id, { herdrPane: place.herdrPane, herdrWorkspace: run.herdrWorkspace ?? place.herdrWorkspace ?? null });
+  }
+  return lease;
+}
+
+/**
+ * Hands the output in and keeps it on the task as the agent's comment (named after the run), so a later agent can take over.
+ * `artifacts`: files (copied into `<stateDir>/artifacts/<task id>/`) or http(s) URLs, listed on the output.
+ */
+export async function submit(
+  ctx: OpsContext,
+  task: string,
+  agent: string,
+  input: SubmitInput,
+  attach: { artifacts?: readonly string[]; stateDir?: string; claims?: readonly SubmitClaim[] } = {},
+) {
+  const t = await getTask(ctx, task);
+  const runId = t.lease?.runId ?? t.runs.at(-1)?.id ?? "";
+  const refs = attach.artifacts ?? [];
+  let output = input.output;
+  if (attach.claims?.length) {
+    if (!output) throw new SwarmBoardError("validation", "claims need an output (--body)");
+    if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+    output = { ...output, claims: checkClaims(attach.claims) };
+  }
+  if (refs.length) {
+    if (!output) throw new SwarmBoardError("validation", "--artifact needs an output (--body)");
+    if (!attach.stateDir) throw new SwarmBoardError("validation", "no state folder to keep artifacts in (SWARM_BOARD_STATE_DIR)");
+    if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+    output = { ...output, artifacts: saveArtifacts(attach.stateDir, t.id, shortRun(runId), refs) };
+  }
+  const submitted = await ctx.store.submitForReview(t.id, agent, { ...input, output });
+  const text = [output?.to ? `→ ${output.to}` : "", output?.body ?? input.note ?? "", artifactLines(output), claimLines(output?.claims as CheckedClaim[] | undefined)].filter(Boolean).join("\n\n");
+  if (text.trim() && runId) await ctx.store.comment(t.id, runOutputComment(runId, "submitted", text), { kind: "agent", name: agent });
+  return submitted;
+}
+
+function artifactLines(output: SubmitInput["output"]): string {
+  const list = (output?.artifacts ?? []) as OutputArtifact[];
+  return list.map((a) => ("file" in a ? `- 成果物: ${a.file}` : `- 成果物: ${a.url}`)).join("\n");
+}
+
+export interface AskInput {
+  agent: string;
+  kind?: AskKind;
+  /** The question in the agent's words (stored verbatim as payload.question). */
+  question?: string;
+  options?: string[];
+  /** Extra payload fields (e.g. the command a permission ask is about). */
+  payload?: Record<string, unknown>;
+}
+
+/** Open an ask and wait until a human answers it. `timedOut` when `timeoutMs` passes first (the ask stays open). */
+export async function ask(
+  ctx: OpsContext,
+  task: string,
+  input: AskInput,
+  wait: { timeoutMs?: number; pollMs?: number } = {},
+): Promise<{ ask: Ask; timedOut: boolean }> {
+  const t = await getTask(ctx, task);
+  const payload: Record<string, unknown> = { ...input.payload };
+  if (input.question !== undefined) payload.question = input.question;
+  if (input.options?.length) payload.options = input.options.map((label) => ({ label }));
+  const opened = await ctx.store.openAsk(t.id, {
+    agent: input.agent,
+    kind: input.kind ?? "question",
+    payload,
+    runId: t.lease?.agent === input.agent ? t.lease.runId : null,
+  });
+  const deadline = wait.timeoutMs === undefined ? Infinity : Date.now() + wait.timeoutMs;
+  const pollMs = wait.pollMs ?? 1000;
+  for (;;) {
+    const current = (await ctx.store.getAsk(opened.id))!;
+    if (current.status !== "open") return { ask: current, timedOut: false };
+    if (Date.now() >= deadline) return { ask: current, timedOut: true };
+    await new Promise((r) => setTimeout(r, Math.max(0, Math.min(pollMs, deadline - Date.now()))));
+  }
+}
+
+export async function handoffs(ctx: OpsContext, project?: string) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.listHandoffs(org.id, project);
+}
+
+/** Decision rules and the person's past decisions related to `query`, most related first. */
+export async function rulesSearch(ctx: OpsContext, query: string, opts: { project?: string; limit?: number } = {}) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.searchRules(org.id, query, opts);
+}
+
+/** Flat input shared by `sb tasks create` and the MCP tool. outcome/acceptance/form make the definition. */
+export interface CreateInput {
+  title: string;
+  description?: string;
+  state?: "Triage" | "Backlog" | "Todo";
+  priority?: Priority;
+  dueDate?: string;
+  project?: string;
+  goal?: string;
+  delegate?: string;
+  labels?: string[];
+  outcome?: string;
+  acceptance?: string[];
+  deliverableForm?: string;
+  premises?: string[];
+  attachments?: Attachment[];
+  /** Parent task (id or identifier, e.g. "EX-107"). */
+  parent?: string;
+}
+
+export async function createTask(ctx: OpsContext, input: CreateInput) {
+  const org = await resolveOrg(ctx);
+  const { outcome, acceptance, deliverableForm, parent, ...rest } = input;
+  const definition = outcome || acceptance?.length || deliverableForm
+    ? { outcome: outcome ?? "", acceptance: acceptance ?? [], deliverableForm: deliverableForm ?? "" }
+    : null;
+  const parentId = parent ? (await getTask(ctx, parent)).id : undefined;
+  return ctx.store.createTask(org.id, { ...rest, definition, ...(parentId ? { parentId } : {}) });
+}
+
+/** The agent holding the task rewrites its definition (e.g. to absorb the person's comment on go), and says why. */
+export async function redefine(ctx: OpsContext, task: string, agent: string, input: { outcome?: string; acceptance?: string[]; deliverableForm?: string; reason?: string }) {
+  const t = await getTask(ctx, task);
+  if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+  const before = t.definition ?? { outcome: "", acceptance: [], deliverableForm: "" };
+  const definition = {
+    ...before,
+    outcome: input.outcome ?? before.outcome,
+    acceptance: input.acceptance?.length ? input.acceptance : before.acceptance,
+    deliverableForm: input.deliverableForm ?? before.deliverableForm,
+  };
+  const actor = { kind: "agent", name: agent } as const;
+  const updated = await ctx.store.updateTask(t.id, { definition }, actor);
+  await ctx.store.comment(t.id, `定義を直した${input.reason ? `: ${input.reason}` : ""}`, actor);
+  return updated;
+}
+
+// ---------- goals / inbox / orgs ----------
+
+export async function listGoals(ctx: OpsContext) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.listGoals(org.id);
+}
+
+export async function getGoal(ctx: OpsContext, key: string) {
+  const goal = (await listGoals(ctx)).find((g) => g.key === key);
+  if (!goal) throw new SwarmBoardError("not_found", `goal ${key} not found`);
+  return goal;
+}
+
+export async function inboxNext(ctx: OpsContext) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.nextInboxItem(org.id);
+}
+
+export const listOrgs = ({ store }: OpsContext) => store.listOrgs();
+export const createOrg = ({ store }: OpsContext, input: { key: string; name: string }) => store.createOrg(input);

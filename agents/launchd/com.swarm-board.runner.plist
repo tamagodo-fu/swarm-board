@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template. Replace __NODE__ (absolute node >= 22.18), __SWARM_BOARD_REPO__, __HOME__ and __PATH__
+  (must find herdr, claude, codex, grok and sb). Do NOT add ANTHROPIC_API_KEY: the runner refuses to start agents with it.
+  Install (needs the owner's approval):
+    cp com.swarm-board.runner.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.runner.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.swarm-board.runner</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>__SWARM_BOARD_REPO__/packages/runner/bin/sb-runner.ts</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>SWARM_BOARD_DB</key>
+    <string>__HOME__/.local/state/swarm-board/board.db</string>
+    <key>SWARM_BOARD_STATE_DIR</key>
+    <string>__HOME__/.local/state/swarm-board</string>
+    <key>SWARM_BOARD_ORGS_DIR</key>
+    <string>__SWARM_BOARD_REPO__/orgs</string>
+    <key>SWARM_BOARD_AGENT_GUIDE</key>
+    <string>__SWARM_BOARD_REPO__/agents/guide.md</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>__HOME__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/swarm-board/runner.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/swarm-board/runner.log</string>
+</dict>
+</plist>

@@ -1,0 +1,249 @@
+// Fake `herdr` / `claude` / `codex` executables placed on PATH. Each logs its argv (and the env vars
+// swarm-board passes) as one JSON line, and prints a canned reply.
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export interface Call {
+  bin: string;
+  args: string[];
+  env: Record<string, string | undefined>;
+  /** codex only: the environment its shell commands get. Like Codex 0.171, built from its own config
+   * (`-c shell_environment_policy.set.NAME=VALUE`), not from the pane's environment. */
+  shellEnv?: Record<string, string>;
+  /** claude only: the `--mcp-config` file as it was during the call (permission bits and parsed JSON). */
+  mcpConfig?: { mode: number; json: unknown };
+}
+
+export interface Fakes {
+  root: string;
+  binDir: string;
+  logPath: string;
+  /** Environment for the runner: PATH with the fakes first, the log, and a temp HOME. No ANTHROPIC_API_KEY. */
+  env: Record<string, string>;
+  calls(bin?: string): Call[];
+  /** Replace the reply of a fake (`{ stdout, exitCode }` per argv prefix; `contains`: only when the argv has this text). */
+  reply(bin: string, argvPrefix: string, out: { stdout?: string; exitCode?: number; contains?: string; run?: string }): void;
+  /** The fake herdr's live workspaces and tabs. */
+  herdr(): HerdrWorld;
+  /** Adds a workspace or tab the human made (the runner must not touch it). */
+  seedHerdr(world: HerdrWorld): void;
+  /** What herdr detects in `pane`: an agent ("claude", "codex") and its status, or no agent (null). */
+  setAgent(pane: string, agent: string | null, status?: AgentStatus): void;
+  /** The text at the bottom of `pane` (what `herdr pane read` prints). */
+  setTail(pane: string, text: string): void;
+  /** The human closes the tab of `pane` (outside the runner). */
+  closePane(pane: string): void;
+}
+
+export type AgentStatus = "working" | "blocked" | "idle" | "done" | "unknown";
+
+export interface HerdrWorld {
+  workspaces: Array<{ workspace_id: string; label: string }>;
+  tabs: Array<{
+    tab_id: string;
+    workspace_id: string;
+    label: string;
+    cwd?: string;
+    env?: Record<string, string>;
+    agent?: string | null;
+    agent_status?: AgentStatus;
+    tail?: string;
+    /** Panes split off the tab's first pane (`herdr pane split`). */
+    splits?: Array<{ direction?: string; ratio?: string; cwd?: string }>;
+  }>;
+}
+
+// herdr keeps workspaces and tabs in herdr-world.json (ids like the real one: w9, w9:t1, w9:p1).
+const HERDR_WORLD = `
+function tabOfPane(pane) { return pane.replace(":p", ":t").replace(/\\.\\d+$/, ""); }
+function herdrWorld(dir, args) {
+  const file = path.join(dir, "herdr-world.json");
+  const w = JSON.parse(fs.readFileSync(file, "utf8"));
+  // Like the real herdr: options take their value as the next argument; "--name=value" is an unknown option.
+  const bad = args.find((a) => /^--[a-z-]+=/.test(a));
+  if (bad) { process.stderr.write("unknown option: " + bad + "\\n"); process.exit(2); }
+  const opt = (name) => args.flatMap((a, i) => (a === "--" + name && i + 1 < args.length ? [args[i + 1]] : []));
+  const vars = () => Object.fromEntries(opt("env").map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
+  const newTab = (ws, label) => {
+    w.next[ws] = (w.next[ws] || 0) + 1;
+    const n = w.next[ws];
+    const tab = { tab_id: ws + ":t" + n, workspace_id: ws, label, cwd: opt("cwd")[0], env: vars() };
+    w.tabs.push(tab);
+    return { tab: { tab_id: tab.tab_id, workspace_id: ws, label }, root_pane: { pane_id: ws + ":p" + n, tab_id: tab.tab_id } };
+  };
+  const [group, verb] = args;
+  let result = { type: "ok" };
+  if (group === "pane" && verb === "split") {
+    const tab = w.tabs.find((t) => t.tab_id === tabOfPane(args[2]));
+    if (!tab) return { error: { code: "pane_not_found", message: "pane " + args[2] + " not found" } };
+    tab.splits = [...(tab.splits || []), { direction: opt("direction")[0], ratio: opt("ratio")[0], cwd: opt("cwd")[0] }];
+    const id = args[2] + "." + tab.splits.length;
+    fs.writeFileSync(file, JSON.stringify(w));
+    return { id: "cli:pane:split", result: { type: "pane_info", pane: { pane_id: id, tab_id: tab.tab_id, workspace_id: tab.workspace_id } } };
+  }
+  if (group === "workspace" && verb === "list") result = { type: "workspace_list", workspaces: w.workspaces };
+  else if (group === "workspace" && verb === "create") {
+    const id = "w" + (9 + w.workspaces.length + w.closedWorkspaces);
+    w.workspaces.push({ workspace_id: id, label: opt("label")[0] || "" });
+    result = { workspace: { workspace_id: id }, ...newTab(id, "") };
+  } else if (group === "tab" && verb === "create") result = newTab(opt("workspace")[0], opt("label")[0] || "");
+  else if (group === "tab" && verb === "rename") {
+    const tab = w.tabs.find((t) => t.tab_id === args[2]);
+    if (!tab) return { error: { code: "tab_not_found" } };
+    tab.label = args.slice(3).join(" ");
+  } else if (group === "pane" && verb === "get") {
+    // Like the real herdr: the pane's detected agent (null when none) and its status ("unknown" without an agent).
+    const tab = w.tabs.find((t) => t.tab_id === tabOfPane(args[2]));
+    if (!tab) return { error: { code: "pane_not_found", message: "pane " + args[2] + " not found" } };
+    const agent = tab.agent || null;
+    result = { type: "pane_info", pane: { pane_id: args[2], tab_id: tab.tab_id, workspace_id: tab.workspace_id, agent, agent_status: agent ? tab.agent_status : "unknown" } };
+  } else if (group === "pane" && verb === "read") {
+    // Like the real herdr: the pane's recent terminal text, printed as is (not JSON).
+    const tab = w.tabs.find((t) => t.tab_id === args[2].replace(":p", ":t"));
+    if (!tab) return { error: { code: "pane_not_found", message: "pane " + args[2] + " not found" } };
+    return { text: tab.tail || "" };
+  } else if (group === "tab" && verb === "close") {
+    const tab = w.tabs.find((t) => t.tab_id === args[2]);
+    if (!tab) return { error: { code: "tab_not_found" } };
+    w.tabs = w.tabs.filter((t) => t !== tab);
+    // Closing the last tab closes the workspace, as in herdr.
+    if (!w.tabs.some((t) => t.workspace_id === tab.workspace_id)) {
+      w.workspaces = w.workspaces.filter((x) => x.workspace_id !== tab.workspace_id);
+      w.closedWorkspaces++;
+    }
+  }
+  fs.writeFileSync(file, JSON.stringify(w));
+  return { id: "cli:" + group + ":" + verb, result };
+}
+`;
+
+const SCRIPT = `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const bin = path.basename(process.argv[1]);
+const args = process.argv.slice(2);
+const dir = path.dirname(process.argv[1]);
+const env = {};
+for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_ORG", "SWARM_BOARD_SECRETARY_CALL", "ANTHROPIC_API_KEY"]) env[k] = process.env[k];
+const call = { bin, args, env };
+const mcpAt = args.indexOf("--mcp-config");
+if (mcpAt >= 0) {
+  const file = args[mcpAt + 1];
+  call.mcpConfig = { mode: fs.statSync(file).mode & 0o777, json: JSON.parse(fs.readFileSync(file, "utf8")) };
+}
+if (bin === "codex") {
+  call.shellEnv = {};
+  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
+    const m = args[i] === "-c" && /^shell_environment_policy\\.set\\.([A-Za-z_][A-Za-z0-9_]*)=([\\s\\S]*)$/.exec(args[i + 1] || "");
+    if (!m) continue;
+    // -c values are TOML; a value that does not parse is taken as a plain string.
+    let v = m[2];
+    try { v = JSON.parse(v); } catch {}
+    call.shellEnv[m[1]] = String(v);
+  }
+}
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(call) + "\\n");
+const replies = JSON.parse(fs.readFileSync(path.join(dir, "replies.json"), "utf8"))[bin] || [];
+const joined = args.join(" ");
+const hit = replies.find((r) => joined.startsWith(r.prefix) && (!r.contains || joined.includes(r.contains)));
+if (!hit && bin === "herdr") {
+  // Like the real herdr, "pane run" runs the command in the pane's shell (the tab's --env on top of the
+  // server's environment) and prints nothing when it succeeds.
+  if (args[0] === "pane" && args[1] === "run") {
+    const w = JSON.parse(fs.readFileSync(path.join(dir, "herdr-world.json"), "utf8"));
+    const tab = w.tabs.find((t) => t.tab_id === tabOfPane(args[2]));
+    if (!tab) { process.stderr.write(JSON.stringify({ error: { code: "pane_not_found" } })); process.exit(1); }
+    // A pane keeps a never-ending command (the secretary's tail -F) running on its own; the fake only records it.
+    if (!/^tail /.test(args[3] || "")) require("node:child_process").spawnSync("/bin/sh", ["-c", args.slice(3).join(" ")], { env: { ...process.env, ...tab.env }, stdio: "ignore" });
+    process.exit(0);
+  }
+  const out = herdrWorld(dir, args);
+  if (out.text !== undefined) { process.stdout.write(out.text); process.exit(0); }
+  (out.error ? process.stderr : process.stdout).write(JSON.stringify(out));
+  process.exit(out.error ? 1 : 0);
+}
+// A reply may first run a command, as the model's tool call would (e.g. the secretary's sb).
+if (hit && hit.run) require("node:child_process").spawnSync("/bin/sh", ["-c", hit.run], { env: process.env, stdio: "ignore" });
+if (hit && hit.stdout) process.stdout.write(hit.stdout);
+process.exit(hit && hit.exitCode ? hit.exitCode : 0);
+` + HERDR_WORLD;
+
+
+const DEFAULT_REPLIES: Record<string, Array<{ prefix: string; stdout?: string; exitCode?: number; contains?: string; run?: string }>> = {
+  herdr: [],
+  claude: [
+    {
+      prefix: "-p",
+      // Like the real claude -p --output-format json: an array of messages ending with the result.
+      stdout: JSON.stringify([{ type: "system", subtype: "init", session_id: "sec-session-1" }, { type: "result", session_id: "sec-session-1", result: '{"order":[],"say":""}' }]),
+    },
+  ],
+  codex: [],
+  grok: [],
+};
+
+export function makeFakes(): Fakes {
+  const root = mkdtempSync(join(tmpdir(), "sb-runner-"));
+  const binDir = join(root, "bin");
+  mkdirSync(binDir);
+  const logPath = join(root, "calls.jsonl");
+  writeFileSync(logPath, "");
+  const replies = structuredClone(DEFAULT_REPLIES);
+  const save = () => writeFileSync(join(binDir, "replies.json"), JSON.stringify(replies));
+  save();
+  const worldPath = join(binDir, "herdr-world.json");
+  writeFileSync(worldPath, JSON.stringify({ workspaces: [], tabs: [], next: {}, closedWorkspaces: 0 }));
+  const readWorld = () => JSON.parse(readFileSync(worldPath, "utf8"));
+  for (const bin of Object.keys(DEFAULT_REPLIES)) {
+    const p = join(binDir, bin);
+    writeFileSync(p, SCRIPT);
+    chmodSync(p, 0o755);
+  }
+  return {
+    root,
+    binDir,
+    logPath,
+    env: { PATH: `${binDir}:${process.env.PATH ?? ""}`, FAKE_LOG: logPath, HOME: join(root, "home") },
+    calls(bin) {
+      const all = readFileSync(logPath, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as Call);
+      return bin ? all.filter((c) => c.bin === bin) : all;
+    },
+    reply(bin, prefix, out) {
+      replies[bin] = [{ prefix, ...out }, ...(replies[bin] ?? [])];
+      save();
+    },
+    herdr() {
+      const { workspaces, tabs } = readWorld();
+      return { workspaces, tabs };
+    },
+    seedHerdr(seed) {
+      const w = readWorld();
+      for (const t of seed.tabs) {
+        const n = Number(t.tab_id.split(":t")[1]);
+        w.next[t.workspace_id] = Math.max(w.next[t.workspace_id] ?? 0, n);
+      }
+      writeFileSync(worldPath, JSON.stringify({ ...w, workspaces: [...w.workspaces, ...seed.workspaces], tabs: [...w.tabs, ...seed.tabs] }));
+    },
+    setAgent(pane, agent, status = "working") {
+      const w = readWorld();
+      const tabId = pane.replace(":p", ":t");
+      const tabs = w.tabs.map((t: HerdrWorld["tabs"][number]) => (t.tab_id === tabId ? { ...t, agent, agent_status: status } : t));
+      writeFileSync(worldPath, JSON.stringify({ ...w, tabs }));
+    },
+    setTail(pane, text) {
+      const w = readWorld();
+      const tabId = pane.replace(":p", ":t");
+      const tabs = w.tabs.map((t: HerdrWorld["tabs"][number]) => (t.tab_id === tabId ? { ...t, tail: text } : t));
+      writeFileSync(worldPath, JSON.stringify({ ...w, tabs }));
+    },
+    closePane(pane) {
+      const w = readWorld();
+      const tabId = pane.replace(":p", ":t");
+      writeFileSync(worldPath, JSON.stringify({ ...w, tabs: w.tabs.filter((t: HerdrWorld["tabs"][number]) => t.tab_id !== tabId) }));
+    },
+  };
+}

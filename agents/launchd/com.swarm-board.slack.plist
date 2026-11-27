@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template for the Slack bot (docs/slack-app-setup.md). Replace __NODE__ (absolute node >= 22.18),
+  __SWARM_BOARD_REPO__, __HOME__ and __ORG__ (the key of the org whose Inbox the bot shows).
+  The tokens are NOT written here. They are read at start from ~/.config/swarm-board/slack.env (chmod 600):
+    SLACK_APP_TOKEN=xapp-...
+    SLACK_BOT_TOKEN=xoxb-...
+    SWARM_BOARD_SLACK_USER=U...
+  (SWARM_BOARD_SLACK_ORG is required too; this plist sets it from __ORG__.)
+  Install (needs the owner's approval):
+    cp com.swarm-board.slack.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.slack.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.swarm-board.slack</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>set -a; . "$HOME/.config/swarm-board/slack.env"; set +a; exec __NODE__ __SWARM_BOARD_REPO__/packages/slack/bin/sb-slack.ts</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>SWARM_BOARD_DB</key>
+    <string>__HOME__/.local/state/swarm-board/board.db</string>
+    <key>SWARM_BOARD_STATE_DIR</key>
+    <string>__HOME__/.local/state/swarm-board</string>
+    <key>SWARM_BOARD_SLACK_ORG</key>
+    <string>__ORG__</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>__HOME__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/swarm-board/slack.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/swarm-board/slack.log</string>
+</dict>
+</plist>

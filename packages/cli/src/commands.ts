@@ -1,0 +1,456 @@
+// The `sb` command table: parse options → call an op → value (for --json) + text.
+import type { ParseArgsOptionDescriptor } from "node:util";
+import { SwarmBoardError, type Attachment, type HumanAction, type EffectInput, type Priority, type StateName, type Task } from "@swarm-board/core";
+import type { CliIo } from "./cli.ts";
+import * as ops from "./ops.ts";
+import { init } from "./init.ts";
+import * as reports from "./reports.ts";
+import * as judgment from "./judgment.ts";
+import { defaultStateDir } from "./artifacts.ts";
+import { resolve } from "node:path";
+import type { SubmitClaim } from "./claims.ts";
+import { secretaryCommands } from "./secretary-acts.ts";
+
+export interface Args {
+  values: Record<string, string | boolean | string[] | undefined>;
+  positionals: string[];
+  ctx: ops.OpsContext;
+  io: CliIo;
+}
+export interface Result {
+  value: unknown;
+  text: string;
+  code?: number;
+}
+export interface Command {
+  usage: string;
+  options?: Record<string, ParseArgsOptionDescriptor>;
+  /** Only a person may run it (refused when SWARM_BOARD_AGENT is set; not exposed to agents over MCP by default). */
+  human?: boolean;
+  run(a: Args): Promise<Result>;
+}
+
+const taskLine = (t: Task) => `${t.identifier}\t${t.state.name}\t${t.title}\n`;
+const tasksOut = (tasks: Task[]): Result => ({ value: tasks, text: tasks.map(taskLine).join("") });
+
+function need(a: Args, i: number, what: string): string {
+  const v = a.positionals[i];
+  if (!v) throw new SwarmBoardError("validation", `missing ${what}`);
+  return v;
+}
+
+const str = (a: Args, k: string) => a.values[k] as string | undefined;
+const list = (a: Args, k: string) => a.values[k] as string[] | undefined;
+/** `--commit` refs resolve in `--repo` (default: here); relative `--file` paths from here. */
+function claimsOf(a: Args): SubmitClaim[] {
+  const repo = resolve(str(a, "repo") ?? ".");
+  return [
+    ...(list(a, "commit") ?? []).map((ref): SubmitClaim => ({ kind: "commit", repo, ref })),
+    ...(list(a, "file") ?? []).map((path): SubmitClaim => ({ kind: "file", path: resolve(path) })),
+  ];
+}
+
+const stateName = ops.stateName;
+
+const many = { type: "string", multiple: true } as const;
+const one = { type: "string" } as const;
+const flag = { type: "boolean" } as const;
+
+const agentOf = (a: Args) => ops.agentName(str(a, "agent") ?? a.io.env.SWARM_BOARD_AGENT);
+
+function seconds(a: Args, k: string): number | undefined {
+  const v = str(a, k);
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new SwarmBoardError("validation", `--${k} must be seconds, got ${v}`);
+  return n * 1000;
+}
+
+function parseJson(v: string, what: string): unknown {
+  try {
+    return JSON.parse(v);
+  } catch {
+    throw new SwarmBoardError("validation", `${what} is not JSON: ${v}`);
+  }
+}
+
+/** A bare URL, or `{"url","title","quote"?}`. */
+function attachment(v: string): Attachment {
+  if (!v.trimStart().startsWith("{")) return { url: v, title: v };
+  const a = parseJson(v, "--attachment") as Partial<Attachment>;
+  if (typeof a.url !== "string") throw new SwarmBoardError("validation", "--attachment JSON needs a url");
+  return { url: a.url, title: a.title ?? a.url, ...(a.quote ? { quote: a.quote } : {}) };
+}
+
+/** --workspace / --pane, else what herdr puts in the pane's environment. */
+const herdrPlace = (a: Args): ops.HerdrPlace => ({
+  herdrWorkspace: str(a, "workspace") ?? a.io.env.HERDR_WORKSPACE_ID,
+  herdrPane: str(a, "pane") ?? a.io.env.HERDR_PANE_ID,
+});
+
+/** Exit codes: 0 ok, 1 error, 2 the human said no, 3 nothing to claim, 124 timed out. */
+const ASK_NO = ["denied", "rejected", "canceled"];
+
+const agentCommands: Record<string, Command> = {
+  claim: {
+    usage: "[EX-8] [--agent A] [--ttl SEC] [--workspace W] [--pane P] [--session S] [--json]   (exit 3: nothing to claim)",
+    options: { agent: one, ttl: one, workspace: one, pane: one, session: one },
+    run: async (a) => {
+      const r = await ops.claim(a.ctx, {
+        agent: agentOf(a),
+        task: a.positionals[0],
+        ttlMs: seconds(a, "ttl"),
+        ...herdrPlace(a),
+        sessionId: str(a, "session"),
+      });
+      if (!r) return { value: null, text: "nothing to claim\n", code: 3 };
+      const handoffs = r.handoffs.length ? `\ndecision rules:\n${r.handoffs.map((h) => `- ${h.text}\n`).join("")}` : "";
+      return { value: r, text: `${taskDetail(r.task)}lease until ${r.lease.expiresAt}\n${handoffs}` };
+    },
+  },
+  heartbeat: {
+    usage: "<EX-8> [--agent A] [--ttl SEC] [--workspace W] [--pane P] [--json]",
+    options: { agent: one, ttl: one, workspace: one, pane: one },
+    run: async (a) => {
+      const lease = await ops.heartbeat(a.ctx, need(a, 0, "task"), agentOf(a), seconds(a, "ttl"), herdrPlace(a));
+      return { value: lease, text: `lease until ${lease.expiresAt}\n` };
+    },
+  },
+  submit: {
+    usage:
+      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--effect JSON]… [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
+    options: { agent: one, body: one, to: one, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
+    run: async (a) => {
+      const raw = str(a, "body");
+      const body = raw === "-" ? await a.io.readStdin() : raw;
+      const to = str(a, "to");
+      const t = await ops.submit(a.ctx, need(a, 0, "task"), agentOf(a), {
+        output: body === undefined ? null : { body, ...(to ? { to } : {}) },
+        effects: list(a, "effect")?.map((e) => parseJson(e, "--effect") as EffectInput),
+        premises: list(a, "premise"),
+        note: str(a, "note"),
+      }, { artifacts: list(a, "artifact"), stateDir: defaultStateDir(a.io.env), claims: claimsOf(a) });
+      return taskOut(t);
+    },
+  },
+  ask: {
+    usage:
+      '<EX-8> "question" [--option LABEL]… [--kind question|permission] [--payload JSON] [--agent A] [--timeout SEC] [--json]   (waits; exit 2: no, 124: timeout)',
+    options: { agent: one, option: many, kind: one, payload: one, timeout: one },
+    run: async (a) => {
+      const kind = str(a, "kind") ?? "question";
+      if (kind !== "question" && kind !== "permission") throw new SwarmBoardError("validation", "--kind must be question or permission");
+      const payload = str(a, "payload");
+      const { ask, timedOut } = await ops.ask(
+        a.ctx,
+        need(a, 0, "task"),
+        {
+          agent: agentOf(a),
+          kind,
+          question: a.positionals[1],
+          options: list(a, "option"),
+          payload: payload === undefined ? undefined : (parseJson(payload, "--payload") as Record<string, unknown>),
+        },
+        { timeoutMs: seconds(a, "timeout"), pollMs: a.io.pollMs },
+      );
+      if (timedOut) {
+        a.io.stderr(`timeout: no answer yet (ask ${ask.id} stays open)\n`);
+        return { value: ask, text: "", code: 124 };
+      }
+      const ans = ask.answer;
+      const text = [ans?.text ?? ask.status, ans?.comment && ans.comment !== ans.text ? ans.comment : null].filter(Boolean).join("\n");
+      return { value: ask, text: `${text}\n`, code: ASK_NO.includes(ask.status) ? 2 : 0 };
+    },
+  },
+  handoffs: {
+    usage: "<project> [--json]",
+    run: async (a) => {
+      const hs = await ops.handoffs(a.ctx, need(a, 0, "project"));
+      return { value: hs, text: hs.map((h) => `${h.text}\n`).join("") };
+    },
+  },
+};
+
+const catalogCommands: Record<string, Command> = {
+  "rules search": {
+    usage: '"<words>" [--project P] [--limit N] [--json]',
+    options: { project: one, limit: one },
+    run: async (a) => {
+      const limit = str(a, "limit");
+      if (limit !== undefined && !(Number(limit) > 0)) throw new SwarmBoardError("validation", "--limit must be a positive number");
+      const hits = await ops.rulesSearch(a.ctx, need(a, 0, "words"), { project: str(a, "project"), limit: limit ? Number(limit) : undefined });
+      const line = (h: (typeof hits)[number]) =>
+        h.kind === "rule" ? `rule\t${h.project}\t${h.text}\n` : `decision\t${h.task} ${h.at.slice(0, 10)}\t${h.text}\n`;
+      return { value: hits, text: hits.map(line).join("") };
+    },
+  },
+  "goals list": {
+    usage: "[--json]",
+    run: async (a) => {
+      const goals = await ops.listGoals(a.ctx);
+      return { value: goals, text: goals.map((g) => `${g.key}\t${g.type}\t${g.statement}\n`).join("") };
+    },
+  },
+  "goals get": {
+    usage: "<team/id> [--json]",
+    run: async (a) => {
+      const g = await ops.getGoal(a.ctx, need(a, 0, "goal key"));
+      return { value: g, text: `${g.key}\t${g.type}\t${g.statement}\n` };
+    },
+  },
+  "inbox next": {
+    usage: "[--json]",
+    run: async (a) => {
+      const item = await ops.inboxNext(a.ctx);
+      if (!item) return { value: null, text: "nothing waiting on you\n" };
+      const ask = item.ask ? `\n${JSON.stringify(item.ask.payload, null, 2)}\n` : "";
+      return { value: item, text: `${item.kind}\t${item.task.identifier}\t${item.task.title}\n${ask}` };
+    },
+  },
+  "orgs list": {
+    usage: "[--json]",
+    run: async (a) => {
+      const orgs = await ops.listOrgs(a.ctx);
+      return { value: orgs, text: orgs.map((o) => `${o.key}\t${o.name}\n`).join("") };
+    },
+  },
+  init: {
+    usage:
+      "[--yes] [--key KEY] [--name NAME] [--agent claude-code|codex|grok]… [--internal-domain D]… [--project-root DIR]… [--orgs-dir DIR] [--force] [--json]   (sets up an org: checks prerequisites, writes orgs/<key>/, creates it in the ledger; asks what the flags leave open, --yes takes the defaults)",
+    options: { yes: flag, force: flag, key: one, name: one, agent: many, "internal-domain": many, "project-root": many, "orgs-dir": one },
+    human: true,
+    run: async (a) => {
+      const json = a.values.json === true;
+      if (json && a.values.yes !== true) throw new SwarmBoardError("validation", "--json needs --yes");
+      const io = { env: a.io.env, stdout: json ? () => undefined : a.io.stdout, ask: a.io.ask, nodeVersion: a.io.nodeVersion };
+      const r = await init(a.ctx, io, {
+        yes: a.values.yes === true,
+        force: a.values.force === true,
+        key: str(a, "key"),
+        name: str(a, "name"),
+        agents: list(a, "agent"),
+        internalDomains: list(a, "internal-domain"),
+        projectRoots: list(a, "project-root"),
+        orgsDir: str(a, "orgs-dir"),
+      });
+      // The text is printed as it goes (the checks come before the questions).
+      return { value: r, text: "" };
+    },
+  },
+  "orgs create": {
+    usage: "--key KEY --name NAME [--json]",
+    options: { key: one, name: one },
+    run: async (a) => {
+      const o = await ops.createOrg(a.ctx, { key: str(a, "key") ?? "", name: str(a, "name") ?? "" });
+      return { value: o, text: `${o.key}\t${o.name}\n` };
+    },
+  },
+};
+
+const reportCommands: Record<string, Command> = {
+  kinds: {
+    usage: "[--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json]   (tasks per kind=… label and per source; default: the last 7 days)",
+    options: { since: one, until: one },
+    run: async (a) => {
+      const p = reports.period(str(a, "since"), str(a, "until"));
+      const { kinds, sources } = await reports.kindCounts(a.ctx, p);
+      const table = (head: string, rows: Array<{ filed: number; asks: number; rejected: number; archived: number; done: number; name: string }>) => [
+        `${head}\tfiled\tasks\trejected\tarchived\tdone`,
+        ...rows.map((k) => [k.name, k.filed, k.asks, k.rejected, k.archived, k.done].join("\t")),
+      ];
+      return {
+        value: { ...p, kinds, sources },
+        text: [
+          `${p.since} .. ${p.until}`,
+          ...table("kind", kinds.map((k) => ({ ...k, name: k.kind }))),
+          "",
+          ...table("source", sources.map((s) => ({ ...s, name: s.source }))),
+          "",
+        ].join("\n"),
+      };
+    },
+  },
+  "judgment scores": {
+    usage: "[--json]   (the judgement skill's latest score and trend per judgement, from the weekly evaluation)",
+    run: async (a) => {
+      const { rows, latest } = await judgment.scores(a.ctx, defaultStateDir(a.io.env));
+      if (!latest) return { value: { rows, latest }, text: "no evaluation yet\n" };
+      const fmt = (s: number | null) => (s === null ? "—" : s.toFixed(2));
+      const lines = rows.map((r) => [r.judgment, fmt(r.latest.score), r.latest.n, r.trend.map((t) => `${t.at} ${fmt(t.score)}`).join(" → ")].join("\t"));
+      return {
+        value: { rows, latest: { at: latest.at, since: latest.since, until: latest.until, usage: latest.usage } },
+        text: [`${latest.since} .. ${latest.until} (${latest.usage.calls} cases, $${latest.usage.costUsd})`, "judgment\tscore\tcases\ttrend", ...lines, ""].join("\n"),
+      };
+    },
+  },
+  "judgment apply": {
+    usage: "<proposal id> [--dir DIR] [--json]   (writes the approved proposal into the org's orgs/<key>/judgment/; nothing is committed)",
+    options: { dir: one },
+    run: async (a) => {
+      const to = str(a, "dir");
+      const dir = to ? resolve(to) : undefined;
+      const p = await judgment.applyProposal(a.ctx, defaultStateDir(a.io.env), need(a, 0, "proposal id"), dir);
+      return { value: p, text: `applied ${p.id}: ${Object.keys(p.files).join(", ")} in ${p.dir}\n` };
+    },
+  },
+  "intake usage": {
+    usage: "[--json]   (the intakes' runs and tokens by day and source)",
+    run: async (a) => {
+      const days = await reports.intakeUsage(a.ctx, a.io.env.SWARM_BOARD_STATE_DIR);
+      const rows = days.map((d) => [d.day, d.source, d.runs, d.empty, d.failed, d.messages, d.filed, d.resolved, d.tokens.total, d.costUsd].join("\t"));
+      return { value: days, text: days.length ? ["day\tsource\truns\tempty\tfailed\tmessages\tfiled\tresolved\ttokens\tcost_usd", ...rows, ""].join("\n") : "no records yet\n" };
+    },
+  },
+};
+
+export const COMMANDS: Record<string, Command> = {
+  ...agentCommands,
+  ...catalogCommands,
+  ...secretaryCommands,
+  ...reportCommands,
+  "tasks list": {
+    usage: "[--state S]… [--project P] [--goal G] [--delegate A] [--all] [--json]",
+    options: { state: many, project: one, goal: one, delegate: one, all: { type: "boolean" } },
+    run: async (a) =>
+      tasksOut(
+        await ops.listTasks(a.ctx, {
+          states: list(a, "state")?.map(stateName),
+          project: str(a, "project"),
+          goal: str(a, "goal"),
+          delegate: str(a, "delegate"),
+          includeCanceled: a.values.all === true,
+        }),
+      ),
+  },
+  "tasks create": {
+    usage:
+      "--title T [--state Triage|Backlog|Todo] [--description D] [--priority 0-4] [--due YYYY-MM-DD] [--project P] [--goal G] [--delegate A] [--label L]… [--outcome O --acceptance C… --form F] [--attachment URL|JSON]… [--premise P]… [--parent EX-x] [--json]   (Todo needs definition, goal and an attachment)",
+    options: {
+      title: one, state: one, description: one, priority: one, due: one, project: one, goal: one, delegate: one,
+      label: many, outcome: one, acceptance: many, form: one, premise: many, attachment: many, parent: one,
+    },
+    run: async (a) => {
+      const state = str(a, "state");
+      const t = await ops.createTask(a.ctx, {
+        title: str(a, "title") ?? "",
+        description: str(a, "description"),
+        state: state ? (stateName(state) as ops.CreateInput["state"]) : undefined,
+        priority: str(a, "priority") === undefined ? undefined : (Number(str(a, "priority")) as Priority),
+        dueDate: str(a, "due"),
+        project: str(a, "project"),
+        goal: str(a, "goal"),
+        delegate: str(a, "delegate"),
+        labels: list(a, "label"),
+        outcome: str(a, "outcome"),
+        acceptance: list(a, "acceptance"),
+        deliverableForm: str(a, "form"),
+        premises: list(a, "premise"),
+        attachments: list(a, "attachment")?.map(attachment),
+        parent: str(a, "parent"),
+      });
+      return { value: t, text: taskLine(t) };
+    },
+  },
+  "tasks redefine": {
+    usage: "<EX-8> [--outcome O] [--acceptance C]… [--form F] [--reason R] [--agent A] [--json]   (the agent holding the task rewrites its definition)",
+    options: { outcome: one, acceptance: many, form: one, reason: one, agent: one },
+    run: async (a) => {
+      const t = await ops.redefine(a.ctx, need(a, 0, "task"), agentOf(a), {
+        outcome: str(a, "outcome"),
+        acceptance: list(a, "acceptance"),
+        deliverableForm: str(a, "form"),
+        reason: str(a, "reason"),
+      });
+      return { value: t, text: taskLine(t) };
+    },
+  },
+  "tasks go": actCommand("go", "<EX-8> [--comment C] [--option a|0] [--ask ASK_ID] [--json]"),
+  "tasks reject": actCommand("reject", "<EX-8> [--comment C] [--ask ASK_ID] [--json]"),
+  "tasks archive": actCommand("archive", "<EX-8> [--comment C] [--json]"),
+  "tasks done": actCommand("done", "<EX-8> [--comment C] [--json]"),
+  "tasks move": {
+    human: true,
+    usage: "<EX-8> <state> [--comment C] [--json]",
+    options: { comment: one },
+    run: async (a) => taskOut(await ops.move(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), str(a, "comment"))),
+  },
+  "tasks snooze": {
+    human: true,
+    usage: "<EX-8> --until ISO | --clear [--comment C] [--json]",
+    options: { until: one, clear: { type: "boolean" }, comment: one },
+    run: async (a) => {
+      const until = str(a, "until");
+      if (!until && !a.values.clear) throw new SwarmBoardError("validation", "pass --until ISO or --clear");
+      return taskOut(await ops.snooze(a.ctx, need(a, 0, "task"), until ?? null, str(a, "comment")));
+    },
+  },
+  "tasks undo": {
+    human: true,
+    usage: "[--json]",
+    run: async (a) => {
+      const r = await ops.undo(a.ctx);
+      return { value: r, text: `undid ${r.undone.type}${r.task ? ` on ${r.task.identifier} (now ${r.task.state.name})` : ""}\n` };
+    },
+  },
+  "tasks model": {
+    human: true,
+    usage: "<EX-8> sonnet|opus [--json]   (the model of the task's next Claude Code pane; Fable is not used for workers)",
+    run: async (a) => {
+      const model = need(a, 1, "model");
+      if (model !== "sonnet" && model !== "opus") throw new SwarmBoardError("validation", `model must be sonnet or opus, got ${model}`);
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const e = await a.ctx.store.comment(t.id, `pane のモデル: ${model}`);
+      return { value: e, text: `${t.identifier}: next pane on ${model}\n` };
+    },
+  },
+  "tasks effort": {
+    human: true,
+    usage: "<EX-8> low|medium|high|xhigh [--json]   (the effort of the task's next Claude Code pane)",
+    run: async (a) => {
+      const effort = need(a, 1, "effort");
+      if (!["low", "medium", "high", "xhigh"].includes(effort)) throw new SwarmBoardError("validation", `effort must be low, medium, high or xhigh, got ${effort}`);
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const e = await a.ctx.store.comment(t.id, `pane の effort: ${effort}`);
+      return { value: e, text: `${t.identifier}: next pane with effort ${effort}\n` };
+    },
+  },
+  "tasks get": {
+    usage: "<EX-8> [--history] [--json]   (--history: comments and what happened, oldest first)",
+    options: { history: { type: "boolean" } },
+    run: async (a) => {
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      if (a.values.history !== true) return { value: t, text: taskDetail(t) };
+      const history = await a.ctx.store.listEvents(t.id);
+      const lines = history.map((e) => `${e.createdAt.slice(0, 16)}\t${e.type}\t${e.actor.name}\t${e.body}`.trimEnd());
+      return { value: { ...t, history }, text: `${taskDetail(t)}\nhistory:\n${lines.join("\n")}\n` };
+    },
+  },
+};
+
+function taskOut(t: Task): Result {
+  return { value: t, text: taskLine(t) };
+}
+
+function actCommand(action: HumanAction, usage: string): Command {
+  return {
+    human: true,
+    usage,
+    options: { comment: one, option: one, ask: one },
+    run: async (a) =>
+      taskOut(await ops.act(a.ctx, need(a, 0, "task"), action, { comment: str(a, "comment"), option: str(a, "option"), askId: str(a, "ask") })),
+  };
+}
+
+function taskDetail(t: Task): string {
+  const lines = [
+    `${t.identifier}  ${t.title}`,
+    `state: ${t.state.name}${t.landing ? " (landing)" : ""}  priority: ${t.priority}  project: ${t.project ?? "-"}  goal: ${t.goal ?? "-"}  delegate: ${t.delegate ?? "-"}`,
+  ];
+  if (t.description) lines.push("", t.description);
+  if (t.definition) {
+    lines.push("", `outcome: ${t.definition.outcome}`, `form: ${t.definition.deliverableForm}`);
+    for (const c of t.definition.acceptance) lines.push(`- ${c}`);
+  }
+  if (t.output) lines.push("", `output${t.output.to ? ` → ${t.output.to}` : ""}:`, t.output.body);
+  return lines.join("\n") + "\n";
+}

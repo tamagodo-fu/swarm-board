@@ -1,0 +1,136 @@
+// Slow model jobs of the resident runner (worker J): drafting/judging Triage tasks,
+// and (worker K) the twice-a-day auto close, in its own lane so its long run never holds up triage.
+// They run beside the main tick, so a minutes-long claude -p never delays starting agents.
+import { join } from "node:path";
+import type { Store } from "@swarm-board/core";
+import { createAutoClose } from "./auto-close.ts";
+import { createBundles } from "./bundles.ts";
+import { createCommentOrders } from "./comment-orders.ts";
+import { createOneOnOne } from "./oneonone.ts";
+import type { OneOnOneJob, SlackIntakeJob } from "./org-config.ts";
+import { createSlackIntake } from "./slack-intake.ts";
+import { createSourceIntake, type SourceIntakeJob } from "./source-intake.ts";
+import { createSplits } from "./split.ts";
+import { scoreLine } from "./judgment-eval.ts";
+import { createShapingReview } from "./shaping-review.ts";
+import { run, type Env } from "./exec.ts";
+import { ensureSbShim } from "./runner.ts";
+import { createTriage } from "./triage.ts";
+
+export interface BackgroundOptions {
+  store: Store;
+  org: string;
+  env: Env;
+  stateDir: string;
+  triage?: { model?: string; perTick?: number };
+  /** Pick up the person's Slack mentions and DMs. */
+  slackIntake?: SlackIntakeJob | null;
+  /** Pick up the person's to-dos from Gmail, GitHub, Apple Notes, Drive, Calendar and Gemini meeting notes (one lane each). */
+  intakes?: SourceIntakeJob[];
+  /** File the next business day's 1:1 brief task on weekday evenings. */
+  oneonone?: OneOnOneJob | null;
+  /** Close tasks found finished outside, at 12:00 / 19:00 Japan time. */
+  autoClose?: { hours?: number[]; limit?: number; model?: string } | null;
+  /** Grade triage's week against the person's handling, on Wednesdays. */
+  shapingReview?: { model?: string; hour?: number; project?: string } | null;
+  /** Turn the person's archive / reject comments into tasks when they hold instructions. On unless null. */
+  commentOrders?: { systemProject?: string; model?: string } | null;
+  onAlert?: (message: string) => void;
+  log?: (message: string) => void;
+}
+
+/** worker I's `sb rules search`. Null when it is missing or finds nothing. */
+export function sbRulesSearch(stateDir: string, env: Env, org: string) {
+  return async (text: string): Promise<string | null> => {
+    const query = text.split("\n")[0]!.slice(0, 200);
+    const sb = join(ensureSbShim(stateDir), "sb");
+    const out = await run(sb, ["rules", "search", query, "--limit", "5"], { ...env, SWARM_BOARD_ORG: org }, { timeoutMs: 30_000 }).catch(() => "");
+    return out.trim() || null;
+  };
+}
+
+export function createBackground(opts: BackgroundOptions) {
+  const log = opts.log ?? (() => undefined);
+  const triage = createTriage({
+    store: opts.store,
+    org: opts.org,
+    env: opts.env,
+    stateDir: opts.stateDir,
+    ...opts.triage,
+    rulesSearch: sbRulesSearch(opts.stateDir, opts.env, opts.org),
+    onAlert: opts.onAlert,
+  });
+  const autoClose = opts.autoClose ? createAutoClose({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, ...opts.autoClose, onAlert: opts.onAlert }) : null;
+  const common = { store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, onAlert: opts.onAlert };
+  const intake = opts.slackIntake ? createSlackIntake({ ...common, ...opts.slackIntake }) : null;
+  const oneonone = opts.oneonone ? createOneOnOne({ ...common, ...opts.oneonone }) : null;
+  const splits = createSplits(common);
+  const bundles = createBundles(common);
+  const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
+  const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
+  let busy = false;
+
+  /** A job in its own lane: skipped while its previous run is still going. Never throws. */
+  function lane(name: string, tick: () => Promise<unknown>): () => void {
+    let running = false;
+    return () => {
+      if (running) return;
+      running = true;
+      void tick()
+        .catch((e: unknown) => opts.onAlert?.(`${name}: ${e instanceof Error ? e.message : String(e)}`))
+        .finally(() => (running = false));
+    };
+  }
+  const lanes = [
+    lane("auto close", async () => {
+      const r = await autoClose?.tick();
+      if (r && (r.closed.length || r.proposed.length)) log(`auto-close: ${JSON.stringify(r)}`);
+    }),
+    lane("Slack intake", async () => {
+      const r = await intake?.tick();
+      if (r?.messages) log(`slack-intake: ${JSON.stringify(r)}`);
+    }),
+    lane("shaping", async () => {
+      const filed = await splits.tick();
+      if (filed.length) log(`split: ${JSON.stringify(filed)}`);
+      const made = await bundles.tick();
+      if (made.length) log(`bundles: ${JSON.stringify(made)}`);
+      const reviewed = await review?.tick();
+      if (reviewed) {
+        log(`shaping review: ${JSON.stringify({ metrics: reviewed.metrics, filed: reviewed.filed })}`);
+        log(`judgment scores: ${scoreLine(reviewed.judgment.scores)}${reviewed.judgment.proposal ? ` / proposal: ${scoreLine(reviewed.judgment.proposal)}` : ""}${reviewed.judgment.skipped ? ` (${reviewed.judgment.skipped})` : ""}`);
+      }
+    }),
+    ...(opts.intakes ?? []).map((job) => {
+      const intake = createSourceIntake({ ...common, ...job });
+      return lane(`${job.source} intake`, async () => {
+        const r = await intake.tick();
+        if (r?.items) log(`intake: ${JSON.stringify(r)}`);
+      });
+    }),
+    lane("comment orders", async () => {
+      const filed = await orders?.tick();
+      if (filed?.length) log(`comment-orders: ${JSON.stringify(filed)}`);
+    }),
+    lane("1:1 brief", async () => {
+      const filed = await oneonone?.tick();
+      if (filed) log(`oneonone: ${filed}`);
+    }),
+  ];
+
+  return {
+    triage,
+    /** Starts one round unless the previous one is still running. Never throws. */
+    kick(): void {
+      for (const kick of lanes) kick();
+      if (busy) return;
+      busy = true;
+      void (async () => {
+        const judged = await triage.draft();
+        if (judged.length) log(`triage: ${JSON.stringify(judged)}`);
+      })()
+        .catch((e: unknown) => opts.onAlert?.(`background: ${e instanceof Error ? e.message : String(e)}`))
+        .finally(() => (busy = false));
+    },
+  };
+}

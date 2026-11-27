@@ -1,0 +1,206 @@
+# swarm-board
+
+人の判断を 1 か所に集めて、種類の違う coding agent を何十体も並べて回すための、ローカルで完結する board です。[Vercel Board](https://vercel.com/blog/introducing-vercel-board) と同じく、agent がタスクを取り・進め・報告する台帳を持ちます。swarm-board はそれを手元の SQLite 1 ファイルで動かし、人の承認を流れの真ん中に置きます。
+
+> Vercel とは関係のない個人の OSS です。考え方は参考にしていますが、コードと名前は流用していません。
+
+## なぜ作ったか: 人が律速になる前に、判断の入口を 1 つにする
+
+Claude Code の作者の Boris Cherny は、手元の 5 セッションに web の 5〜10 セッションを足して、並列で Claude を回していると語っています([InfoQ](https://www.infoq.com/news/2026/01/claude-code-creator-workflow))。1 人の orchestrator が 10 体前後を見る運用です。
+
+これを 100 体の規模に広げると、詰まるのは agent ではなく人です。どの pane が何を待っているか、どれを承認したか、何を前に言ったかを、人の頭では追い切れません。swarm-board は、人と最先端の AI の得手不得手を次のように分け、その境目を台帳とプロトコルにしました。
+
+| | 人が得意で、責任を持つこと | AI が得意なこと |
+|---|---|---|
+| 何を作るか | output の定義(何ができたら終わりか)を決める | 定義の下書きを作り、足りない前提を質問にする |
+| 進め方 | — | 調べる・作る・自分で確かめる(受け入れ基準のうち「agent が確かめる」行) |
+| 良し悪し | 出てきた output に FB を返す | FB をそのまま次の指示として読み、直して出し直す |
+| 外への影響 | 送信・投稿・公開を承認する | 送りたい内容を下書きとして出し、承認まで待つ(guard の hook が外への書き込みを止める) |
+| 記憶 | — | 人の過去の判断を「判断ルール」として検索し、同じ質問を繰り返さない |
+
+人の操作は、Inbox に 1 件ずつ並ぶ判断待ちに「進める・棄却・アーカイブ」で答えることだけです。agent が何体いても、人が見る場所は Inbox の 1 つで済みます。
+
+## 全体の構成
+
+```mermaid
+flowchart LR
+  human(("人"))
+
+  subgraph ui["人の入口"]
+    web["Web UI<br/>Inbox / Board / Goals"]
+    slack["Slack bot<br/>(任意)"]
+  end
+
+  subgraph local["手元の Mac"]
+    server["server<br/>(HTTP API・変化の配信)"]
+    store[("台帳<br/>SQLite / Postgres")]
+    runner["runner(常駐)<br/>起動・確保の回収・秘書・取り込み"]
+    subgraph herdr["herdr"]
+      cc["Claude Code"]
+      cx["Codex(任意)"]
+      gk["Grok(任意)"]
+    end
+    orgs["orgs/&lt;org&gt;/<br/>指示・コンテキスト・tools.json"]
+  end
+
+  sources["取り込み元(任意)<br/>Gmail・GitHub・Calendar など"]
+
+  human --> web & slack
+  web <--> server
+  slack <--> store
+  server <--> store
+  runner <--> store
+  runner -- "タスクごとに tab を開いて起動" --> herdr
+  orgs -. "Org の作業環境を渡す" .-> runner
+  cc & cx & gk -- "sb CLI / MCP<br/>claim・heartbeat・ask・submit" --> store
+  sources -. "claude -p で読んで起票" .-> runner
+```
+
+- **台帳(store)** が唯一の正本です。タスク・経緯・質問・承認・判断ルールを全部ここに持ちます。
+- **runner** は常駐して、承認されたタスクを herdr の tab に起動し、心拍が途切れたタスクを戻し、Inbox の変化を秘書に伝えます。
+- **agent** は `sb` CLI(または同じ操作の MCP サーバー)で台帳を読み書きします。agent の種類が違っても、手順は同じです。
+- **Org** は世界を分ける単位です。指示・コンテキスト・外部ツールを `orgs/<org>/` のファイルで持ち、Org をまたいで情報を混ぜません。
+
+## タスクの一生: 人が入るのは 3 か所だけ
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Triage: 起票(人・秘書・取り込み)
+  Triage --> Todo: ① 定義を承認
+  Triage --> Backlog: 後回し
+  Backlog --> Todo
+  Todo --> InProgress: runner が起動(同時実行の空き枠を見て)
+  InProgress --> InProgress: ② 質問に答える(ask)
+  InProgress --> InReview: agent が output を submit
+  InReview --> InProgress: FB つきで差し戻し
+  InReview --> Done: ③ output を承認<br/>(外への送信はここで実行)
+  Done --> [*]
+```
+
+- ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
+- ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
+- ③ **納品前レビュー**: output を見て、承認するか FB を返します。Slack への投稿などの外への書き込みは、承認されてから swarm-board が代わりに実行します(取り消せる猶予つき)。
+
+## パッケージ
+
+| パッケージ | 役割 |
+|---|---|
+| `core` | 台帳。SQLite(既定)と Postgres(共有)で同じ API |
+| `server` | HTTP API と、Web UI への変化の配信 |
+| `web` | Inbox・Board・Goals・Summary の画面(React) |
+| `cli` | `sb` コマンド。人も agent も使う |
+| `mcp` | `sb` と同じ操作を MCP のツールとして出す |
+| `runner` | 常駐の実行役。起動・回収・秘書・定義の下書き・取り込み |
+| `slack` | Inbox を Slack の DM で 1 件ずつ回す bot(任意) |
+| `guard` | Claude Code の hook。外へ書き込むツール呼び出し(メール・投稿・公開・MCP の書き込み)を止め、人への質問に変える |
+| `handoff` | 人の判断を「判断ルール」に蒸留する |
+| `goals` | Org の目標(OKR の yaml)を読み込む |
+
+## 必要なもの
+
+最小構成は、Node・pnpm・herdr・Claude Code の 4 つです。
+
+| 道具 | 版 | 用途 |
+|---|---|---|
+| Node.js | 22.18 以上 | `.ts` をそのまま実行する |
+| pnpm | 11 | 依存の導入 |
+| [herdr](https://github.com/ogulcancelik/herdr) | 0.8 で確認 | runner が agent を tab と pane に起動する |
+| Claude Code | 2.1 で確認 | agent、秘書、定義の下書き、取り込み |
+
+Claude Code は、サブスクリプションのログインで使います。`ANTHROPIC_API_KEY` が設定されていると、runner は agent を起動しません。
+
+次のものは任意です。
+
+| 道具・設定 | 使う場面 |
+|---|---|
+| Codex・Grok | その agent も並べたい時 |
+| Slack アプリ | Inbox を Slack の DM で回したい時(`docs/slack-app-setup.md`) |
+| claude.ai のコネクタ・`gh` | Gmail・GitHub・Calendar などから起票したい時 |
+| Postgres | 台帳をチームで共有したい時 |
+| launchd(macOS) | server・runner・Slack bot を常駐させたい時 |
+
+## はじめかた
+
+clone したフォルダで Claude Code を開き、「セットアップして」と頼むのが一番簡単です。同梱の skill(`.claude/skills/swarm-board-setup/`)が、前提の確認から、試しのタスクを 1 件流すところまでを一緒に進めます。手で進める時は、次の手順のとおりです。
+
+### 1. 最初の Org を用意する
+
+```bash
+git clone https://github.com/tamagodo-fu/swarm-board.git
+cd swarm-board
+pnpm install
+node packages/cli/src/bin.ts init
+```
+
+`sb init` は、前提の確認、`orgs/<key>/` の作成(`instructions.md`・`context/`・`tools.json`)、台帳への Org の登録を 1 回で行います。聞かれるのは、Org のキー・表示名・使う agent・社内のメールドメイン・リポジトリを置くフォルダの 5 つです。社内のメールドメインは、agent が「社外の人が関わるか」を判断する時に使います。空のままなら、本人のメールのドメインが使われます。
+
+質問なしで流す時は、フラグで渡します。
+
+```bash
+node packages/cli/src/bin.ts init --yes --key ACME --name "Acme Inc" \
+  --internal-domain example.com --project-root ~/src
+```
+
+| フラグ | 意味 | 省いた時 |
+|---|---|---|
+| `--key` | Org のキー(英大文字で始まる 10 文字まで)。タスクの番号は `ACME-1` の形になる | 必須 |
+| `--name` | 表示名 | キーと同じ |
+| `--agent` | `claude-code`・`codex`・`grok`(複数可) | `claude-code` |
+| `--internal-domain` | 社内のメールドメイン(複数可) | 本人のメールのドメイン |
+| `--project-root` | タスクの project と同じ名前のリポジトリを探すフォルダ(複数可) | `~/src` |
+| `--force` | 既にある `instructions.md` と `tools.json` を上書きする | 既にあれば止まる |
+
+### 2. 起動する
+
+`sb init` が最後に、使う環境変数と起動のコマンドを表示します。流れは次のとおりです。
+
+```bash
+export SWARM_BOARD_DB="$HOME/.local/state/swarm-board/board.db"
+export SWARM_BOARD_ORGS_DIR="$PWD/orgs"
+export SWARM_BOARD_AGENT_GUIDE="$PWD/agents/guide.md"
+
+pnpm --filter @swarm-board/web build
+node packages/server/src/main.ts            # http://127.0.0.1:4517
+
+# 別の端末で(herdr の中で、同じ環境変数を設定して)
+node packages/runner/bin/sb-runner.ts --org ACME
+```
+
+`SWARM_BOARD_DB` は、server・runner・CLI で必ず同じ値にしてください。省くと、server と CLI が別の台帳を見ます。
+
+### 3. 仕事を足す
+
+Web UI でタスクを作るか、`sb` で起票します。agent が着手するには、タスクの project と同じ名前のフォルダが `--project-root` の下に要ります。
+
+### 機能を足す
+
+`orgs/<key>/tools.json` にキーを足すと、その Org で機能が有効になります。
+
+| キー | 機能 | 詳しくは |
+|---|---|---|
+| `intake.sources` | Gmail・GitHub・Calendar・Drive・Apple Notes・Gemini のメモから起票 | `docs/intake-sources.md` |
+| `slackIntake` | Slack のメンションと DM から起票 | `docs/intake-sources.md` |
+| `autoClose` | 1 日 2 回、誰も作業していないタスクの成果物を読み、終わったもの(URL の根拠つき)を Done にする。取り消せる | `packages/runner/src/org-config.ts` |
+| `shapingReview` | 週に 1 回、その週の数字を数えて判断の skill を採点し、点が上がる改善案だけを Triage に出す | 同上 |
+| `oneonone` | 平日 18 時に、翌営業日の 1on1 の準備のタスクを 1 件起票する | `docs/intake-sources.md` |
+| `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
+| `slack.autoSend`・`slack.prefix` | agent が社内の Slack に自分で送れるようにする。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
+| `goals` | OKR の yaml から Goal を読み込む | `orgs/example/` |
+| `systemProject` | 判断の規則の改善案と、システムへの FB を起票する project。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
+
+判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/skills/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
+
+Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は `agents/launchd/` のテンプレートを見てください。
+
+## いまの制約
+
+- UI と agent への指示は日本語です。
+- 定期ジョブの時刻(週次レビューなど)は日本時間で決め打ちしていて、祝日は扱いません。
+- 取り込みを有効にすると、読んだものに印を付けます。Gmail と GitHub には `read-by-claude` ラベル、Slack には `:atodemimasu:` のリアクションです。
+- 常駐には macOS の launchd を使います(テンプレートは `agents/launchd/`)。Apple Notes の取り込みも macOS 専用です。
+- agent はすべて herdr の pane で動きます。herdr を使わずに起動する経路はありません。
+
+## ライセンス
+
+MIT

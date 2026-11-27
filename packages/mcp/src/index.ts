@@ -1,0 +1,176 @@
+// swarm-board MCP server: the same operations as `sb`, as tools. Results are JSON text.
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { defaultStateDir, ops } from "@swarm-board/cli";
+import { STATE_NAMES, SwarmBoardError, type Store } from "@swarm-board/core";
+import { z } from "zod";
+
+export interface ServerOptions {
+  store: Store;
+  /** SWARM_BOARD_ORG, SWARM_BOARD_AGENT, SWARM_BOARD_MCP_HUMAN. */
+  env: Record<string, string | undefined>;
+  /** How often `ask` re-reads the ask. Default 1000 ms. */
+  pollMs?: number;
+}
+
+const task = z.string().describe('Task identifier ("EX-8") or id');
+const org = z.string().optional().describe("Org key; defaults to SWARM_BOARD_ORG or the only org");
+const agent = z.string().optional().describe("Agent name (claude-code, codex, grok…); defaults to SWARM_BOARD_AGENT");
+const state = z.enum(STATE_NAMES as [string, ...string[]]);
+
+type Handler<A> = (args: A) => Promise<unknown>;
+
+export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
+  const server = new McpServer({ name: "swarm-board", version: "0.1.0" });
+  const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG });
+  const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
+
+  function tool<S extends z.ZodRawShape>(name: string, description: string, shape: S, run: Handler<z.infer<z.ZodObject<S>>>, readOnly = false) {
+    const annotations = readOnly ? { readOnlyHint: true } : { readOnlyHint: false, openWorldHint: false };
+    server.registerTool(name, { description, inputSchema: shape, annotations }, (async (args: z.infer<z.ZodObject<S>>) => {
+      try {
+        return { content: [{ type: "text" as const, text: JSON.stringify((await run(args)) ?? null, null, 2) }] };
+      } catch (e) {
+        if (e instanceof SwarmBoardError) return { isError: true, content: [{ type: "text" as const, text: `${e.code}: ${e.message}` }] };
+        throw e;
+      }
+    }) as never);
+  }
+
+  const read = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: Handler<z.infer<z.ZodObject<S>>>) =>
+    tool(name, description, shape, run, true);
+
+  // ---------- reading ----------
+  read("orgs_list", "List the orgs on this board.", {}, () => ops.listOrgs(ctx()));
+  read(
+    "tasks_list",
+    "List the org's tasks (Linear Issue shape). Canceled tasks are left out unless includeCanceled.",
+    {
+      org,
+      states: z.array(state).optional(),
+      project: z.string().optional(),
+      goal: z.string().optional(),
+      delegate: z.string().optional(),
+      includeCanceled: z.boolean().optional(),
+    },
+    ({ org: o, states, ...filter }) => ops.listTasks(ctx(o), { ...filter, states: states as ops.ListInput["states"] }),
+  );
+  read("tasks_get", "Get one task with its definition, output, asks, runs and effects.", { task }, (a) => ops.getTask(ctx(), a.task));
+  read("goals_list", "List the org's goals (read-only copy of the OKR).", { org }, (a) => ops.listGoals(ctx(a.org)));
+  read("goals_get", "Get one goal by key (<team>/<id>).", { org, key: z.string() }, (a) => ops.getGoal(ctx(a.org), a.key));
+  read("inbox_next", "The one item waiting on the human right now (null when none).", { org }, (a) => ops.inboxNext(ctx(a.org)));
+  read("handoffs", "The project's active handoffs (one-line rules from past decisions).", { org, project: z.string() }, (a) =>
+    ops.handoffs(ctx(a.org), a.project),
+  );
+
+  read(
+    "rules_search",
+    "Before a judgement call (sending outside, choosing between options, when unsure, before asking the human): find the decision rules and the human's past decisions related to the words, most related first. Follow what you find.",
+    { org, query: z.string(), project: z.string().optional(), limit: z.number().int().positive().optional() },
+    (a) => ops.rulesSearch(ctx(a.org), a.query, { project: a.project, limit: a.limit }),
+  );
+
+  // ---------- filing ----------
+  tool(
+    "tasks_create",
+    "File a task. Default state Triage. Todo needs outcome/acceptance/deliverableForm, a goal and at least one attachment.",
+    {
+      org,
+      title: z.string(),
+      description: z.string().optional(),
+      state: z.enum(["Triage", "Backlog", "Todo"]).optional(),
+      priority: z.number().int().min(0).max(4).optional().describe("0 none, 1 urgent, 2 high, 3 medium, 4 low"),
+      dueDate: z.string().optional().describe("YYYY-MM-DD"),
+      project: z.string().optional(),
+      goal: z.string().optional(),
+      delegate: z.string().optional(),
+      labels: z.array(z.string()).optional(),
+      outcome: z.string().optional(),
+      acceptance: z.array(z.string()).optional(),
+      deliverableForm: z.string().optional(),
+      premises: z.array(z.string()).optional(),
+      attachments: z.array(z.object({ url: z.string(), title: z.string(), quote: z.string().optional() })).optional(),
+      parent: z.string().optional().describe("Parent task (identifier, e.g. EX-107): file this as one of its sub-tasks"),
+    },
+    ({ org: o, priority, ...input }) => ops.createTask(ctx(o), { ...input, priority: priority as ops.CreateInput["priority"] }),
+  );
+
+  // ---------- agent side ----------
+  tool(
+    "claim",
+    "Take a task (the oldest claimable one for you when `task` is omitted). Returns task, lease, run and the project's handoffs, or null.",
+    {
+      org,
+      agent,
+      task: task.optional(),
+      ttlSeconds: z.number().positive().optional(),
+      herdrWorkspace: z.string().optional(),
+      herdrPane: z.string().optional(),
+      sessionId: z.string().optional(),
+    },
+    ({ org: o, agent: a, ttlSeconds, ...rest }) =>
+      ops.claim(ctx(o), { ...rest, agent: who(a), ttlMs: ttlSeconds === undefined ? undefined : ttlSeconds * 1000 }),
+  );
+  tool("heartbeat", "Extend your lease on the task.", { task, agent, ttlSeconds: z.number().positive().optional() }, (a) =>
+    ops.heartbeat(ctx(), a.task, who(a.agent), a.ttlSeconds === undefined ? undefined : a.ttlSeconds * 1000),
+  );
+  tool(
+    "submit",
+    "Hand the output in for review (In Progress → In Review). Outside writes go in `effects`; swarm-board sends them after approval.",
+    {
+      task,
+      agent,
+      body: z.string().describe("The output as it will arrive"),
+      to: z.string().optional().describe("Destination in words"),
+      effects: z.array(z.object({ kind: z.string(), target: z.string(), payload: z.record(z.string(), z.unknown()) })).optional(),
+      artifacts: z.array(z.string()).optional().describe("Screenshots / HTML files (absolute paths) or http(s) URLs shown with the output"),
+      claims: z
+        .array(
+          z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("commit"), repo: z.string().describe("Absolute path of the git repo"), ref: z.string() }),
+            z.object({ kind: z.literal("file"), path: z.string().describe("Absolute path") }),
+          ]),
+        )
+        .optional()
+        .describe("Commits and files you made. swarm-board checks each one; if any does not hold, nothing is submitted"),
+      premises: z.array(z.string()).optional(),
+      note: z.string().optional(),
+    },
+    ({ task: t, agent: a, body, to, artifacts, claims, ...rest }) =>
+      ops.submit(ctx(), t, who(a), { ...rest, output: { body, ...(to ? { to } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
+  );
+  tool(
+    "ask",
+    "Ask the human and wait for the answer (for agents without hooks). Returns the ask; `timedOut` is true if timeoutSeconds passed first.",
+    {
+      task,
+      agent,
+      question: z.string(),
+      options: z.array(z.string()).optional(),
+      kind: z.enum(["question", "permission"]).optional(),
+      payload: z.record(z.string(), z.unknown()).optional(),
+      timeoutSeconds: z.number().positive().optional(),
+    },
+    async ({ task: t, agent: a, timeoutSeconds, ...input }) => {
+      const r = await ops.ask(ctx(), t, { ...input, agent: who(a) }, { timeoutMs: timeoutSeconds === undefined ? undefined : timeoutSeconds * 1000, pollMs });
+      return { ...r.ask, timedOut: r.timedOut };
+    },
+  );
+
+  // An agent must not approve its own work: never offer human operations to a server started for an agent.
+  if (env.SWARM_BOARD_MCP_HUMAN === "1" && !env.SWARM_BOARD_AGENT) registerHumanTools(tool, ctx);
+  return server;
+}
+
+/** go / reject / archive / move / snooze / undo — only for a client that acts for the human (SWARM_BOARD_MCP_HUMAN=1). */
+function registerHumanTools(tool: <S extends z.ZodRawShape>(n: string, d: string, s: S, r: Handler<z.infer<z.ZodObject<S>>>) => void, ctx: (o?: string) => ops.OpsContext) {
+  const comment = z.string().optional();
+  tool("tasks_go", "Human: go on the task's current decision (answer ask / approve review / approve definition). A comment on a review sends it back.", {
+    task, comment, option: z.union([z.string(), z.number()]).optional().describe("a, b, … or 0, 1, …"), askId: z.string().optional(),
+  }, (a) => ops.act(ctx(), a.task, "go", a));
+  tool("tasks_reject", "Human: reject the task's current decision.", { task, comment, askId: z.string().optional() }, (a) => ops.act(ctx(), a.task, "reject", a));
+  tool("tasks_done", "Human: mark the task as already finished (Done).", { task, comment }, (a) => ops.act(ctx(), a.task, "done", a));
+  tool("tasks_archive", "Human: archive (cancel) the task.", { task, comment }, (a) => ops.act(ctx(), a.task, "archive", a));
+  tool("tasks_move", "Human: move the task to another column.", { task, state, comment }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment));
+  tool("tasks_snooze", "Human: snooze until an ISO time, or clear with null.", { task, until: z.string().nullable(), comment }, (a) => ops.snooze(ctx(), a.task, a.until, a.comment));
+  tool("tasks_undo", "Human: undo the last human operation in the org.", { org }, (a) => ops.undo(ctx(a.org)));
+}

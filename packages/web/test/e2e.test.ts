@@ -1,0 +1,417 @@
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { closeBrowser, open, type Harness } from "./harness.ts";
+import { GOALS, seed, type Seeded } from "./seed.ts";
+
+let h: Harness;
+let s: Seeded;
+const start = async () => {
+  h = await open(async (store) => (s = await seed(store)));
+  return h.page;
+};
+const stateOf = async (identifier: string) => (await h.store.getTask(identifier))!.state.name;
+const tid = (id: string) => `[data-testid="${id}"]`;
+const current = () => h.page.locator(tid("current"));
+const currentRef = () => current().locator(tid("ref")).textContent();
+const card = (key: string) => h.page.locator(`${tid("card")}[data-key="${key}"]`);
+const lane = (col: string) => h.page.locator(`${tid("lane")}[data-col="${col}"]`);
+const go = (v: "board" | "goals" | "summary" | "queue") => h.page.locator(tid(`nav-${v}`)).click();
+
+afterEach(async () => {
+  expect(h.errors).toEqual([]);
+  await h.close();
+});
+afterAll(closeBrowser);
+
+describe("Inbox", () => {
+  it("URLs in the background open in a new tab, also when the text is clipped", async () => {
+    const page = await start();
+    await expect.poll(currentRef).toContain(s.ask);
+    const drive = "https://drive.google.com/drive/folders/1H9TUAXfe8LsXd7QA_lCdUnBQjPJbFBH7";
+    const t = await h.store.createTask(s.orgId, {
+      title: "KR2 のデータソース参照先を書く", priority: 1, dueDate: new Date().toISOString().slice(0, 10),
+      description: `${"背景".repeat(130)} 地域別の資料(Drive: ${drive})は別のデータソースから作られている。`,
+      definition: { outcome: "o", acceptance: ["c"], deliverableForm: "f" }, attachments: [{ url: "https://example.com/b", title: "b" }],
+    });
+    await expect.poll(() => page.locator(tid("remaining")).textContent()).toContain("あと 5 件");
+    await page.keyboard.press("a");
+    await expect.poll(currentRef).toContain(t.identifier);
+
+    const link = current().locator(`${tid("background")} ${tid("text-link")}`);
+    expect(await link.getAttribute("href")).toBe(drive);
+    expect(await link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("shows one item at a time, asks first", async () => {
+    const page = await start();
+
+    await expect.poll(() => current().count()).toBe(1);
+    expect(await currentRef()).toContain(s.ask);
+    expect(await page.locator(tid("remaining")).textContent()).toContain("あと 4 件");
+    // the list on the left has one row per item, the current one first
+    await expect.poll(() => page.locator(tid("inbox-row")).count()).toBe(4);
+    expect(await page.locator(tid("inbox-row")).first().textContent()).toContain(s.ask);
+  });
+
+  it("a new urgent item does not replace the one you are looking at; it comes right after it", async () => {
+    const page = await start();
+    await expect.poll(currentRef).toContain(s.ask);
+
+    const urgent = await h.store.createTask(s.orgId, {
+      title: "取締役会の資料のレビュー対応", priority: 1, dueDate: new Date().toISOString().slice(0, 10),
+      definition: { outcome: "o", acceptance: ["c"], deliverableForm: "f" }, attachments: [{ url: "https://example.com/b", title: "b" }],
+    });
+    expect((await h.store.nextInboxItem(s.orgId))!.task.id).toBe(urgent.id);
+    await expect.poll(() => page.locator(tid("remaining")).textContent()).toContain("あと 5 件");
+    expect(await currentRef()).toContain(s.ask);
+
+    await page.keyboard.press("a");
+    await expect.poll(currentRef).toContain(urgent.identifier);
+  });
+
+  it("↵ advances the current item and changes the ledger; z puts it back", async () => {
+    const page = await start();
+    await current().waitFor();
+    await page.keyboard.press("a"); // the ask is a question: answer it with "a"
+    await expect.poll(async () => (await h.store.getTask(s.ask))!.asks[0]!.status).toBe("answered");
+    await expect.poll(currentRef).toContain(s.review);
+
+    await page.keyboard.press("Enter"); // approve the review output
+    await expect.poll(() => stateOf(s.review)).not.toBe("In Review");
+    await expect.poll(currentRef).toContain(s.def1);
+
+    await page.keyboard.press("Enter"); // approve the definition
+    await expect.poll(() => stateOf(s.def1)).toBe("Todo");
+    await expect.poll(currentRef).toContain(s.def2);
+    expect(await page.locator(tid("done-line")).count()).toBe(3);
+
+    await page.keyboard.press("z");
+    await expect.poll(() => stateOf(s.def1)).toBe("Triage");
+    await expect.poll(currentRef).toContain(s.def1);
+  });
+
+  it("the go button approves the current item (with its comment)", async () => {
+    const page = await start();
+    await current().waitFor();
+    await page.keyboard.press("l"); // the ask goes to the end; the review output is next
+    await expect.poll(currentRef).toContain(s.review);
+
+    await current().getByRole("textbox", { name: "コメント" }).fill("表を 3 列にして");
+    await current().locator(tid("go")).click();
+
+    await expect.poll(() => stateOf(s.review)).toBe("In Progress");
+    const fb = (await h.store.listEvents((await h.store.getTask(s.review))!.id)).find((e) => e.type === "feedback");
+    expect(fb?.body).toBe("表を 3 列にして");
+  });
+
+  it("d marks the current item as already done", async () => {
+    const page = await start();
+    await current().waitFor();
+    await page.keyboard.press("d");
+    await expect.poll(() => stateOf(s.ask)).toBe("Done");
+    await expect.poll(currentRef).toContain(s.review);
+  });
+
+  it("l puts the current item at the end", async () => {
+    const page = await start();
+    await current().waitFor();
+
+    await page.keyboard.press("l");
+
+    await expect.poll(currentRef).toContain(s.review);
+  });
+
+  it("sends the compose box to the secretary (POST /api/messages)", async () => {
+    const page = await start();
+    await current().waitFor();
+
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await box.fill("EX-1 どうなってる?");
+    await box.press("Enter");
+
+    await expect.poll(async () => (await (await fetch(`${h.server.url}/api/orgs/EX/messages`)).json()).length).toBe(1);
+    await expect.poll(() => page.locator(tid("you-line")).last().textContent()).toContain("EX-1 どうなってる?");
+  });
+
+  it("shows the secretary's reply in the conversation, keeps it after a reload, and opens the task it points to", async () => {
+    const page = await start();
+    await current().waitFor();
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await box.fill(`${s.def2} どうなってる?`);
+    await box.press("Enter");
+    await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).length).toBe(1);
+
+    await h.store.addOrgMessage(s.orgId, { author: "secretary", body: "定義の下書きを待っています", refs: [s.def2] });
+
+    const reply = page.locator(tid("sec-line"), { hasText: "定義の下書きを待っています" });
+    await reply.waitFor();
+    await page.reload();
+    await reply.waitFor();
+    expect(await page.locator(tid("you-line"), { hasText: `${s.def2} どうなってる?` }).count()).toBe(1);
+    await reply.locator(tid("task-ref"), { hasText: s.def2 }).click();
+    await expect.poll(() => page.locator(tid("detail")).textContent()).toContain(s.def2);
+  });
+
+  it("↵ allows a permission ask (it has no options)", async () => {
+    let id = "";
+    h = await open(async (store) => {
+      s = await seed(store);
+      await store.act((await store.getTask(s.ask))!.id, "go", { option: 0 });
+      const t = await store.createTask(s.orgId, {
+        title: "許可を待つタスク", project: "example-hub", delegate: "codex", state: "Todo", priority: 1,
+        attachments: [{ url: "https://example.com/p", title: "p" }],
+        definition: { outcome: "o", acceptance: ["c"], deliverableForm: "f" },
+      });
+      await store.claimTask(t.id, { agent: "codex" });
+      await store.openAsk(t.id, { agent: "codex", kind: "permission", payload: { tool_name: "mcp__cua_repl__js", tool_input: { code: "await cua.getState();" } } });
+      id = t.identifier;
+    });
+    const page = h.page;
+    await expect.poll(currentRef).toContain(id);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await h.store.getTask(id))!.asks[0]!.status).toBe("allowed");
+  });
+});
+
+describe("Board", () => {
+  it("dragging a card changes its state in the ledger", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def1).waitFor();
+
+    await card(s.def1).dragTo(lane("backlog"));
+
+    await expect.poll(() => stateOf(s.def1)).toBe("Backlog");
+    await expect.poll(() => lane("backlog").locator(`${tid("card")}[data-key="${s.def1}"]`).count()).toBe(1);
+    void page;
+  });
+
+  it("the state button on a card moves it, and z undoes the move", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def1).getByRole("button", { name: "Triage" }).click();
+    await page.getByRole("menuitem", { name: "Backlog" }).click();
+
+    await expect.poll(() => stateOf(s.def1)).toBe("Backlog");
+    await expect.poll(() => lane("backlog").locator(`${tid("card")}[data-key="${s.def1}"]`).count()).toBe(1);
+    expect(await page.locator(tid("detail")).count()).toBe(0); // picking a state does not open the card
+
+    await page.keyboard.press("z");
+    await expect.poll(() => stateOf(s.def1)).toBe("Triage");
+  });
+
+  it("the state button works from the keyboard", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def2).getByRole("button", { name: "Triage" }).focus();
+    await page.keyboard.press("Enter");
+    // the menu moves focus to its first item a frame after it opens; a key pressed before that goes to the button
+    const todo = page.getByRole("menuitem", { name: "Todo" });
+    await expect.poll(() => todo.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("End"); // Todo, Backlog, Archived: the last one
+    await page.keyboard.press("Enter");
+
+    await expect.poll(() => stateOf(s.def2)).toBe("Canceled");
+  });
+
+  it("a move a human may not make is explained, and the card stays in its lane", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def1).dragTo(lane("doing"));
+
+    await expect.poll(() => page.getByText("Triage から In Progress へは動かせません").count()).toBe(1);
+    expect(await stateOf(s.def1)).toBe("Triage");
+    expect(await lane("define").locator(`${tid("card")}[data-key="${s.def1}"]`).count()).toBe(1);
+  });
+
+  it("the server's rule (Todo needs a definition) is shown, and the card stays", async () => {
+    const page = await start();
+    await go("board");
+    const c = page.locator(tid("card"), { hasText: "顧客データの権限方針" }); // Triage, no definition yet
+    const key = (await c.getAttribute("data-key"))!;
+    await c.getByRole("button", { name: "Triage" }).click();
+    await page.getByRole("menuitem", { name: "Todo" }).click();
+
+    await expect.poll(() => page.getByText("定義がまだありません").count()).toBe(1);
+    expect(await stateOf(key)).toBe("Triage");
+    // the refusal is the server's 400, which the browser logs: expected here
+    h.errors.splice(h.errors.indexOf("console: Failed to load resource: the server responded with a status of 400 (Bad Request)"), 1);
+  });
+
+  it("a Done card dragged back to Todo is Todo again", async () => {
+    const page = await start();
+    await go("board");
+    const done = lane("done").locator(tid("card")).first();
+    const key = (await done.getAttribute("data-key"))!;
+    expect(await stateOf(key)).toBe("Done");
+
+    await done.dragTo(lane("todo"));
+
+    await expect.poll(() => stateOf(key)).toBe("Todo");
+    await expect.poll(() => page.getByText("完了を取り消して Todo に戻しました").count()).toBe(1);
+  });
+
+  it("the peek's Status is the same state button", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def1).click();
+    const detail = page.locator(tid("detail"));
+    await detail.getByRole("button", { name: "Triage" }).click();
+    await page.getByRole("menuitem", { name: "Todo" }).click();
+
+    await expect.poll(() => stateOf(s.def1)).toBe("Todo");
+  });
+
+  it("a card shows ID, priority and title, with only the goal and the agent below; the rest is in the peek", async () => {
+    const page = await start();
+    await go("board");
+    const c = card(s.def1);
+    await c.waitFor();
+
+    expect(await c.textContent()).toContain(s.def1);
+    expect(await c.locator(tid("card-title")).textContent()).toBe("契約書の確認支援: 最初のチームの担当者との初回打ち合わせを設定する");
+    expect(await c.textContent()).not.toContain("法務の A さんから");
+
+    await c.click();
+    const detail = page.locator(tid("detail"));
+    await expect.poll(() => detail.textContent()).toContain("法務の A さんから");
+  });
+
+  it("Canceled is folded to a count, and Done shows the last 7 days", async () => {
+    const page = await start();
+    await h.store.act((await h.store.getTask(s.def2))!.id, "archive");
+    await go("board");
+
+    await expect.poll(() => page.locator(tid("canceled-count")).textContent()).toContain("1");
+    expect(await card(s.def2).count()).toBe(0);
+    await expect.poll(() => lane("done").locator(tid("card")).count()).toBe(2);
+  });
+
+  it("List shows the same tasks as rows grouped by state, and opens the same peek", async () => {
+    const page = await start();
+    await go("board");
+    await page.locator(tid("layout-list")).click();
+
+    const group = page.locator(`${tid("group")}[data-col="define"]`);
+    await expect.poll(() => group.locator(tid("row")).count()).toBe(3);
+    await group.locator(`${tid("row")}[data-key="${s.def1}"]`).click();
+    await expect.poll(() => page.locator(tid("detail")).textContent()).toContain(s.def1);
+  });
+
+  it("+ adds a task without a goal (chores have none)", async () => {
+    const page = await start();
+    await go("board");
+    const before = (await h.store.listTasks(s.orgId)).length;
+    await lane("define").locator(tid("add")).click();
+    const form = page.locator(tid("add-form"));
+    await form.getByRole("textbox", { name: "タイトル" }).fill("新しいタスク");
+    await form.getByRole("textbox", { name: "根拠の URL" }).fill("https://example.slack.com/archives/C9/p9");
+
+    await form.locator(tid("add-ok")).click();
+    await expect.poll(async () => (await h.store.listTasks(s.orgId)).length).toBe(before + 1);
+    await expect.poll(() => lane("define").locator(tid("card"), { hasText: "新しいタスク" }).count()).toBe(1);
+  });
+
+  it("shows changes made outside the screen (CLI, runner) without reloading", async () => {
+    await start();
+    await go("board");
+    await card(s.def2).waitFor();
+
+    await h.store.move(s.def2, "Backlog");
+
+    await expect.poll(() => lane("backlog").locator(`${tid("card")}[data-key="${s.def2}"]`).count()).toBe(1);
+  });
+
+  it("an instruction to an agent from the peek is sent to the task", async () => {
+    const page = await start();
+    await go("board");
+    const c = page.locator(tid("card"), { hasText: "3 チームの試行" }); // Backlog: does not wait on you
+    const key = (await c.getAttribute("data-key"))!;
+    await c.click();
+    const detail = page.locator(tid("detail"));
+    await detail.getByRole("textbox", { name: "指示" }).fill("3 チームの返事を待たずに始めて");
+    await detail.locator(tid("say")).click();
+
+    await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(key))!.id)).at(-1)!.body).toBe("3 チームの返事を待たずに始めて");
+  });
+});
+
+describe("task shaping on the board", () => {
+  it("shows the model of the task's next Claude Code pane (Sonnet by default) and lets you switch it", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def2).click();
+    const sel = page.getByRole("combobox", { name: "Model" });
+    await sel.waitFor();
+    expect(await sel.textContent()).toContain("sonnet");
+
+    await sel.click();
+    await page.getByRole("option", { name: "opus" }).click();
+
+    await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(s.def2))!.id)).at(-1)!.body).toBe("pane のモデル: opus");
+    await expect.poll(() => page.getByRole("combobox", { name: "Model" }).textContent()).toContain("opus");
+  });
+
+  it("marks a chore bundle on its card with the number of chores in it", async () => {
+    await start();
+    const bundle = await h.store.createTask(s.orgId, { title: "雑務の束: 共有の承認(2 件)", labels: ["chore-bundle", "bundle:共有の承認"] });
+    for (const n of [1, 2]) await h.store.createTask(s.orgId, { title: `共有 ${n}`, parentId: bundle.id, state: "Backlog" });
+    await go("board");
+
+    const c = card(bundle.identifier);
+    await c.waitFor();
+    expect(await c.locator(tid("bundle")).textContent()).toBe("雑務の束 · 2 件");
+  });
+});
+
+describe("agent text is shown as text", () => {
+  it("does not interpret HTML in titles or links", async () => {
+    const page = await start();
+    await h.store.createTask(s.orgId, { title: '<img src=x onerror="window.__xss=1">悪い題', attachments: [{ url: "javascript:alert(1)", title: "<b>src</b>" }] });
+    await go("board");
+
+    const c = page.locator(tid("card"), { hasText: "悪い題" });
+    await c.waitFor();
+    expect(await c.locator(tid("card-title")).textContent()).toBe('<img src=x onerror="window.__xss=1">悪い題');
+    await c.click();
+    const src = page.locator(tid("detail")).locator(tid("source"));
+    expect(await src.getAttribute("href")).toBe("#");
+    expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  });
+});
+
+describe("Goals and Summary", () => {
+  it("shows as many goals as the DB has", async () => {
+    const page = await start();
+    await go("goals");
+
+    await expect.poll(() => page.locator("[data-goal]").count()).toBe((await h.store.listGoals(s.orgId)).length);
+    expect(GOALS.length).toBe(await page.locator("[data-goal]").count());
+  });
+
+  it("Summary shows the week's completed count", async () => {
+    const page = await start();
+    await go("summary");
+
+    await expect.poll(() => page.locator(tid("stat-done")).textContent()).toContain("2");
+  });
+});
+
+describe("Org and help", () => {
+  it("switching the org switches the board", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def1).waitFor();
+
+    await page.locator(tid("org-switch")).getByRole("button").click();
+    await page.getByRole("menuitem", { name: /Personal/ }).click();
+
+    await expect.poll(() => card(s.def1).count()).toBe(0);
+  });
+
+  it("? opens the list of keys", async () => {
+    const page = await start();
+    await current().waitFor();
+    await page.keyboard.press("?");
+    await expect.poll(() => page.locator(tid("help")).isVisible()).toBe(true);
+  });
+});

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { createShapingReview, createTriage } from "../src/index.ts";
+import { world, type World } from "./support.ts";
+
+const TRIAGE = { kind: "system", name: "triage" } as const;
+const RUNNER = { kind: "system", name: "runner" } as const;
+const HOUR = 3600_000;
+
+/** One week of the board: triage's judgements, the person's handling, and two agent runs. */
+async function week(w: World) {
+  const a = await w.store.createTask(w.org.id, { title: "agent 利用の週次集計", goal: "room/KR1-1", priority: 2 });
+  await w.store.comment(a.id, "重要度: High — KR1-1 に効く\nGoal: room/KR1-1", TRIAGE);
+  const b = await w.store.createTask(w.org.id, { title: "経費の申請", priority: 3 });
+  await w.store.comment(b.id, "重要度: Medium — 雑務\nGoal なし(雑務)", TRIAGE);
+  await w.store.updateTask(b.id, { priority: 2 }); // the person raised it
+  const c = await w.store.createTask(w.org.id, { title: "wiki の誤字", priority: 4 });
+  await w.store.move(c.id, "Backlog", { comment: "重要度: Low — 誰も困らない\nGoal なし(雑務)\n(Low なので聞かずに Backlog へ)", actor: TRIAGE });
+
+  const ran = async (model: string, accepted: boolean) => {
+    const t = await w.todo({ title: `${model} の作業`, delegate: "claude-code" });
+    await w.store.claimTask(t.id, { agent: "claude-code", sessionId: `session-${model}` });
+    await w.store.comment(t.id, `claude-code を ${model} で起動 — 既定`, RUNNER);
+    await w.store.submitForReview(t.id, "claude-code", { output: { body: "done" } });
+    await w.store.act(t.id, "go", accepted ? {} : { comment: "表の列が足りない" });
+  };
+  await ran("sonnet", true);
+  await ran("opus", false);
+}
+
+/** The runner's environment, with an orgs folder to write an improvement to. */
+const withOrgs = (w: World) => ({ ...w.fakes.env, SWARM_BOARD_ORGS_DIR: `${w.fakes.root}/orgs` });
+
+const NO_CHANGE = async () => JSON.stringify({ summary: "", files: {} });
+const ANSWER = async () => JSON.stringify({ size: "single", goal: null, priority: 3, work: "other", route: "define", reason: "r" });
+
+const review = (w: World, propose = NO_CHANGE) =>
+  createShapingReview({
+    store: w.store,
+    org: "EX",
+    env: withOrgs(w),
+    stateDir: `${w.fakes.root}/state`,
+    now: () => w.clock.now,
+    tokensOf: () => 1000,
+    improve: { ask: ANSWER, propose },
+  });
+const reviewTasks = async (w: World) => (await w.store.listTasks(w.org.id, { states: ["Triage"] })).filter((t) => t.labels.includes("shaping-review"));
+
+// The world's clock starts on Sunday 2026-11-22, 18:00 Japan time; Wednesday 10:00 is 64 hours later.
+describe("weekly shaping review: how triage's priorities and Goals held up against what the person did", () => {
+  it("on Wednesday counts the week and scores the judgement skill, filing nothing when no rewrite scores higher", async () => {
+    const w = await world();
+    await week(w);
+    w.clock.advance(64 * HOUR);
+
+    const out = await review(w).tick();
+
+    expect(out!.metrics).toEqual({
+      since: "2026-11-18",
+      until: "2026-11-25",
+      inbox: { judged: 2, withGoal: 1 },
+      reprioritized: 1,
+      models: [
+        { model: "opus", tasks: 1, acceptedFirst: 0, tokens: 1000 },
+        { model: "sonnet", tasks: 1, acceptedFirst: 1, tokens: 1000 },
+      ],
+    });
+    expect(out!.filed).toEqual([]);
+    expect(out!.judgment.skipped).toBe("改善案に変更が無かった");
+    expect(await reviewTasks(w)).toEqual([]);
+  });
+
+  it("gives the skill's rewrite to a model call of its own, with no tools", async () => {
+    const w = await world();
+    await week(w);
+    w.clock.advance(64 * HOUR);
+    w.fakes.reply("claude", "-p", { contains: "You improve the rules triage follows", stdout: JSON.stringify({ type: "result", result: JSON.stringify({ summary: "", files: {} }) }) });
+
+    await createShapingReview({ store: w.store, org: "EX", env: withOrgs(w), stateDir: `${w.fakes.root}/state`, now: () => w.clock.now, tokensOf: () => 1000, improve: { ask: ANSWER } }).tick();
+
+    const proposing = w.fakes.calls("claude").filter((c) => c.args.join(" ").includes("You improve the rules triage follows"));
+    expect(proposing).toHaveLength(1);
+    expect(proposing[0]!.args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--model", "sonnet"]));
+  });
+
+  it("runs once a week, and only from Wednesday 10:00 Japan time", async () => {
+    const w = await world();
+    expect(await review(w).tick()).toBeNull();
+    w.clock.advance(64 * HOUR);
+    expect(await review(w).tick()).not.toBeNull();
+    expect(await review(w).tick()).toBeNull();
+  });
+
+  it("is left alone by triage", async () => {
+    const w = await world();
+    w.clock.advance(64 * HOUR);
+    await review(w).tick();
+    const before = w.fakes.calls("claude").length;
+
+    expect(await createTriage({ store: w.store, org: "EX", env: withOrgs(w), stateDir: `${w.fakes.root}/state` }).draft()).toEqual([]);
+    expect(w.fakes.calls("claude")).toHaveLength(before);
+  });
+});

@@ -1,0 +1,235 @@
+// Scoring the judgement skill (step 3): judge the answer key's cases again with a skill and count, per judgement,
+// how well the replies match the person's handling. Exact match for routing / Goal / size / model / effort,
+// nearness for priority (one level off = half) and the definition (character-bigram overlap of its text).
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Definition, Goal, Store } from "@swarm-board/core";
+import { claudeOnce, type ClaudeUsage } from "./claude-once.ts";
+import type { Env } from "./exec.ts";
+import { casesOf, JUDGMENTS, type Judgment, type JudgmentCase } from "./judgment-cases.ts";
+import type { JudgmentSkill } from "./judgment-skill.ts";
+import { parseJsonReply } from "./llm.ts";
+import { parseRoute } from "./secretary.ts";
+import { concordance, dice, secretaryCases, type SecretaryCase } from "./secretary-cases.ts";
+import { secretaryPromptOf } from "./secretary-prompt.ts";
+import { parseDefinition, parseShape } from "./shape.ts";
+import { triagePrompt } from "./triage-prompt.ts";
+
+/** One model call: prompt → reply text (reports its usage). */
+export type Ask = (prompt: string, onUsage: (u: ClaudeUsage) => void) => Promise<string>;
+
+export interface Score {
+  /** Mean of the cases' points, 0-1 (null with no cases). */
+  score: number | null;
+  n: number;
+}
+export type Scores = Record<Judgment, Score>;
+
+export interface CaseResult {
+  task: string;
+  points: Partial<Record<Judgment, number>>;
+  /** What the skill answered (null when the reply could not be read). */
+  reply: Record<string, unknown> | null;
+}
+
+export interface EvalResult {
+  at: string;
+  label: string;
+  skill: string;
+  model: string;
+  since: string;
+  until: string;
+  scores: Scores;
+  usage: { calls: number; costUsd: number; inputTokens: number; outputTokens: number };
+  cases: CaseResult[];
+}
+
+const DAY_MS = 24 * 3600_000;
+const textOf = (d: Definition) => [d.outcome, ...d.acceptance, d.deliverableForm].join("\n");
+
+/** Dice coefficient of the two definitions' character bigrams (0 = nothing shared, 1 = the same text). */
+export const nearness = (a: Definition, b: Definition): number => dice(textOf(a), textOf(b));
+
+/** What triage would record from the reply (after the same priority cap the live triage applies). */
+function readReply(text: string, keyResults: readonly string[]) {
+  const r = parseJsonReply(text);
+  const shape = parseShape(r, keyResults);
+  const p = [1, 2, 3, 4].includes(r.priority as number) ? (r.priority as number) : null;
+  const priority = p !== null && !shape.goal && p <= 2 && !shape.highBecause ? 3 : p;
+  return { r, shape, priority, definition: parseDefinition(r.definition), route: r.route === "just-do" ? "just-do" : "define" };
+}
+
+/** Points per judgement that has a correct answer in the case (0-1). */
+export function pointsFor(c: JudgmentCase, reply: ReturnType<typeof readReply> | null): CaseResult["points"] {
+  const g = c.gold;
+  const p: CaseResult["points"] = {};
+  const exact = (ok: boolean) => (ok ? 1 : 0);
+  if (g.priority) p.priority = reply?.priority == null ? 0 : [1, 0.5][Math.abs(reply.priority - g.priority.value)] ?? 0;
+  if (g.goal) p.goal = exact(!!reply && reply.shape.goal === g.goal.value);
+  if (g.size) p.size = exact(!!reply && reply.shape.size === g.size.value);
+  if (g.routing) p.routing = exact(!!reply && reply.route === g.routing.value);
+  if (g.definition) p.definition = reply?.definition ? nearness(reply.definition, g.definition.value) : 0;
+  if (g.model) p.model = exact(!!reply && (reply.shape.model ?? (reply.shape.work === "other" ? "sonnet" : "opus")) === g.model.value);
+  if (g.effort) p.effort = exact(!!reply && reply.shape.effort === g.effort.value);
+  return p;
+}
+
+/** Points of a secretary case: the route by its answer (the kind, and the task when it names one, or only "not
+ * this kind"); the order by the pairs of handled items it puts the way the person did. */
+export function secretaryPoints(c: SecretaryCase, r: Record<string, unknown> | null): CaseResult["points"] {
+  const p: CaseResult["points"] = {};
+  const g = c.gold;
+  if (g.route) {
+    const route = r ? parseRoute(r.route) : null;
+    const ok = !!route && (g.route.not ? route.kind !== g.route.not : route.kind === g.route.value && (!g.route.task || (route.kind === "task" && route.task === g.route.task)));
+    p["secretary-route"] = ok ? 1 : 0;
+  }
+  if (g.order) {
+    const shown = c.input.views.map((v) => v.identifier);
+    const picked = Array.isArray(r?.order) ? [...new Set((r!.order as unknown[]).filter((x): x is string => typeof x === "string" && shown.includes(x)))] : null;
+    p["secretary-order"] = picked ? concordance([...picked, ...shown.filter((id) => !picked.includes(id))], g.order.value) : 0;
+  }
+  return p;
+}
+
+/** The secretary's prompt for the case, as on a new day's session (the rules included), without lookups. */
+const secretaryCasePrompt = (c: SecretaryCase, skill: JudgmentSkill) =>
+  secretaryPromptOf({ name: c.input.orgName }, c.input.views, c.input.text === null ? { kind: "event" } : { kind: "message", text: c.input.text }, false, c.input.recent, false, skill);
+
+export function scoresOf(results: CaseResult[]): Scores {
+  const out = {} as Scores;
+  for (const j of JUDGMENTS) {
+    const pts = results.flatMap((r) => (r.points[j] === undefined ? [] : [r.points[j]!]));
+    out[j] = { score: pts.length ? Math.round((pts.reduce((a, b) => a + b, 0) / pts.length) * 1000) / 1000 : null, n: pts.length };
+  }
+  return out;
+}
+
+/** The answer key of the org's tasks judged in [since, until): the last judgement of each task that has an answer. */
+export async function collectCases(store: Store, orgId: string, since: string, until: string): Promise<JudgmentCase[]> {
+  const tasks = await store.listTasks(orgId, { includeCanceled: true });
+  const out: JudgmentCase[] = [];
+  for (const t of tasks) {
+    const last = casesOf(t, await store.listEvents(t.id), since, until).filter((c) => Object.keys(c.gold).length).at(-1);
+    if (last) out.push(last);
+  }
+  return out;
+}
+
+/** The start of the period that ends at `until` and is `days` long (YYYY-MM-DD). */
+export const periodStart = (until: string, days: number) => new Date(Date.parse(`${until}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
+
+export async function evaluate(o: {
+  cases: JudgmentCase[];
+  goals: Goal[];
+  skill: JudgmentSkill;
+  ask: Ask;
+  label: string;
+  skillHash: string;
+  model: string;
+  since: string;
+  until: string;
+  now: Date;
+  concurrency?: number;
+  /** The secretary's cases; their results follow triage's in `cases`. */
+  secretary?: SecretaryCase[];
+}): Promise<EvalResult> {
+  const keyResults = o.goals.filter((g) => g.type === "Key Result").map((g) => g.key);
+  const usage = { calls: 0, costUsd: 0, inputTokens: 0, outputTokens: 0 };
+  const onUsage = (u: ClaudeUsage) => {
+    usage.costUsd += u.costUsd ?? 0;
+    usage.inputTokens += u.tokens.input + u.tokens.cacheRead + u.tokens.cacheWrite;
+    usage.outputTokens += u.tokens.output;
+  };
+  const sec = o.secretary ?? [];
+  const total = o.cases.length + sec.length;
+  const results: CaseResult[] = new Array(total);
+  const judge = async (i: number): Promise<CaseResult> => {
+    usage.calls++;
+    if (i >= o.cases.length) {
+      const c = sec[i - o.cases.length]!;
+      const reply = await o.ask(secretaryCasePrompt(c, o.skill), onUsage).then(parseJsonReply).catch(() => null);
+      return { task: c.id, points: secretaryPoints(c, reply), reply };
+    }
+    const c = o.cases[i]!;
+    const prompt = triagePrompt(c.input.task, c.input.events, o.goals, null, c.judgedAt.slice(0, 10), true, o.skill);
+    const reply = await o.ask(prompt, onUsage).then((text) => readReply(text, keyResults)).catch(() => null);
+    return { task: c.task, points: pointsFor(c, reply), reply: reply?.r ?? null };
+  };
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < total; i = next++) results[i] = await judge(i);
+  };
+  await Promise.all(Array.from({ length: o.concurrency ?? 4 }, worker));
+  usage.costUsd = Math.round(usage.costUsd * 10_000) / 10_000;
+  return { at: o.now.toISOString(), label: o.label, skill: o.skillHash, model: o.model, since: o.since, until: o.until, scores: scoresOf(results), usage, cases: results };
+}
+
+/** `claude -p` with no tools and no MCP (the task text comes from outside), on a cheap model. */
+export const claudeAsk = (env: Env, cwd: string, model: string): Ask => (prompt, onUsage) =>
+  claudeOnce(prompt, { env, cwd, tools: [], allowedTools: [], noMcp: true, model, onUsage });
+
+// ---------- results in the state folder ----------
+
+export const evalsDir = (stateDir: string, org: string) => join(stateDir, "judgment", "evals", org);
+
+/** Saved as `<date>-<label>.json`; the latest result of the label is the one with the latest date. */
+export function saveEval(stateDir: string, org: string, r: EvalResult): string {
+  const dir = evalsDir(stateDir, org);
+  mkdirSync(dir, { recursive: true });
+  const day = new Date(Date.parse(r.at) + 9 * 3600_000).toISOString().slice(0, 10); // Japan date
+  const file = join(dir, `${day}-${r.label}.json`);
+  writeFileSync(file, JSON.stringify(r, null, 2));
+  return file;
+}
+
+export function loadEvals(stateDir: string, org: string): EvalResult[] {
+  try {
+    const dir = evalsDir(stateDir, org);
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as EvalResult)
+      .sort((a, b) => a.at.localeCompare(b.at));
+  } catch {
+    return [];
+  }
+}
+
+/** Judge the last `days` days (default 28, up to today in Japan) of the org's answer key again with the skill. */
+export async function evaluateOrg(o: {
+  store: Store;
+  org: string;
+  skill: JudgmentSkill;
+  skillHash: string;
+  ask: Ask;
+  model: string;
+  label: string;
+  now: Date;
+  days?: number;
+  /** Where the secretary's decision log is (without it, the secretary's inboxes are rebuilt from the ledger). */
+  stateDir?: string;
+  /** Already collected (the weekly loop judges the same cases with two skills). */
+  cases?: CaseSet;
+}): Promise<{ result: EvalResult; cases: CaseSet }> {
+  const org = await o.store.getOrg(o.org);
+  if (!org) throw new Error(`org not found: ${o.org}`);
+  const until = new Date(o.now.getTime() + 9 * 3600_000 + DAY_MS).toISOString().slice(0, 10);
+  const since = periodStart(until, (o.days ?? 28) + 1);
+  const cases = o.cases ?? {
+    triage: await collectCases(o.store, org.id, since, until),
+    secretary: (await secretaryCases({ store: o.store, org: o.org, stateDir: o.stateDir, since, until, now: o.now })).filter((c) => c.gold.route || c.gold.order),
+  };
+  const goals = await o.store.listGoals(org.id);
+  const result = await evaluate({ cases: cases.triage, secretary: cases.secretary, goals, skill: o.skill, ask: o.ask, label: o.label, skillHash: o.skillHash, model: o.model, since, until, now: o.now });
+  return { result, cases };
+}
+
+/** The answer keys of triage and of the secretary; an evaluation's `cases` follow this order. */
+export interface CaseSet {
+  triage: JudgmentCase[];
+  secretary: SecretaryCase[];
+}
+
+/** One line per judgement for runner.log. */
+export const scoreLine = (s: Scores) =>
+  JUDGMENTS.map((j) => `${j} ${s[j].score === null ? "—" : s[j].score!.toFixed(2)}(${s[j].n})`).join(" · ");

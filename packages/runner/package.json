@@ -1,0 +1,29 @@
+{
+  "name": "@swarm-board/runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "sb-runner": "./bin/sb-runner.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@swarm-board/cli": "workspace:*",
+    "@swarm-board/core": "workspace:*",
+    "@swarm-board/goals": "workspace:*",
+    "@swarm-board/guard": "workspace:*",
+    "@swarm-board/handoff": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.1"
+  }
+}

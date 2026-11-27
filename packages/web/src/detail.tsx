@@ -1,0 +1,268 @@
+// The task's peek (経緯): properties, what it asks of you, its history, and what you can do.
+// Same component in the Inbox reading pane and the board's right panel.
+import type { Task, TaskEvent } from "@swarm-board/core/types";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Kbd } from "@astryxdesign/core/Kbd";
+import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Selector } from "@astryxdesign/core/Selector";
+import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { Token } from "@astryxdesign/core/Token";
+import { Markdown } from "@astryxdesign/core/Markdown";
+import { XMarkIcon } from "@heroicons/react/24/outline";
+import { useState, type ReactNode } from "react";
+import { ActionBar } from "./actions.tsx";
+import { Artifacts } from "./artifacts.tsx";
+import { LinkedText } from "./linked-text.tsx";
+import { StartNote } from "./start.tsx";
+import { StateMenu } from "./state-menu.tsx";
+import { act, S, send, setGoal, setModel, stop, taskById, toast } from "./store.ts";
+import {
+  agentOf, colOf, goalLabel, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, paneModelOf, permissionOf, PICON, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
+
+const KIND: Record<Kind, [string, "warning" | "info" | "purple"]> = { ask: ["作業中の質問", "warning"], rev: ["納品前レビュー", "info"], def: ["定義", "purple"] };
+const HEAD: Record<string, string> = {
+  define: "agent が定義を下書き中", backlog: "Backlog(今は動かさない)", todo: "Todo(実行待ち)", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
+};
+
+export const KindBadge = ({ k }: { k: Kind }) => <Badge variant={KIND[k][1]} label={KIND[k][0]} />;
+
+function TaskLink({ id, children }: { id: string; children: ReactNode }) {
+  return <Link onClick={(e) => (e.preventDefault(), void openDetail(id))}>{children}</Link>;
+}
+
+/** Opens a task in whichever panel is on screen (set by the view that shows the detail). */
+let openDetail: (id: string) => void = () => {};
+
+function GoalCell({ t }: { t: Task }) {
+  const g = S.goals.find((x) => x.key === t.goal);
+  if (g) return <Text><Badge label={g.type} /> <Text weight="semibold">{goalLabel(S.goals, g.key)}</Text> {g.statement}</Text>;
+  if (t.goal) return <Text weight="semibold">{t.goal}</Text>;
+  if (!S.goals.length) return <Text color="secondary">未設定。この Org には Goals の読み込み元がありません</Text>;
+  return (
+    <Selector
+      label="Goal"
+      isLabelHidden
+      size="sm"
+      placeholder="Goal(雑務なら無し)"
+      value={null}
+      hasClear
+      onChange={(v) => v && void setGoal(t, v)}
+      options={S.goals.filter((x) => x.type === "Key Result").map((x) => ({ value: x.key, label: goalLabel(S.goals, x.key), description: x.statement }))}
+    />
+  );
+}
+
+function Props({ t }: { t: Task }) {
+  const g = (label: string, v: ReactNode) => (v ? <MetadataListItem label={label}>{v}</MetadataListItem> : null);
+  const run = t.runs.find((r) => r.status === "running");
+  const model = paneModelOf(S.events.get(t.id) ?? []);
+  const parent = t.parentId ? taskById(t.parentId) : undefined;
+  const kids = t.children.map((id) => taskById(id)).filter((x): x is Task => !!x);
+  const open = t.state.type !== "completed" && t.state.type !== "canceled";
+  const relName = (r: Task["relations"][number]) => ({ blocks: r.direction === "outgoing" ? "止めている" : "止められている", related: "関連", duplicate: "重複" })[r.type];
+  return (
+    <MetadataList label={{ position: "start", width: "7rem" }}>
+      {g("ID", <Text type="code">{t.identifier}</Text>)}
+      {g("Status", <StateMenu t={t} />)}
+      {g("Priority", `${PICON[t.priority]} ${PRIO[t.priority]}`)}
+      {g("Due", t.dueDate)}
+      {g("Assignee", "あなた")}
+      {g("Delegate", t.delegate || t.lease ? <Token size="sm" label={agentOf(t)} /> : null)}
+      {g("Goal", <GoalCell t={t} />)}
+      {g("Project", t.project ? <Text type="code">{t.project}</Text> : null)}
+      {open
+        ? g(
+            "Model",
+            // While a pane runs, a message to the task is typed into it: the choice is made only between runs.
+            t.lease ? (
+              <Text><Text type="code">{model}</Text> <Text color="secondary">次に起こす時から変えられる</Text></Text>
+            ) : (
+              <Selector label="Model" isLabelHidden size="sm" width="10rem" value={model} onChange={(v) => v && v !== model && void setModel(t, v)} options={["sonnet", "opus"]} />
+            ),
+          )
+        : null}
+      {g("起動", S.starts[t.id] ? <StartNote id={t.id} offer="always" /> : null)}
+      {g("Workspace", run?.herdrWorkspace ? <Text type="code">herdr {run.herdrWorkspace}{run.herdrPane ? ` · pane ${run.herdrPane}` : ""}</Text> : <Text color="secondary">起動した時に決まる</Text>)}
+      {g("Labels", t.labels.length ? <HStack gap={1} wrap="wrap">{t.labels.map((l) => <Token key={l} size="sm" label={l} />)}</HStack> : null)}
+      {g("Parent", parent ? <TaskLink id={parent.id}>{parent.identifier}</TaskLink> : null)}
+      {g("Sub-issues", kids.length ? <HStack gap={2} wrap="wrap">{kids.map((k) => <TaskLink key={k.id} id={k.id}>{k.identifier}</TaskLink>)}</HStack> : null)}
+      {g("Relations", t.relations.length ? <HStack gap={2} wrap="wrap">{t.relations.map((r) => <TaskLink key={r.taskId} id={r.taskId}>{`${relName(r)} ${r.identifier}`}</TaskLink>)}</HStack> : null)}
+    </MetadataList>
+  );
+}
+
+const Sec = ({ title, children }: { title: string; children: ReactNode }) => (
+  <VStack gap={2}>
+    <Text type="label" color="secondary">{title}</Text>
+    {children}
+  </VStack>
+);
+
+export function OutputCard({ t }: { t: Task }) {
+  if (!t.output) return null;
+  return (
+    <Card variant="muted" padding={3}>
+      <VStack gap={2}>
+        {t.output.to ? <Text type="supporting" color="secondary">{t.output.to}</Text> : null}
+        <Markdown density="compact">{t.output.body}</Markdown>
+        <Artifacts t={t} />
+      </VStack>
+    </Card>
+  );
+}
+
+export function DefinitionList({ t }: { t: Task }) {
+  if (!t.definition) return null;
+  return (
+    <MetadataList label={{ position: "start", width: "7rem" }}>
+      <MetadataListItem label="終わった状態">{t.definition.outcome}</MetadataListItem>
+      <MetadataListItem label="確かめ方">{t.definition.acceptance.join(" / ")}</MetadataListItem>
+      <MetadataListItem label="届く形">{t.definition.deliverableForm}</MetadataListItem>
+    </MetadataList>
+  );
+}
+
+export function AskBody({ t }: { t: Task }) {
+  const a = openAsk(t)!;
+  if (a.kind === "question") {
+    const q = questionOf(a);
+    return (
+      <Sec title={`${a.agent} の質問(そのまま表示)${q.doing ? ` · ${q.doing}` : ""}`}>
+        {q.header ? <Text weight="semibold">{q.header}</Text> : null}
+        <Text>{q.q}</Text>
+      </Sec>
+    );
+  }
+  const p = permissionOf(a);
+  return (
+    <Sec title={`${a.agent} の許可の依頼(そのまま表示)${p.doing ? ` · ${p.doing}` : ""}`}>
+      <Text weight="semibold">{p.what}</Text>
+      <Card variant="muted" padding={2}><Text type="code">{p.cmd}</Text></Card>
+      {p.why ? <Text color="secondary">理由: {p.why}</Text> : null}
+    </Sec>
+  );
+}
+
+/** A split's children, drafted by triage into the history (shown until you go the parent). */
+const splitDraft = (t: Task, events: TaskEvent[]) =>
+  t.labels.includes("split-proposed") ? [...events].reverse().find((e) => e.type === "comment" && e.body.startsWith("分割の案"))?.body : undefined;
+
+function Body({ t }: { t: Task }) {
+  const k = kindOf(t);
+  const events = S.events.get(t.id) ?? [];
+  const def = t.definition ? <Sec key="d" title="output の定義"><DefinitionList t={t} /></Sec> : null;
+  const out = t.output ? <Sec key="o" title="output(届く形のまま)"><OutputCard t={t} /></Sec> : null;
+  const prem = t.premises.length ? <Sec key="p" title="agent が置いた前提"><VStack gap={0.5}>{t.premises.map((p, i) => <Text key={i}>・{p}</Text>)}</VStack></Sec> : null;
+  const split = splitDraft(t, events);
+  const parts = k === "ask" ? [<AskBody key="a" t={t} />, def, prem] : k === "rev" ? [out, def, prem] : [def, out, prem];
+  return (
+    <>
+      {parts}
+      {split ? <Sec title="分割の子の案(go すると子として起票される)"><Text textWrap="pretty">{split}</Text></Sec> : null}
+      <Sec title="このタスクの経緯">
+        <VStack gap={2}>
+          {historyLines(events).map(({ e, text, head }) => (
+            <VStack key={e.id} gap={0.5} {...({ "data-testid": "history-line" } as object)}>
+              <Text type="supporting" color="secondary">{mdhm(e.createdAt)} · {who(e)}{head ? ` · ${head}` : ""}</Text>
+              {e.type === "comment" && e.actor.kind === "agent" ? (
+                <Card variant="muted" padding={2}><Markdown density="compact">{text}</Markdown></Card>
+              ) : (
+                <Text weight={e.actor.kind === "human" ? "medium" : "normal"} textWrap="pretty">{text}</Text>
+              )}
+            </VStack>
+          ))}
+          {t.runs.length ? <Text type="supporting" color="secondary">実行 {t.runs.length} 回({[...new Set(t.runs.map((r) => r.agent))].join("・")})の細部は畳んでいます</Text> : null}
+        </VStack>
+      </Sec>
+    </>
+  );
+}
+
+/** For tasks that do not wait on you: tell the agent something, stop it, archive. */
+function Instruct({ t }: { t: Task }) {
+  const [v, setV] = useState("");
+  const say = async () => {
+    if (!v.trim()) return toast("指示を書いてください");
+    if (await send(t.id, v.trim(), agentOf(t))) setV("");
+  };
+  return (
+    <VStack gap={2}>
+      <TextArea
+        label="指示"
+        isLabelHidden
+        rows={2}
+        placeholder={`${agentOf(t)} に指示する(作業中でも割り込める)`}
+        value={v}
+        onChange={setV}
+        {...({ onKeyDown: (e: KeyboardEvent) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && (e.preventDefault(), void say()) } as object)}
+      />
+      <HStack gap={1}>
+        <Button variant="primary" size="sm" label="指示を送る" onClick={() => void say()} tooltip="⌘↵" {...({ "data-testid": "say" } as object)} />
+        {t.lease ? <Button size="sm" label="止める" onClick={() => void stop(t)} /> : null}
+        <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive")} endContent={<Kbd keys="x" />} />
+      </HStack>
+    </VStack>
+  );
+}
+
+export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onClose?: () => void; onGoto: (id: string) => void; withLater?: boolean }) {
+  openDetail = onGoto;
+  const k = kindOf(t);
+  const a = openAsk(t);
+  const src = t.attachments[0];
+  const head = k
+    ? { ask: a?.kind === "permission" ? "このコマンドを実行してよいか" : "agent の質問に答える", rev: "この output を外に出してよいか", def: "この output の定義で進めてよいか" }[k]
+    : t.landing ? "承認済み。送信中" : HEAD[colOf(t)]!;
+  const dock = k ? (
+    <ActionBar key={t.id} t={t} withLater={withLater} />
+  ) : ["doing", "todo", "backlog", "define"].includes(colOf(t)) ? (
+    <Instruct key={t.id} t={t} />
+  ) : null;
+  return (
+    <Layout
+      height="fill"
+      {...({ "data-testid": "detail" } as object)}
+      content={
+        <LayoutContent padding={4}>
+          <VStack gap={4}>
+            <HStack hAlign="between" vAlign="center">
+              <HStack gap={2} vAlign="center">
+                {k ? <KindBadge k={k} /> : null}
+                <Text type="supporting" color="secondary">{t.identifier}{t.project ? ` · ${t.project}` : ""}</Text>
+              </HStack>
+              {onClose ? <IconButton variant="ghost" size="sm" label="閉じる" icon={<Icon icon={XMarkIcon} size="sm" />} onClick={onClose} /> : null}
+            </HStack>
+            <Heading level={2}>{t.title}</Heading>
+            <Props t={t} />
+            {t.description ? <Text textWrap="pretty"><LinkedText text={t.description} /></Text> : null}
+            <Card variant="muted" padding={3}>
+              <VStack gap={1}>
+                <Text type="supporting" color="secondary">根拠(元の発言)</Text>
+                {src ? (
+                  <Link href={safeUrl(src.url)} target="_blank" rel="noopener" {...({ "data-testid": "source" } as object)}>{src.title || src.url}</Link>
+                ) : (
+                  <Badge variant="warning" label="根拠の URL がありません" />
+                )}
+                {src?.quote ? <Text color="secondary">「{src.quote}」</Text> : null}
+              </VStack>
+            </Card>
+            {t.state.name === "In Progress" && !a && t.lease ? <Text color="secondary">{agentOf(t)} が作業中 · 確保 残り {leaseLeftMin(t)} 分</Text> : null}
+            <Divider />
+            <Text weight="semibold">{head}</Text>
+            <Body t={t} />
+          </VStack>
+        </LayoutContent>
+      }
+      footer={dock ? <LayoutFooter hasDivider>{dock}</LayoutFooter> : undefined}
+    />
+  );
+}

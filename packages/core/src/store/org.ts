@@ -1,0 +1,53 @@
+// Org-wide reads and writes that are not about one task: the change counter and the secretary's conversation.
+// The conversation is kept as events with no task (type "org_message"), so it shares the org's event numbers.
+import type { Row } from "../db/sql.ts";
+import { fail } from "../errors.ts";
+import type { Actor, OrgMessage, OrgMessageAuthor, OrgMessageInput } from "../types.ts";
+import { appendEvent, type Ctx, fromJson, YOU } from "./context.ts";
+
+type R = Row & Record<string, any>;
+
+const SECRETARY: Actor = { kind: "agent", name: "secretary" };
+const actorOf = (a: OrgMessageAuthor): Actor => (a === "you" ? YOU : SECRETARY);
+
+const toMessage = (r: R): OrgMessage => ({
+  id: r.id,
+  orgId: r.org_id,
+  seq: Number(r.seq),
+  author: r.actor_kind === "human" ? "you" : "secretary",
+  body: r.body,
+  refs: fromJson<{ refs?: string[] }>(r.data, {}).refs ?? [],
+  createdAt: r.created_at,
+});
+
+export function orgApi(ctx: Ctx) {
+  const { db } = ctx;
+  return {
+    async latestSeq(orgId: string): Promise<number> {
+      const r = await db.get<R>("SELECT event_seq FROM orgs WHERE id = ?", [orgId]);
+      return r ? Number(r.event_seq) : fail("not_found", `org ${orgId}`);
+    },
+
+    async addOrgMessage(orgId: string, i: OrgMessageInput): Promise<OrgMessage> {
+      if (i.author !== "you" && i.author !== "secretary") fail("validation", "author must be you or secretary");
+      if (!i.body?.trim()) fail("validation", "the message is empty");
+      return db.transaction(async (tx) => {
+        const refs = i.refs ?? [];
+        for (const ref of refs) {
+          const t = await tx.get<R>("SELECT id FROM tasks WHERE org_id = ? AND identifier = ?", [orgId, ref]);
+          if (!t) fail("validation", `no task ${ref} in this org`);
+        }
+        const id = await appendEvent(ctx, tx, { orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs } });
+        return toMessage((await tx.get<R>("SELECT * FROM events WHERE id = ?", [id]))!);
+      });
+    },
+
+    async listOrgMessages(orgId: string, o: { afterSeq?: number } = {}): Promise<OrgMessage[]> {
+      const rows = await db.all<R>("SELECT * FROM events WHERE org_id = ? AND type = 'org_message' AND seq > ? ORDER BY seq", [
+        orgId,
+        o.afterSeq ?? 0,
+      ]);
+      return rows.map(toMessage);
+    },
+  };
+}

@@ -1,0 +1,54 @@
+// The left rail: Org switcher (a dot when another org waits on you), Inbox / Board / Goals / Summary, agents at work.
+import { Avatar } from "@astryxdesign/core/Avatar";
+import { Badge } from "@astryxdesign/core/Badge";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
+import { VStack } from "@astryxdesign/core/Stack";
+import { ChartPieIcon, FlagIcon, InboxIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
+import { connect } from "./live.ts";
+import { S, set, switchOrg, type View } from "./store.ts";
+
+export const VIEW_NAME: Record<View, string> = { queue: "Inbox", board: "Board", goals: "Goals", summary: "Summary" };
+const ICON = { queue: InboxIcon, board: ViewColumnsIcon, goals: FlagIcon, summary: ChartPieIcon };
+
+function OrgSwitch() {
+  const o = S.org!;
+  const others = S.orgs.some((x) => x.id !== o.id && x.waiting > 0);
+  return (
+    <VStack {...({ "data-testid": "org-switch" } as object)}>
+    <DropdownMenu
+      button={{ label: o.name, variant: "ghost", width: "100%", icon: <Avatar name={o.key} size="xsm" shape="rounded" tooltip={false} /> }}
+      items={S.orgs.map((x) => ({
+        label: `${x.name}${x.id === o.id ? " ✓" : ""}`,
+        description: x.waiting ? `あなた待ち ${x.waiting}` : undefined,
+        onClick: () => void switchOrg(x.id).then(connect),
+      }))}
+      header={others ? <Badge variant="warning" label="他の Org にあなた待ちがあります" /> : undefined}
+    />
+    </VStack>
+  );
+}
+
+export function Rail() {
+  if (!S.org) return <SideNav><SideNavSection title="Org がありません">{null}</SideNavSection></SideNav>;
+  const item = (v: View) => (
+    <SideNavItem
+      key={v}
+      label={VIEW_NAME[v]}
+      icon={ICON[v]}
+      isSelected={S.view === v}
+      onClick={() => set({ view: v })}
+      endContent={v === "queue" && S.org!.waiting ? <Badge label={S.org!.waiting} /> : undefined}
+      {...({ "data-testid": `nav-${v}` } as object)}
+    />
+  );
+  return (
+    <SideNav
+      topContent={<OrgSwitch />}
+    >
+      <SideNavSection title="Menu" isHeaderHidden>
+        {(["queue", "board", "goals", "summary"] as View[]).map(item)}
+      </SideNavSection>
+    </SideNav>
+  );
+}

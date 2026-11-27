@@ -1,0 +1,7 @@
+packages:
+  - "packages/*"
+allowBuilds:
+  '@astryxdesign/cli': false
+  '@astryxdesign/core': false
+  better-sqlite3: true
+  esbuild: true

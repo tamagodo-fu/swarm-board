@@ -1,0 +1,89 @@
+// The server's MessageSink (packages/server/src/messages.ts, worker C): what the compose box and the
+// panel's 指示 / 止める send. The shapes are restated here so the runner does not depend on the server.
+import type { Task } from "@swarm-board/core";
+import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
+import type { Env } from "./exec.ts";
+import { createHerdr, type Herdr } from "./herdr.ts";
+import { createSecretary, type SecretaryOptions } from "./secretary.ts";
+
+export type MessageTarget =
+  | { kind: "secretary" }
+  | { kind: "task"; taskId: string; identifier: string; agent: string | null };
+
+export interface OutgoingMessage {
+  id: string;
+  orgId: string;
+  kind: "say" | "stop";
+  to: MessageTarget;
+  body: string;
+  model: string | null;
+  createdAt: string;
+}
+
+/** What became of a message. The server may show `notice` as a toast. */
+export interface SinkResult {
+  /** "ask": the answer to the ask the agent waits on (nothing typed into its pane). */
+  delivered: "secretary" | "pane" | "ask" | "ledger" | "stopped";
+  notice?: string;
+}
+
+export interface SinkOptions extends Omit<SecretaryOptions, "org" | "deliverToTask"> {
+  env: Env;
+  herdr?: Herdr;
+}
+
+/** The pane of the task's latest run (the running one for "say"; for "stop" the lease is already gone). */
+function latestPane(task: Task, runningOnly: boolean): string | null {
+  const runs = task.runs.filter((r) => r.herdrPane && (!runningOnly || (r.status === "running" && r.id === task.lease?.runId)));
+  runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  return runs[0]?.herdrPane ?? null;
+}
+
+export function createMessageSink(opts: SinkOptions) {
+  const { store } = opts;
+  const herdr = opts.herdr ?? createHerdr(opts.env);
+  const secretaries = new Map<string, ReturnType<typeof createSecretary>>();
+
+  async function orgTask(orgId: string, taskId: string): Promise<Task> {
+    const task = await store.getTask(taskId);
+    if (!task || task.orgId !== orgId) throw new Error(`task not found: ${taskId}`);
+    return task;
+  }
+
+  function secretaryOf(orgId: string) {
+    let s = secretaries.get(orgId);
+    if (!s) {
+      s = createSecretary({
+        ...opts,
+        org: orgId,
+        deliverToTask: async (taskId, text) => {
+          const pane = latestPane(await orgTask(orgId, taskId), true);
+          if (pane) await herdr.prompt(pane, text);
+        },
+      });
+      secretaries.set(orgId, s);
+    }
+    return s;
+  }
+
+  return {
+    async send(m: OutgoingMessage): Promise<SinkResult> {
+      if (m.to.kind === "secretary") {
+        // The server has already written the message to the org conversation; the secretary picks it up there.
+        if (m.kind === "say") await secretaryOf(m.orgId).catchUp({ model: m.model });
+        return { delivered: "secretary" };
+      }
+      const task = await orgTask(m.orgId, m.to.taskId);
+      if (m.kind === "stop") {
+        const pane = latestPane(task, false);
+        if (pane) await herdr.sendKeys(pane, "esc");
+        return { delivered: "stopped" };
+      }
+      // The server has already written the message to the task history.
+      if (await answerOpenAsk(store, task, m.body)) return { delivered: "ask", notice: ASK_NOTICE };
+      const pane = latestPane(task, true);
+      if (pane) await herdr.prompt(pane, m.body);
+      return { delivered: pane ? "pane" : "ledger" };
+    },
+  };
+}

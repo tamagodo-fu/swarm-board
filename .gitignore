@@ -1,0 +1,16 @@
+node_modules/
+.claude/*
+!.claude/skills/
+orgs/*/
+!orgs/example/
+*.db
+*.sqlite
+.env
+
+# 社内向けの文書(手元にだけ置き、公開しない)
+docs/briefs/
+docs/reports/
+docs/decisions/
+docs/prd*.md
+docs/implementation-plan.md
+mock/

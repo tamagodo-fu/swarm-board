@@ -1,0 +1,320 @@
+// The runner: on each tick, returns expired tasks to Todo and starts claimable ones in herdr panes.
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
+import { NOW_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import type { Env } from "./exec.ts";
+import type { Person } from "./intake-sources.ts";
+import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
+import { writeClaudeSettings } from "./hooks-settings.ts";
+import { relayLateAnswers } from "./late-answers.ts";
+import { heldUntil } from "./model-limits.ts";
+import { choosePaneModel, launchedLine, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
+import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from "./pane-watch.ts";
+import { DEFAULT_AGENTS, launchFor } from "./profiles.ts";
+import { isSplitParent } from "./split.ts";
+import { recordRunOutputs } from "./run-outputs.ts";
+import { handoverLines } from "./handover-prompt.ts";
+import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
+import { ensureSecretaryTab } from "./secretary-window.ts";
+import { closeEarlierTabs, closeFinishedTabs, forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
+import { DEFAULT_PROJECT_ROOTS, projectDir } from "./workdir.ts";
+
+export interface RunnerOptions {
+  /** Keep the secretary's chat tab in the swarm-board workspace (the resident runner turns it on). */
+  secretaryTab?: boolean;
+  store: Store;
+  /** Org id or key. */
+  org: string;
+  /** Environment of the runner. PATH finds herdr/claude/codex; SWARM_BOARD_DB / _DATABASE_URL are passed to panes. */
+  env: Env;
+  /** Where the runner keeps its own files (hook settings). */
+  stateDir: string;
+  /** Root of `orgs/<org>/` (instructions.md, context/, tools.json). */
+  orgsDir?: string;
+  /** Agent guide handed to every agent. */
+  agentGuide?: string;
+  /** The person's Slack user id, for the kind procedures. */
+  slackUserId?: string;
+  /** tools.json `slack.autoSend`: agents may send internal Slack themselves. Off = Slack stops at a draft. */
+  slackAutoSend?: boolean;
+  /** tools.json `slack.prefix`: the line such a message opens with. */
+  slackPrefix?: string;
+  /** tools.json `projectRoots`: where a task's project directory is looked for. */
+  projectRoots?: readonly string[];
+  /** tools.json `intake.person`, for the kind procedures. */
+  person?: Person;
+  /** tools.json `internalDomains`, for the kind procedures. */
+  internalDomains?: readonly string[];
+  /** tools.json `decisionsProposal.enabled`: the agent of that task gets the gbrain writing rules. */
+  decisionsProposal?: boolean;
+  /** Default assignment order when a task has no delegate. */
+  agents?: readonly string[];
+  /** Max tasks running at once in this org. Default 4. */
+  maxConcurrent?: number;
+  herdr?: Herdr;
+  /** Clock for lease expiry checks (tests share the store's fake clock). */
+  now?: () => Date;
+  /** Called with a human-readable alert (API key found, launch failed…). */
+  onAlert?: (message: string) => void;
+  /** When an idle pane is nudged and then stopped (tools.json `runner.idleMinutes` / `runner.afterNudgeMinutes`). */
+  stalled?: StallOptions;
+}
+
+export interface Started {
+  task: string;
+  agent: string;
+  workspace: string;
+  tab: string;
+  pane: string;
+  sessionId: string | null;
+}
+
+export interface TickReport {
+  stopped: null | "anthropic_api_key";
+  expired: string[];
+  /** Leases renewed because their agent is still alive in its pane (it did not heartbeat). */
+  kept: string[];
+  /** Runs the runner stopped (back to Todo): on a usage limit, or idle without submitting or asking. */
+  stalled: Array<{ task: string; reason: "limit" | "idle" }>;
+  /** Idle panes asked once to submit, ask or go on. */
+  nudged: string[];
+  /** Ask ids whose late answer was typed into the agent's session. */
+  relayed: string[];
+  /** Tasks that got a finished run's final output as the agent's comment (runs that ended without sb submit). */
+  outputs: string[];
+  /** herdr tabs closed because their run is over (submitted, expired, stopped, Done / Canceled), unless it waits on the human. */
+  closed: string[];
+  started: Started[];
+  skipped: Array<{ task: string; reason: "capacity" | "no_project_dir" | "launch_failed" | "model_limit" }>;
+}
+
+const RUNNER = { kind: "system", name: "runner" } as const;
+
+const PASSED_ENV = ["SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA"] as const;
+
+const SB_BIN = fileURLToPath(new URL("../../cli/src/bin.ts", import.meta.url));
+
+/** Writes `<stateDir>/bin/sb` (and `swarm-board`) so a pane can run sb without a global install. Returns the dir. */
+export function ensureSbShim(stateDir: string, nodeBin = process.execPath): string {
+  const dir = join(stateDir, "bin");
+  mkdirSync(dir, { recursive: true });
+  const script = `#!/bin/sh\nexec ${JSON.stringify(nodeBin)} ${JSON.stringify(SB_BIN)} "$@"\n`;
+  for (const name of ["sb", "swarm-board"]) {
+    writeFileSync(join(dir, name), script);
+    chmodSync(join(dir, name), 0o755);
+  }
+  return dir;
+}
+
+const WORKSPACE = "swarm-board";
+
+export function createRunner(opts: RunnerOptions) {
+  const { store, env } = opts;
+  const herdr = opts.herdr ?? createHerdr(env);
+  const agents = opts.agents ?? DEFAULT_AGENTS;
+  const maxConcurrent = opts.maxConcurrent ?? 4;
+  const alert = opts.onAlert ?? (() => undefined);
+  const home = env.HOME ?? "";
+  const now = opts.now ?? (() => new Date());
+  const paneWatch = createPaneWatch(store, herdr, opts.stateDir, opts.stalled);
+
+  async function resolveOrg(): Promise<Org> {
+    const org = await store.getOrg(opts.org);
+    if (!org) throw new Error(`org not found: ${opts.org}`);
+    return org;
+  }
+
+  /** The tasks whose run takes a slot. An agent that only waits for the human's answer holds its tab, not a slot: new work still starts. */
+  async function slotHolders(orgId: string): Promise<Task[]> {
+    const busy = await store.listTasks(orgId, { states: ["In Progress"] });
+    const waiting = new Set((await store.listOpenAsks(orgId)).map((a) => a.taskId));
+    return busy.filter((t) => t.lease && !waiting.has(t.id));
+  }
+
+  function countByAgent(holders: Task[]): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const t of holders) counts.set(t.lease!.agent, (counts.get(t.lease!.agent) ?? 0) + 1);
+    return counts;
+  }
+
+  /** What runs and what waits, for the screen, Slack and the secretary (`<stateDir>/queue/<org>.json`). */
+  async function writeQueue(org: Org, skipped: TickReport["skipped"], line: Task[]): Promise<void> {
+    const running: QueueRun[] = (await slotHolders(org.id)).map((t) => {
+      const run = t.runs.find((r) => r.id === t.lease!.runId);
+      return { taskId: t.id, identifier: t.identifier, agent: t.lease!.agent, tab: tabOfRun(opts.stateDir, t.lease!.runId), workspace: run?.herdrWorkspace ?? null };
+    });
+    const reasons = new Map(skipped.map((s) => [s.task, s.reason]));
+    const waiting = line.filter((t) => reasons.has(t.identifier)).map((t, i) => ({ taskId: t.id, identifier: t.identifier, position: i + 1, reason: reasons.get(t.identifier)! }));
+    try {
+      writeStartQueue(opts.stateDir, { org: org.key, at: now().toISOString(), maxConcurrent, projectRoots: opts.projectRoots ?? DEFAULT_PROJECT_ROOTS, running, waiting });
+    } catch (err) {
+      alert(`could not write the start line: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** The task's delegate, else the least busy agent in the default order. */
+  function pickAgent(task: Task, counts: Map<string, number>): string {
+    if (task.delegate) return task.delegate;
+    return [...agents].sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0]!;
+  }
+
+  /** Variables every pane of the org gets: the org, the ledger, the state dir and a PATH with sb. */
+  function orgVars(org: Org): Record<string, string> {
+    const vars: Record<string, string> = { SWARM_BOARD_ORG: org.key, SWARM_BOARD_STATE_DIR: opts.stateDir };
+    for (const k of PASSED_ENV) if (env[k]) vars[k] = env[k]!;
+    vars.PATH = [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":");
+    return vars;
+  }
+
+  /** The secretary's tab is looked after once per runner process: a restart finds the open one and leaves it,
+   * and a tab the human closed comes back only with the next restart. */
+  // The chat is Claude Code: an org that runs only other agents (codex only, say) gets no chat tab.
+  let secretaryChecked = !opts.secretaryTab || !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code");
+
+  async function keepSecretaryTab(org: Org, workspace?: string): Promise<void> {
+    if (secretaryChecked) return;
+    const ws = workspace ?? (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE)?.workspace;
+    if (!ws) return; // made with the first task's tab
+    secretaryChecked = true;
+    try {
+      await ensureSecretaryTab(herdr, { workspace: ws, org, stateDir: opts.stateDir, env, vars: orgVars(org), projectRoots: opts.projectRoots });
+    } catch (err) {
+      alert(`could not open the secretary's tab: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** A tab named after the task, in the one `swarm-board` workspace (made if missing, with a tab that shows the secretary). */
+  async function openTab(task: Task, cwd: string, vars: Record<string, string>): Promise<HerdrPlace> {
+    const existing = (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE);
+    if (existing) return herdr.createTab({ workspace: existing.workspace, cwd, label: task.identifier, env: vars });
+    const place = await herdr.createWorkspace({ cwd, label: WORKSPACE, env: vars });
+    await herdr.renameTab(place.tab, task.identifier);
+    return place;
+  }
+
+  async function start(org: Org, task: Task, agent: string, cwd: string, model: PaneModelChoice | null): Promise<Started> {
+    const claim: ClaimResult = await store.claimTask(task.id, { agent });
+    let place: HerdrPlace | null = null;
+    try {
+      const vars: Record<string, string> = { ...orgVars(org), SWARM_BOARD_TASK: task.id, SWARM_BOARD_RUN: claim.run.id, SWARM_BOARD_AGENT: agent };
+      if (opts.slackAutoSend) vars.SWARM_BOARD_SLACK_AUTO_SEND = "1";
+      if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
+      await closeEarlierTabs(herdr, opts.stateDir, task, alert);
+      place = await openTab(task, cwd, vars);
+      rememberTab(opts.stateDir, { tab: place.tab, taskId: task.id, runId: claim.run.id });
+      const events = await store.listEvents(task.id);
+      const launch = launchFor(agent, {
+        prompt: agentPrompt({
+          org,
+          claim,
+          orgsDir: opts.orgsDir,
+          agentGuide: opts.agentGuide,
+          slackUserId: opts.slackUserId,
+          slackAutoSend: opts.slackAutoSend,
+          slackPrefix: opts.slackPrefix,
+          internalDomains: opts.internalDomains,
+          person: opts.person,
+          decisionsProposal: opts.decisionsProposal,
+          feedback: feedbackSinceSubmission(events),
+          comments: handoverLines(events),
+          goComment: goCommentOf(events),
+          slackReplies: slackRepliesSinceSubmission(events),
+        }),
+        claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")),
+        vars,
+        model: model?.model,
+        effort: model?.effort,
+      });
+      if (model) await store.comment(task.id, launchedLine(agent, model), RUNNER);
+      await store.updateRun(claim.run.id, { herdrWorkspace: place.workspace, herdrPane: place.pane, sessionId: launch.sessionId });
+      // A long command typed into a pane gets cut, so the pane only runs a short `sh <file>`.
+      const script = join(opts.stateDir, "launch", `${claim.run.id}.sh`);
+      mkdirSync(join(opts.stateDir, "launch"), { recursive: true });
+      writeFileSync(script, `${launch.command}\n`, { mode: 0o700 });
+      await herdr.runInPane(place.pane, `sh '${script}'`);
+      await keepSecretaryTab(org, place.workspace);
+      return { task: task.identifier, agent, ...place, sessionId: launch.sessionId };
+    } catch (err) {
+      await store.releaseLease(task.id, agent, "launch_failed");
+      if (place) {
+        // Best effort: the launch error is what gets reported.
+        await herdr.closeTab(place.tab).catch(() => undefined);
+        forgetTab(opts.stateDir, claim.run.id);
+      }
+      throw err;
+    }
+  }
+
+  /** Claude Code's model for the task, away from a model on its usage limit. "held": every model it could use is. */
+  async function modelFor(task: Task, agent: string): Promise<PaneModelChoice | null | "held"> {
+    if (agent !== "claude-code") return heldUntil(opts.stateDir, agent, now()) ? "held" : null;
+    const choice = choosePaneModel(await store.listEvents(task.id));
+    const free = modelAvailable(opts.stateDir, choice.model, now());
+    if (!free) return "held";
+    return free.note ? { ...choice, model: free.model as PaneModel, reason: `${choice.reason}。${free.note}` } : choice;
+  }
+
+  async function tick(): Promise<TickReport> {
+    const org = await resolveOrg();
+    const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], relayed: [], outputs: [], closed: [], started: [], skipped: [] };
+    const watched = await paneWatch.tick(org.id, now());
+    report.kept = watched.kept;
+    report.nudged = watched.nudged;
+    report.stalled = watched.stalled.map(({ task, reason }) => ({ task, reason }));
+    if (watched.stalled.length) alert(stalledAlert(watched.stalled));
+    report.expired = (await store.expireLeases(org.id)).map((t) => t.identifier);
+    report.relayed = await relayLateAnswers(store, herdr, opts.stateDir, org.id);
+    report.outputs = await recordRunOutputs(store, org.id, { claudeProjectsDir: join(home, ".claude", "projects"), now: now() });
+    report.closed = await closeFinishedTabs(store, herdr, opts.stateDir, org.id, alert);
+    if (env.ANTHROPIC_API_KEY) {
+      alert("ANTHROPIC_API_KEY is set: agents would bill the API instead of the subscription. Not starting anything.");
+      return { ...report, stopped: "anthropic_api_key" };
+    }
+    await keepSecretaryTab(org);
+    const counts = countByAgent(await slotHolders(org.id));
+    let running = [...counts.values()].reduce((a, b) => a + b, 0);
+    const line = byUrgency((await store.listClaimable(org.id)).filter((t) => !isSplitParent(t)));
+    for (const task of line) {
+      if (running >= maxConcurrent) {
+        report.skipped.push({ task: task.identifier, reason: "capacity" });
+        continue;
+      }
+      const cwd = projectDir(home, task.project, opts.projectRoots);
+      if (!cwd) {
+        report.skipped.push({ task: task.identifier, reason: "no_project_dir" });
+        continue;
+      }
+      const agent = pickAgent(task, counts);
+      const model = await modelFor(task, agent);
+      if (model === "held") {
+        report.skipped.push({ task: task.identifier, reason: "model_limit" });
+        continue;
+      }
+      try {
+        report.started.push(await start(org, task, agent, cwd, model));
+        // The mark is used up: a later send-back does not jump the line again.
+        if (task.labels.includes(NOW_LABEL)) await store.updateTask(task.id, { labels: task.labels.filter((l) => l !== NOW_LABEL) }, RUNNER);
+        counts.set(agent, (counts.get(agent) ?? 0) + 1);
+        running++;
+      } catch (err) {
+        alert(`${task.identifier}: could not start ${agent}: ${err instanceof Error ? err.message : String(err)}`);
+        report.skipped.push({ task: task.identifier, reason: "launch_failed" });
+      }
+    }
+    await writeQueue(org, report.skipped, line);
+    return report;
+  }
+
+  return { tick };
+}
+
+/** 「今すぐ」first, then priority (1 Urgent … 4 Low, none last), then what the person touched last (a fresh go or send-back before old ones). */
+export function byUrgency(tasks: Task[]): Task[] {
+  const rank = (t: Task) => [t.labels.includes(NOW_LABEL) ? 0 : 1, t.priority === 0 ? 5 : t.priority];
+  return [...tasks].sort((a, b) => {
+    const [ra, rb] = [rank(a), rank(b)];
+    return ra[0]! - rb[0]! || ra[1]! - rb[1]! || b.stateChangedAt.localeCompare(a.stateChangedAt);
+  });
+}

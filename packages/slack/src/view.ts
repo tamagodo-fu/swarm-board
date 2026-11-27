@@ -1,0 +1,181 @@
+// Block Kit for one inbox item: the same content as the screen's Inbox card, readable inside the DM
+// (the board's 127.0.0.1 URL does not open outside the Mac, so the link is only for the overflow).
+import type { Ask, InboxItem, Task } from "@swarm-board/core";
+import type { Block } from "./client.ts";
+
+/** Longest body kept in the DM (a section holds 3000 characters). */
+export const BODY_LIMIT = 2500;
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+function cut(s: string): { text: string; cut: boolean } {
+  return s.length > BODY_LIMIT ? { text: `${s.slice(0, BODY_LIMIT)}…`, cut: true } : { text: s, cut: false };
+}
+
+const section = (text: string): Block => ({ type: "section", text: { type: "mrkdwn", text } });
+const context = (text: string): Block => ({ type: "context", elements: [{ type: "mrkdwn", text }] });
+
+function button(text: string, actionId: string, value: string, style?: "primary" | "danger"): Block {
+  return { type: "button", text: { type: "plain_text", text }, action_id: actionId, value, ...(style ? { style } : {}) };
+}
+
+export const questionOf = (a: Ask) => {
+  const p = a.payload;
+  const opts = Array.isArray(p.options) ? p.options : [];
+  return {
+    q: str(p.question) || str(p.q) || str(p.text),
+    options: opts.map((o) => ({ label: str((o as { label?: unknown }).label), description: str((o as { description?: unknown }).description) })),
+  };
+};
+
+export const permissionOf = (a: Ask) => {
+  const p = a.payload;
+  const input = (p.tool_input ?? p.input) as { command?: unknown } | undefined;
+  return {
+    what: str(p.what) || str(p.tool_name) || str(p.tool) || "コマンドの実行",
+    cmd: str(p.command) || str(p.cmd) || str(input?.command) || JSON.stringify(p, null, 2),
+    why: str(p.reason) || str(p.why) || str(p.description),
+  };
+};
+
+const agentOf = (t: Task) => t.delegate ?? t.lease?.agent ?? "agent";
+
+/** What the item waits on, in one line (the screen's intro). */
+function waitingFor(item: InboxItem): string {
+  const t = item.task;
+  if (item.kind === "review") return `${agentOf(t)} の output ができました。${t.output?.to ? "外に出す前に見てください。" : "レビューしてください。"}`;
+  if (item.kind === "ask") return item.ask?.kind === "permission" ? `${agentOf(t)} が許可を待っています。` : `${agentOf(t)} が判断を 1 つ待っています。`;
+  return "定義を下書きしました。この定義で進めてよいか見てください。";
+}
+
+/** The main text and whether it had to be cut. */
+function bodyOf(item: InboxItem): { text: string; cut: boolean } {
+  const t = item.task;
+  const ask = item.ask;
+  if (ask?.kind === "permission") {
+    const p = permissionOf(ask);
+    const cmd = cut(p.cmd);
+    return { text: `*${esc(p.what)}の許可*\n\`\`\`${esc(cmd.text)}\`\`\`${p.why ? `\n理由: ${esc(p.why)}` : ""}`, cut: cmd.cut };
+  }
+  if (ask) {
+    const q = questionOf(ask);
+    const lines = q.options.map((o, i) => `${String.fromCharCode(97 + i)}. ${o.label}${o.description ? ` — ${o.description}` : ""}`);
+    const body = cut([q.q, ...lines].join("\n"));
+    return { text: esc(body.text), cut: body.cut };
+  }
+  if (item.kind === "review") {
+    if (!t.output) return { text: "output ができました", cut: false };
+    const body = cut(t.output.body);
+    return { text: `${t.output.to ? `*送り先:* ${esc(t.output.to)}\n` : ""}${esc(body.text)}`, cut: body.cut };
+  }
+  if (!t.definition) return { text: "定義の案はまだありません", cut: false };
+  const d = t.definition;
+  const body = cut(`終わった状態: ${d.outcome}\n確かめ方: ${d.acceptance.join(" / ")}\n届く形: ${d.deliverableForm}`);
+  return { text: `*output の定義*\n${esc(body.text)}`, cut: body.cut };
+}
+
+function buttons(item: InboxItem, key: string): Block[] {
+  const ask = item.ask;
+  const later = button("後回し", "sb_later", key);
+  if (ask?.kind === "permission") {
+    return [button("許可", "sb_go", key, "primary"), button("拒否", "sb_reject", key, "danger"), button("コメントして拒否", "sb_reject_comment", key), later];
+  }
+  if (ask) {
+    const opts = questionOf(ask).options.map((o, i) => button(`${String.fromCharCode(97 + i)}. ${o.label}`.slice(0, 75), `sb_opt_${i}`, key));
+    return [...opts, button("コメントで答える", "sb_go_comment", key), button("棄却", "sb_reject", key, "danger"), later];
+  }
+  return [
+    button("進める", "sb_go", key, "primary"),
+    button("コメントして進める", "sb_go_comment", key),
+    button("棄却", "sb_reject", key, "danger"),
+    button("理由をつけて棄却", "sb_reject_comment", key),
+    button("完了済み", "sb_done", key),
+    button("アーカイブ", "sb_archive", key),
+    later,
+  ];
+}
+
+export function itemMessage(item: InboxItem, key: string, webUrl: string): { text: string; blocks: Block[] } {
+  const t = item.task;
+  const body = bodyOf(item);
+  const links = t.attachments.map((a) => `<${a.url}|${esc(a.title || a.url)}>`).join(" · ");
+  const open = `<${webUrl}/|画面で開く>`;
+  const blocks: Block[] = [
+    section(`*${t.identifier}* ${esc(t.title)}`),
+    context(esc(waitingFor(item))),
+    section(body.text),
+    ...(links ? [context(`根拠: ${links}`)] : []),
+    ...(body.cut ? [context(`長いので途中で切りました。続きは ${open}(Mac の上でだけ開けます)`)] : []),
+    { type: "actions", elements: buttons(item, key) },
+  ];
+  return { text: `${t.identifier} ${t.title}: ${waitingFor(item)}`, blocks };
+}
+
+/** The message after the owner handled it. `undo` adds the 元に戻す button (only on the latest one). */
+/** `start`: whether the task started or where it waits (the runner's line), after a go or a send-back. */
+export function doneMessage(identifier: string, title: string, label: string, undo: string | null, start: string | null = null): { text: string; blocks: Block[] } {
+  const text = `${label}: ${identifier} ${title}${start ? ` · ${start}` : ""}`;
+  return {
+    text,
+    blocks: [
+      section(`~${identifier}~ ${esc(title)}\n*${esc(label)}*`),
+      ...(start ? [context(esc(start))] : []),
+      ...(undo ? [{ type: "actions", elements: [button("元に戻す", "sb_undo", undo)] }] : []),
+    ],
+  };
+}
+
+/** The comment modal (コメントして進める / 棄却 / FB / 答え). */
+export function commentModal(title: string, metadata: string): Block {
+  return {
+    type: "modal",
+    callback_id: "sb_comment",
+    private_metadata: metadata,
+    title: { type: "plain_text", text: title.slice(0, 24) },
+    submit: { type: "plain_text", text: "送る" },
+    close: { type: "plain_text", text: "やめる" },
+    blocks: [
+      {
+        type: "input",
+        block_id: "comment",
+        label: { type: "plain_text", text: "コメント" },
+        element: { type: "plain_text_input", action_id: "text", multiline: true },
+      },
+    ],
+  };
+}
+
+/** The choices for a text the owner wrote in the DM, by the kind of item shown. `id` names the text. */
+const CHOICE_LABELS = {
+  permission: { sb_cgo: "このコメントで許可", sb_creject: "このコメントで拒否" },
+  question: { sb_cgo: "これで答える" },
+  other: { sb_cgo: "このコメントで進める", sb_creject: "このコメントで棄却", sb_carchive: "このコメントでアーカイブ" },
+} as const;
+const STYLES: Record<string, "primary" | "danger"> = { sb_cgo: "primary", sb_creject: "danger" };
+
+const choicesFor = (item: InboxItem): Record<string, string> =>
+  item.ask?.kind === "permission" ? CHOICE_LABELS.permission : item.ask ? CHOICE_LABELS.question : CHOICE_LABELS.other;
+
+/** What a choice reads for this item ("このコメントで許可" …). */
+export const choiceLabel = (item: InboxItem, actionId: string): string => choicesFor(item)[actionId] ?? actionId;
+
+export function choiceMessage(item: InboxItem, said: string, id: string): { text: string; blocks: Block[] } {
+  const choices = [
+    ...Object.entries(choicesFor(item)).map(([actionId, label]) => button(label, actionId, id, STYLES[actionId])),
+    button("秘書に送る", "sb_csecretary", id),
+  ];
+  const quote = cut(said).text;
+  const text = `「${quote}」をどうしますか(${item.task.identifier} ${item.task.title})`;
+  return { text, blocks: [section(esc(text)), { type: "actions", elements: choices }] };
+}
+
+/** A plain line in the DM: a note from the bot, or the secretary's reply. */
+export function noteMessage(text: string): { text: string; blocks: Block[] } {
+  return { text, blocks: [section(esc(cut(text).text))] };
+}
+
+/** Appended when the ledger refuses an action (the item stays). */
+export function refusedNote(label: string, reason: string): Block {
+  return context(`:warning: 「${esc(label)}」はできませんでした: ${esc(reason)}`);
+}

@@ -1,0 +1,105 @@
+// What orgs/<org>/tools.json says the runner does for an org.
+import { SOURCE_NAMES, type Person, type SourceName } from "./intake-sources.ts";
+import type { SecretaryOptions } from "./secretary.ts";
+import type { SourceIntakeJob } from "./source-intake.ts";
+
+export interface SlackIntakeJob {
+  /** The person's Slack user id: whose mentions and DMs are read. */
+  userId: string;
+  /** Default 15 minutes. */
+  everyMs?: number;
+  model?: string;
+  /** Project the filed tasks go to (an agent can only be started for a task with one). */
+  project?: string;
+  /** The line an agent's Slack message opens with (set from `slack.prefix`). */
+  slackPrefix?: string;
+  /** Who the person is (set from `intake.person`). */
+  person?: Person;
+  /** state.json of an earlier job that did the same reading: its Slack watermark and handled messages are read once. */
+  legacyStateFile?: string;
+}
+
+export interface OneOnOneJob {
+  /** Hour (Japan time) after which the next business day's task is filed. Default 18. */
+  hour?: number;
+  model?: string;
+  /** With a Goal key the task goes straight to Todo; without one it waits in Triage. */
+  goal?: string;
+  project?: string;
+  /** Mail domains of your organisation (set from the top-level `internalDomains`). */
+  internalDomains?: string[];
+}
+
+export interface OrgConfig {
+  /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
+  runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number };
+  secretary?: Pick<SecretaryOptions, "provider" | "model" | "fallback">;
+  triage?: { model?: string; perTick?: number };
+  /** Folders that hold your repositories: a task's project is `<folder>/<project>`. Default `["~/src"]`. */
+  projectRoots?: string[];
+  /** Mail domains of your organisation: who counts as inside it (1:1 brief, scheduling). Default: the person's own domain. */
+  internalDomains?: string[];
+  /** Weekly (Monday 09:00 Japan time): file the week's important decisions as candidates for gbrain `decisions/`. Off by default; needs the gbrain MCP server. */
+  decisionsProposal?: { enabled?: boolean; model?: string };
+  autoClose?: { enabled?: boolean; hours?: number[]; limit?: number; model?: string };
+  slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
+  /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: Slack stops at a draft the person sends. */
+  slack?: { autoSend?: boolean; prefix?: string };
+  oneonone?: { enabled?: boolean } & OneOnOneJob;
+  /** The weekly shaping review (Wednesday 10:00 Japan time). Off by default. */
+  shapingReview?: { enabled?: boolean; model?: string; hour?: number };
+  /** Archive / reject comments with instructions become tasks (on by default). */
+  commentOrders?: { enabled?: boolean; model?: string };
+  /** The project (repository folder name) for tasks about swarm-board itself: system feedback and judgement-skill
+   * proposals. Default: the folder name of the repository the runner runs from. */
+  systemProject?: string;
+  /** Intake per source (Gmail, GitHub, Apple Notes, Drive, Calendar): a source runs when listed under `sources`. */
+  intake?: Partial<Omit<SourceIntakeJob, "source" | "everyMs">> & {
+    sources?: Partial<Record<SourceName, { enabled?: boolean; everyMs?: number; model?: string }>>;
+  };
+}
+
+function intakesFor(cfg: OrgConfig["intake"], problems: string[]): SourceIntakeJob[] {
+  const { sources = {}, person, ...common } = cfg ?? {};
+  if ("notion" in sources) problems.push("intake.sources.notion is no longer read (Notion is not an intake source): remove it from tools.json");
+  const on = SOURCE_NAMES.filter((s) => sources[s] && sources[s].enabled !== false);
+  if (!on.length) return [];
+  if (!person?.name) {
+    problems.push("intake.person.name is missing in tools.json: no source intake runs");
+    return [];
+  }
+  return on.flatMap((source) => {
+    if (source === "github" && !common.githubRepo) {
+      problems.push("intake.githubRepo is missing in tools.json: the GitHub intake does not run");
+      return [];
+    }
+    const { enabled: _, ...own } = sources[source]!;
+    return [{ source, person, ...common, ...own }];
+  });
+}
+
+/** The background jobs of one org, and what is wrong with the settings. */
+export function jobsFor(cfg: OrgConfig) {
+  const problems: string[] = [];
+  let slackIntake: SlackIntakeJob | null = null;
+  if (cfg.slackIntake?.enabled) {
+    const { enabled: _, userId, ...rest } = cfg.slackIntake;
+    if (userId) slackIntake = { ...rest, userId, ...(cfg.slack?.prefix ? { slackPrefix: cfg.slack.prefix } : {}), ...(cfg.intake?.person?.name ? { person: cfg.intake.person } : {}) };
+    else problems.push("slackIntake.userId is missing in tools.json: the Slack intake does not run");
+  }
+  let oneonone: OneOnOneJob | null = null;
+  if (cfg.oneonone?.enabled) {
+    const { enabled: _, ...rest } = cfg.oneonone;
+    oneonone = { ...rest, ...(cfg.internalDomains?.length ? { internalDomains: cfg.internalDomains } : {}) };
+  }
+  return {
+    autoClose: cfg.autoClose?.enabled ? { hours: cfg.autoClose.hours, limit: cfg.autoClose.limit, model: cfg.autoClose.model } : null,
+    slackIntake,
+    intakes: intakesFor(cfg.intake, problems),
+    oneonone,
+    shapingReview: cfg.shapingReview?.enabled ? { model: cfg.shapingReview.model, hour: cfg.shapingReview.hour, ...(cfg.systemProject ? { project: cfg.systemProject } : {}) } : null,
+    commentOrders: cfg.commentOrders?.enabled === false ? null : { systemProject: cfg.systemProject, model: cfg.commentOrders?.model },
+    decisionsProposal: cfg.decisionsProposal?.enabled ? { model: cfg.decisionsProposal.model } : null,
+    problems,
+  };
+}

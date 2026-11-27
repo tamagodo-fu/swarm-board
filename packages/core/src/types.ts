@@ -1,0 +1,628 @@
+// @swarm-board/core — public types and the Store interface.
+// FROZEN at the end of stage 1 (2026-11-22). Ask the orchestrator before changing anything here.
+//
+// Conventions
+// - Times are UTC ISO-8601 strings (`new Date().toISOString()`); dates (`dueDate`) are `YYYY-MM-DD`.
+// - Every row belongs to one Org. Nothing crosses Orgs.
+// - Task fields follow Linear's Issue (names and values). swarm-board-only fields come after.
+
+// ---------- states (Linear's 7, with In Review as a second `started` state) ----------
+
+export type StateType = "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled";
+export type StateName = "Triage" | "Backlog" | "Todo" | "In Progress" | "In Review" | "Done" | "Canceled";
+export interface WorkflowState {
+  name: StateName;
+  type: StateType;
+}
+
+/** 0 none, 1 urgent, 2 high, 3 medium, 4 low (Linear). */
+export type Priority = 0 | 1 | 2 | 3 | 4;
+
+export type ActorKind = "human" | "agent" | "system";
+export interface Actor {
+  kind: ActorKind;
+  /** human: "you" (single user for now); agent: "claude-code" | "codex" | "grok" | …; system: "runner" etc. */
+  name: string;
+}
+
+// ---------- org / project / goal / agent ----------
+
+export interface Org {
+  id: string;
+  /** Short key used in identifiers, e.g. "EX" → EX-8. Uppercase letters/digits. */
+  key: string;
+  name: string;
+  createdAt: string;
+}
+
+/** A project is the directory an agent works in. `name` is the repository directory name, unchanged. */
+export interface Project {
+  id: string;
+  orgId: string;
+  name: string;
+  createdAt: string;
+}
+
+export type GoalType = "Objective" | "Key Result";
+/** Read-only copy of an OKR item from the SSoT yaml. */
+export interface Goal {
+  orgId: string;
+  /** `<team>/<id>` exactly as in the yaml, e.g. "example-company/KR1-1". */
+  key: string;
+  type: GoalType;
+  /** Key Result kind from the yaml: "aspirational" | "committed" | "linked" (null for Objectives). */
+  kind: string | null;
+  parentKey: string | null;
+  objectiveKey: string | null;
+  statement: string;
+  milestone: string | null;
+  /** Where it was read from (file path / URL). */
+  source: string;
+  /** Version marker of the source (hash, commit, updated date…). */
+  version: string | null;
+  syncedAt: string;
+}
+export type GoalInput = Omit<Goal, "orgId" | "syncedAt">;
+
+export interface Agent {
+  id: string;
+  orgId: string;
+  /** "claude-code" | "codex" | "grok" | … — the value used in `Task.delegate`. */
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  createdAt: string;
+}
+
+// ---------- task ----------
+
+export interface Definition {
+  outcome: string;
+  acceptance: string[];
+  deliverableForm: string;
+}
+
+export interface Attachment {
+  url: string;
+  title: string;
+  /** One-sentence quote from the source. */
+  quote?: string;
+}
+
+export type RelationType = "blocks" | "related" | "duplicate";
+export interface TaskRelation {
+  id: string;
+  type: RelationType;
+  /** The other task. */
+  taskId: string;
+  identifier: string;
+  /** "outgoing": this task → other (this blocks other). "incoming": other → this (this is blocked by other). */
+  direction: "outgoing" | "incoming";
+}
+
+/** What the agent hands in for review (the output "as it will arrive"). */
+export interface Output {
+  /** Destination in words, e.g. "reply in #ops 11/12 thread". */
+  to?: string;
+  body: string;
+  /** Anything else (links, files). */
+  [k: string]: unknown;
+}
+
+export interface Lease {
+  id: string;
+  orgId: string;
+  taskId: string;
+  runId: string;
+  agent: string;
+  acquiredAt: string;
+  expiresAt: string;
+  releasedAt: string | null;
+  releaseReason: "released" | "expired" | "submitted" | "archived" | null;
+}
+
+export type RunStatus = "running" | "ended" | "expired";
+export interface Run {
+  id: string;
+  orgId: string;
+  taskId: string;
+  agent: string;
+  herdrWorkspace: string | null;
+  herdrPane: string | null;
+  sessionId: string | null;
+  status: RunStatus;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export type AskKind = "question" | "permission";
+export type AskStatus = "open" | "answered" | "allowed" | "denied" | "rejected" | "canceled";
+/** An agent's ask, stored verbatim. swarm-board never rewrites the text. */
+export interface Ask {
+  id: string;
+  orgId: string;
+  taskId: string;
+  runId: string | null;
+  agent: string;
+  kind: AskKind;
+  /**
+   * The agent's original payload. Conventions the core relies on:
+   * - question: `options?: Array<{ label: string; description?: string }>` (option index answers pick `label`).
+   * - permission: anything (command, tool input…); its hash is what a permission grant covers.
+   */
+  payload: Record<string, unknown>;
+  status: AskStatus;
+  /** question → { option?: number, text: string, comment?: string }; permission → { allow: boolean, comment?: string } */
+  answer: AskAnswer | null;
+  createdAt: string;
+  answeredAt: string | null;
+}
+export interface AskAnswer {
+  option?: number;
+  text?: string;
+  allow?: boolean;
+  comment?: string;
+}
+
+export interface Grant {
+  id: string;
+  orgId: string;
+  taskId: string;
+  /** "output" (approved review output) or "permission" (allowed permission ask). */
+  scope: string;
+  /** sha256 hex of the approved content (see `contentHash`). */
+  contentHash: string;
+  sourceAskId: string | null;
+  expiresAt: string;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+export type EffectStatus = "proposed" | "approved" | "executing" | "executed" | "failed" | "canceled";
+/** An outside write that swarm-board performs on the agent's behalf after human approval. */
+export interface Effect {
+  id: string;
+  orgId: string;
+  taskId: string;
+  /** e.g. "slack.post" */
+  kind: string;
+  /** e.g. Slack channel/thread */
+  target: string;
+  payload: Record<string, unknown>;
+  contentHash: string;
+  status: EffectStatus;
+  /** Approved effects may run only at/after this time (the undo window). */
+  notBefore: string | null;
+  approvedAt: string | null;
+  executedAt: string | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  createdAt: string;
+}
+export interface EffectInput {
+  kind: string;
+  target: string;
+  payload: Record<string, unknown>;
+}
+
+export interface Task {
+  // --- Linear Issue fields ---
+  id: string;
+  orgId: string;
+  /** `<org key>-<number>`, e.g. "EX-8". */
+  identifier: string;
+  number: number;
+  title: string;
+  /** Markdown background. */
+  description: string;
+  state: WorkflowState;
+  priority: Priority;
+  estimate: number | null;
+  /** YYYY-MM-DD */
+  dueDate: string | null;
+  assignee: string | null;
+  /** Agent the work is delegated to. */
+  delegate: string | null;
+  /** Goal key (required to leave Triage). */
+  goal: string | null;
+  /** Project name (= repository directory name). */
+  project: string | null;
+  labels: string[];
+  parentId: string | null;
+  /** Child task ids. */
+  children: string[];
+  relations: TaskRelation[];
+  attachments: Attachment[];
+  snoozedUntilAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  canceledAt: string | null;
+  archivedAt: string | null;
+  // --- swarm-board only ---
+  definition: Definition | null;
+  premises: string[];
+  /** Latest submitted output (null until the agent submits). */
+  output: Output | null;
+  /** True while an agent is (re)drafting the definition in Triage. */
+  drafting: boolean;
+  /** When the task entered its current state. */
+  stateChangedAt: string;
+  /** Identifiers of `blocks` predecessors that are not Done/Canceled yet. Empty = unblocked. */
+  blockedBy: string[];
+  /** Active (unreleased, unexpired) lease, if any. */
+  lease: Lease | null;
+  runs: Run[];
+  asks: Ask[];
+  effects: Effect[];
+  /** True when the output was approved and approved effects are waiting/being sent (Landing). */
+  landing: boolean;
+  /** Optimistic-concurrency counter; bumps on every change. */
+  version: number;
+  /** Id in the system it was imported from (e.g. "tracker:1209876543"); unique per org. Null for native tasks. */
+  externalId: string | null;
+}
+
+export interface TaskInput {
+  title: string;
+  description?: string;
+  priority?: Priority;
+  estimate?: number | null;
+  dueDate?: string | null;
+  assignee?: string | null;
+  delegate?: string | null;
+  goal?: string | null;
+  /** Project name; created in the org if it does not exist. */
+  project?: string | null;
+  labels?: string[];
+  parentId?: string | null;
+  attachments?: Attachment[];
+  definition?: Definition | null;
+  premises?: string[];
+  /** Default "Triage". Only Triage/Backlog/Todo are accepted at creation (Todo still needs definition + goal). */
+  state?: Extract<StateName, "Triage" | "Backlog" | "Todo">;
+}
+/**
+ * Migration input. Any state is accepted and the Todo gate (definition/goal/attachment) is not applied.
+ * Importing the same `externalId` again updates that task instead of creating another.
+ * Omitted fields keep their current value on re-import.
+ */
+export interface ImportTaskInput extends Omit<TaskInput, "state"> {
+  externalId: string;
+  state: StateName;
+  output?: Output | null;
+  snoozedUntilAt?: string | null;
+  createdAt?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  canceledAt?: string | null;
+  stateChangedAt?: string;
+}
+
+/** Field edits (not state changes). Setting `definition` ends drafting. */
+export type TaskPatch = Partial<Omit<TaskInput, "state">>;
+
+export interface TaskFilter {
+  states?: StateName[];
+  project?: string;
+  goal?: string;
+  delegate?: string;
+  includeCanceled?: boolean;
+}
+
+// ---------- events (append-only history) ----------
+
+export type EventType =
+  | "created"
+  | "updated"
+  | "definition_set"
+  | "comment"
+  | "state_changed"
+  | "approved_definition"
+  | "approved_output"
+  | "feedback"
+  | "rejected"
+  | "archived"
+  | "completed_by_human"
+  | "restored"
+  | "snoozed"
+  | "unsnoozed"
+  | "claimed"
+  | "lease_renewed"
+  | "lease_released"
+  | "lease_expired"
+  | "submitted"
+  | "ask_opened"
+  | "ask_answered"
+  | "effect_executed"
+  | "effect_failed"
+  | "dependency_resolved"
+  | "handoffs_attached"
+  | "relation_added"
+  | "relation_removed"
+  | "undo"
+  | "imported"
+  | "goals_synced"
+  | "org_message"
+  | "stopped";
+
+export interface TaskEvent {
+  id: string;
+  orgId: string;
+  taskId: string | null;
+  /** Per-org monotonic sequence. */
+  seq: number;
+  type: EventType;
+  actor: Actor;
+  /** Human-readable line for the history view (comment text, FB, reason…). */
+  body: string;
+  data: Record<string, unknown>;
+  /** Human actions that `undo` can reverse. */
+  undoable: boolean;
+  /** For type "undo": the event it reversed. */
+  undoesEventId: string | null;
+  createdAt: string;
+}
+
+// ---------- org conversation (秘書との会話) ----------
+
+/** Who speaks in the org conversation: you, or the secretary agent answering you. */
+export type OrgMessageAuthor = "you" | "secretary";
+
+/** A line in the org's conversation with the secretary. Belongs to the org, not to a task. */
+export interface OrgMessage {
+  id: string;
+  orgId: string;
+  /** The event number (same sequence as `TaskEvent.seq` and `latestSeq`). */
+  seq: number;
+  author: OrgMessageAuthor;
+  body: string;
+  /** Tasks the line talks about, by identifier ("EX-8"). */
+  refs: string[];
+  createdAt: string;
+}
+export interface OrgMessageInput {
+  author: OrgMessageAuthor;
+  body: string;
+  /** Identifiers of tasks in the same org. */
+  refs?: string[];
+}
+
+// ---------- handoffs (判断ルール, "Decision Rules") ----------
+
+export interface Handoff {
+  id: string;
+  orgId: string;
+  project: string;
+  /** One line: "When X, do Y". */
+  text: string;
+  sourceEventIds: string[];
+  createdAt: string;
+  retiredAt: string | null;
+}
+
+/** One hit of `searchRules`: a decision rule in force, or one of the person's own decisions (decision history). */
+export type RuleHit =
+  | { kind: "rule"; id: string; project: string; text: string; at: string; score: number }
+  | {
+      kind: "decision";
+      /** Event id. */
+      id: string;
+      project: string | null;
+      text: string;
+      at: string;
+      score: number;
+      /** Task identifier, e.g. "EX-8". */
+      task: string;
+      taskTitle: string;
+      type: EventType;
+    };
+
+// ---------- attention / inbox ----------
+
+/** "What is asked of you" axis, independent of the board state (mock `att()`). */
+export type Attention = "rev" | "wait" | "work" | "land";
+
+export type InboxKind = "ask" | "review" | "definition";
+export interface InboxItem {
+  task: Task;
+  kind: InboxKind;
+  /** The open ask when kind = "ask". */
+  ask: Ask | null;
+  /** Since when it has been waiting on you. */
+  since: string;
+  snoozed: boolean;
+}
+
+// ---------- human actions ----------
+
+/** The 3 human operations. go = ↵ (進める), reject = r (棄却), archive = x (アーカイブ). */
+export type HumanAction = "go" | "reject" | "archive" | "done";
+export interface ActOptions {
+  /** Free text. With go, it becomes the agent's prompt (FB / instruction / answer). */
+  comment?: string;
+  /** Option index for a question ask (a〜g). */
+  option?: number;
+  /** Target a specific open ask (default: the oldest open ask of the task). */
+  askId?: string;
+  actor?: Actor;
+  /** A system actor's action is not undoable unless this is true (e.g. an automatic 完了済み the person may take back with z). */
+  undoable?: boolean;
+}
+
+export interface ClaimOptions {
+  agent: string;
+  /** Default 10 minutes. */
+  ttlMs?: number;
+  herdrWorkspace?: string | null;
+  herdrPane?: string | null;
+  sessionId?: string | null;
+}
+export interface ClaimResult {
+  task: Task;
+  lease: Lease;
+  run: Run;
+  /** The project's active handoffs, to put in the agent's context. */
+  handoffs: Handoff[];
+}
+
+export interface SubmitInput {
+  output?: Output | null;
+  /** Outside writes to perform after approval (sent via swarm-board). */
+  effects?: EffectInput[];
+  premises?: string[];
+  /** Short note for history. */
+  note?: string;
+}
+
+export type GrantCheck =
+  | { ok: true; grant: Grant }
+  | { ok: false; reason: "no_grant" | "expired" | "content_changed" | "revoked" };
+
+export interface UndoResult {
+  undone: TaskEvent;
+  undoEvent: TaskEvent;
+  task: Task | null;
+}
+
+// ---------- errors ----------
+
+export type ErrorCode =
+  | "not_found"
+  | "validation"
+  | "invalid_transition"
+  | "missing_definition"
+  | "missing_goal"
+  | "missing_attachment"
+  | "blocked"
+  | "lease_held"
+  | "lease_not_held"
+  | "conflict"
+  | "nothing_to_undo"
+  | "cannot_undo"
+  | "cross_org";
+
+// ---------- store ----------
+
+export interface StoreOptions {
+  /** Clock (tests inject a fake one). */
+  now?: () => Date;
+  /** Default lease TTL, ms. Default 10 min. */
+  leaseTtlMs?: number;
+  /** Grant TTL, ms. Default 24 h. */
+  grantTtlMs?: number;
+  /** Delay between approving an outside effect and allowing it to run (undo window), ms. Default 8000. */
+  landingDelayMs?: number;
+  /** Undo depth. Default 30. */
+  undoDepth?: number;
+  /** Postgres only: schema to use (created if missing). */
+  schema?: string;
+  /** Override the migrations folder (default: <repo>/migrations). */
+  migrationsDir?: string;
+}
+
+export interface Store {
+  readonly backend: "sqlite" | "postgres";
+  close(): Promise<void>;
+
+  // orgs / projects / agents / goals
+  createOrg(input: { key: string; name: string }): Promise<Org>;
+  getOrg(idOrKey: string): Promise<Org | null>;
+  listOrgs(): Promise<Org[]>;
+  ensureProject(orgId: string, name: string): Promise<Project>;
+  listProjects(orgId: string): Promise<Project[]>;
+  registerAgent(orgId: string, input: { name: string; kind?: string; config?: Record<string, unknown> }): Promise<Agent>;
+  listAgents(orgId: string): Promise<Agent[]>;
+  /** Replace-by-key sync from the SSoT. Goals missing from `goals` but with the same `source` are removed. */
+  syncGoals(orgId: string, source: string, goals: GoalInput[]): Promise<Goal[]>;
+  listGoals(orgId: string): Promise<Goal[]>;
+
+  // tasks
+  createTask(orgId: string, input: TaskInput, actor?: Actor): Promise<Task>;
+  /** By uuid or identifier ("EX-8"). */
+  getTask(idOrIdentifier: string): Promise<Task | null>;
+  listTasks(orgId: string, filter?: TaskFilter): Promise<Task[]>;
+  updateTask(taskId: string, patch: TaskPatch, actor?: Actor): Promise<Task>;
+  /** Migration: create or update (by `externalId`) a task in any state. No lease is created. */
+  importTask(orgId: string, input: ImportTaskInput, actor?: Actor): Promise<Task>;
+  /** `createdAt` (ISO) keeps an imported comment at its original time; `listEvents` still orders by `seq`. */
+  comment(taskId: string, body: string, actor?: Actor, opts?: { createdAt?: string }): Promise<TaskEvent>;
+  listEvents(taskId: string): Promise<TaskEvent[]>;
+
+  // relations
+  addRelation(fromTaskId: string, type: RelationType, toTaskId: string, actor?: Actor): Promise<TaskRelation>;
+  removeRelation(relationId: string, actor?: Actor): Promise<void>;
+
+  // human operations (all undoable)
+  /** go / reject / archive on the task's current decision: open ask > In Review > Triage. */
+  act(taskId: string, action: HumanAction, opts?: ActOptions): Promise<Task>;
+  /** Board drag. Only human-allowed moves (see `HUMAN_MOVES`). In Review → In Progress needs a comment. */
+  move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
+  /** 止める: take the task back from its agent (lease released, run ended, open asks canceled) to Todo. */
+  stop(taskId: string, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
+  /** 後回し: push to the end of the inbox until `until` (ISO). */
+  snooze(taskId: string, until: string, actor?: Actor): Promise<Task>;
+  unsnooze(taskId: string, actor?: Actor): Promise<Task>;
+  /** Reverse the latest undoable human action in the org (up to `undoDepth`). */
+  undo(orgId: string, actor?: Actor): Promise<UndoResult>;
+
+  // leases / runs (agent side)
+  /** Tasks the runner may start: Todo (or In Progress without an active lease), unblocked, oldest first. */
+  listClaimable(orgId: string): Promise<Task[]>;
+  claimTask(taskId: string, opts: ClaimOptions): Promise<ClaimResult>;
+  renewLease(taskId: string, agent: string, ttlMs?: number): Promise<Lease>;
+  /** Give the task back (to Todo). */
+  releaseLease(taskId: string, agent: string, reason?: string): Promise<Task>;
+  /** Expired leases → task back to Todo, run marked expired. Returns affected tasks. */
+  expireLeases(orgId?: string): Promise<Task[]>;
+  updateRun(runId: string, patch: Partial<Pick<Run, "herdrWorkspace" | "herdrPane" | "sessionId">>): Promise<Run>;
+  /** In Progress → In Review (releases the lease). Replaces any not-yet-approved effects. */
+  submitForReview(taskId: string, agent: string, input: SubmitInput): Promise<Task>;
+
+  // asks
+  openAsk(
+    taskId: string,
+    input: { agent: string; kind: AskKind; payload: Record<string, unknown>; runId?: string | null },
+  ): Promise<Ask>;
+  getAsk(askId: string): Promise<Ask | null>;
+  listOpenAsks(orgId: string): Promise<Ask[]>;
+
+  // grants
+  checkGrant(taskId: string, scope: string, content: unknown): Promise<GrantCheck>;
+  listGrants(taskId: string): Promise<Grant[]>;
+
+  // effects (executor side)
+  /** Approved effects whose undo window has passed. */
+  dueEffects(orgId: string): Promise<Effect[]>;
+  /** approved → executing, atomically. False if someone else took it or it was undone. */
+  beginEffect(effectId: string): Promise<boolean>;
+  /** executing → executed. When the task has no approved/executing effects left, the task becomes Done. */
+  completeEffect(effectId: string, result?: Record<string, unknown>): Promise<Effect>;
+  failEffect(effectId: string, error: string): Promise<Effect>;
+
+  // handoffs
+  addHandoff(orgId: string, input: { project: string; text: string; sourceEventIds?: string[] }): Promise<Handoff>;
+  /** Active handoffs; `includeRetired` adds the retired ones (with `retiredAt` set). */
+  listHandoffs(orgId: string, project?: string, opts?: { includeRetired?: boolean }): Promise<Handoff[]>;
+  retireHandoff(handoffId: string): Promise<Handoff>;
+  /**
+   * Decision rules in force and the person's decisions (FB, rejection reasons, answers, comments), most related first.
+   * Works on Japanese (character n-grams). Default limit 5.
+   */
+  searchRules(orgId: string, query: string, opts?: { project?: string; limit?: number }): Promise<RuleHit[]>;
+
+  // inbox
+  /** Items waiting on you, ordered; take one at a time with `[0]` or `nextInboxItem`. */
+  inboxQueue(orgId: string): Promise<InboxItem[]>;
+  nextInboxItem(orgId: string): Promise<InboxItem | null>;
+
+  // org conversation
+  addOrgMessage(orgId: string, input: OrgMessageInput): Promise<OrgMessage>;
+  /** Oldest first. `afterSeq` returns only lines after that event number. */
+  listOrgMessages(orgId: string, opts?: { afterSeq?: number }): Promise<OrgMessage[]>;
+
+  // change feed
+  /** The org's latest event number. It grows on every change in the org (tasks, asks, effects, goals, conversation). */
+  latestSeq(orgId: string): Promise<number>;
+}

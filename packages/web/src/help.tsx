@@ -1,0 +1,49 @@
+// `?`: the keys and what each place is for.
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { Kbd } from "@astryxdesign/core/Kbd";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { VStack } from "@astryxdesign/core/Stack";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { S, set } from "./store.ts";
+
+const KEYS: Array<[string, string]> = [
+  ["Enter", "進める。コメントがあれば、それを agent へのプロンプトにして進める(入力欄では ⌘↵)"],
+  ["a", "質問の選択肢を選ぶ(a〜g)"],
+  ["r", "棄却。次の手は agent が考え、必要ならあなたに聞く"],
+  ["d", "完了済み(もう終わっている)"],
+  ["x", "アーカイブ(タスクごとやめる)"],
+  ["l", "後回し。Inbox の最後に回す(「後回し」と話しかけても同じ)"],
+  ["z", "直前の操作を元に戻す。送信は承認から 8 秒間取り消せる"],
+  ["?", "このヘルプ"],
+];
+const PLACES: Array<[string, string]> = [
+  ["Inbox", "秘書が、あなたに要るものを 1 件ずつ出す。片付けると次が出る。「〇〇どうなってる?」と聞くと、状況と、あなたに求めることを答える。"],
+  ["Board", "全体を見渡す場所。List と切り替えられる。カードを開くと右に経緯が出て、作業中の agent に指示を送ったり、止めたりできる。ドラッグでも同じ操作になる。In Review → In Progress はコメントを渡して直させる。"],
+  ["列", "Triage(定義待ち・あなた)/ Backlog(今は動かさない)/ Todo(実行待ち)/ In Progress(実行中)/ In Review(納品前レビュー・あなた)/ Done(直近 7 日)。Archived(アーカイブ)は数だけ。"],
+  ["Org", "左上で切り替える別の世界。Inbox・秘書・board がすべて切り替わる。"],
+];
+
+export function Help() {
+  return (
+    <Dialog isOpen={S.helpOpen} onOpenChange={(o) => set({ helpOpen: o })} width="40rem" padding={6}>
+      <VStack gap={4} {...({ "data-testid": "help" } as object)}>
+        <Heading level={2}>人がやること</Heading>
+        <Text>output の定義を決めることと、output そのものに FB すること。過程は agent に任せる。</Text>
+        <MetadataList title={<Heading level={3}>操作(どこでも同じ)</Heading>}>
+          {KEYS.map(([k, v]) => (
+            <MetadataListItem key={k} label={k}>
+              <Kbd keys={k} /> <Text>{v}</Text>
+            </MetadataListItem>
+          ))}
+        </MetadataList>
+        <MetadataList title={<Heading level={3}>場所</Heading>}>
+          {PLACES.map(([k, v]) => (
+            <MetadataListItem key={k} label={k}>
+              <Text>{v}</Text>
+            </MetadataListItem>
+          ))}
+        </MetadataList>
+      </VStack>
+    </Dialog>
+  );
+}

@@ -1,0 +1,356 @@
+import { describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { actionIds, button, ME, setup, STRANGER, working } from "./support.ts";
+
+describe("one item at a time in the owner's DM", () => {
+  it("posts the first inbox item to the owner's DM, and only once", async () => {
+    const { inbox, slack, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+
+    await inbox.sync();
+    await inbox.sync();
+
+    expect(slack.opened).toEqual([ME]);
+    expect(slack.posted).toHaveLength(1);
+    expect(slack.posted[0]!.channel).toBe(`D-${ME}`);
+    expect(JSON.stringify(slack.posted[0]!.blocks)).toContain("EX-1");
+    expect(JSON.stringify(slack.posted[0]!.blocks)).toContain("Aさんへの返信");
+  });
+
+  it("posts nothing when nothing waits", async () => {
+    const { inbox, slack } = await setup();
+    await inbox.sync();
+    expect(slack.posted).toHaveLength(0);
+  });
+});
+
+describe("buttons write to the ledger", () => {
+  it("進める moves the task on, marks the message 済, and shows the next item", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信", { goal: "kr/1" });
+    await triage("Bさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_go") });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Todo");
+    expect(slack.latest(first.ts)!.text).toContain("済: 進める");
+    expect(slack.posted).toHaveLength(2);
+    expect(JSON.stringify(slack.posted[1]!.blocks)).toContain("Bさんへの返信");
+  });
+});
+
+describe("only the owner may act", () => {
+  it("ignores and logs someone else's click and comment", async () => {
+    const { inbox, slack, store, logs, triage } = await setup();
+    await triage("Aさんへの返信", { goal: "kr/1" });
+    await inbox.sync();
+    const first = slack.posted[0]!;
+
+    await inbox.handleAction({ user: STRANGER, ...button(first.blocks, "sb_archive") });
+    await inbox.handleSubmit({ user: STRANGER, metadata: JSON.stringify({ key: button(first.blocks, "sb_go").value, action_id: "sb_go_comment" }), comment: "勝手に" });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+    expect(slack.updated).toHaveLength(0);
+    expect(slack.posted).toHaveLength(1);
+    expect(logs.filter((l) => l.includes(STRANGER))).toHaveLength(2);
+  });
+});
+
+describe("asks", () => {
+  it("shows a question's options as buttons and answers with the one pressed", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await working(store, org.id, "調べもの");
+    const ask = await store.openAsk(t.id, { agent: "claude-code", kind: "question", payload: { question: "どちらで送る?", options: [{ label: "メール" }, { label: "Slack" }] } });
+    await inbox.sync();
+    const msg = slack.posted[0]!;
+    expect(JSON.stringify(msg.blocks)).toContain("どちらで送る?");
+
+    await inbox.handleAction({ user: ME, ...button(msg.blocks, "sb_opt_1") });
+
+    const answered = await store.getAsk(ask.id);
+    expect(answered!.status).toBe("answered");
+    expect(answered!.answer!.text).toBe("Slack");
+    expect(slack.latest(msg.ts)!.text).toContain("Slack");
+  });
+
+  it("allows or denies a permission ask", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const a = await working(store, org.id, "掃除");
+    const b = await working(store, org.id, "掃除2");
+    const allowAsk = await store.openAsk(a.id, { agent: "claude-code", kind: "permission", payload: { command: "rm build.log" } });
+    const denyAsk = await store.openAsk(b.id, { agent: "claude-code", kind: "permission", payload: { command: "git push" } });
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    expect(JSON.stringify(first.blocks)).toContain("rm build.log");
+
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_go") });
+    await inbox.handleAction({ user: ME, ...button(slack.posted[1]!.blocks, "sb_reject") });
+
+    expect((await store.getAsk(allowAsk.id))!.status).toBe("allowed");
+    expect((await store.getAsk(denyAsk.id))!.status).toBe("denied");
+    expect(slack.latest(first.ts)!.text).toContain("済: 許可");
+    expect(slack.latest(slack.posted[1]!.ts)!.text).toContain("済: 拒否");
+  });
+});
+
+describe("comments go through a modal", () => {
+  it("コメントして進める opens a modal; the comment becomes FB on a review", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await working(store, org.id, "返信の下書き");
+    await store.submitForReview(t.id, "claude-code", { output: { to: "#general", body: "お疲れさまです。" } });
+    await inbox.sync();
+    const msg = slack.posted[0]!;
+    expect(JSON.stringify(msg.blocks)).toContain("お疲れさまです。");
+
+    await inbox.handleAction({ user: ME, ...button(msg.blocks, "sb_go_comment"), trigger_id: "trig-1" });
+    expect(slack.views).toHaveLength(1);
+    expect(slack.views[0]!.trigger_id).toBe("trig-1");
+    expect((await store.getTask(t.id))!.state.name).toBe("In Review");
+
+    await inbox.handleSubmit({ user: ME, metadata: String(slack.views[0]!.view.private_metadata), comment: "もっと短く" });
+
+    const after = await store.getTask(t.id);
+    expect(after!.state.name).toBe("In Progress");
+    expect((await store.listEvents(t.id)).some((e) => e.body.includes("もっと短く"))).toBe(true);
+    expect(slack.latest(msg.ts)!.text).toContain("済: コメントして進める");
+  });
+});
+
+describe("the other buttons", () => {
+  it.each([
+    ["sb_done", "Done", "済: 完了済み"],
+    ["sb_archive", "Canceled", "済: アーカイブ"],
+  ] as const)("%s puts the task in %s", async (action, state, label) => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await inbox.sync();
+    const msg = slack.posted[0]!;
+
+    await inbox.handleAction({ user: ME, ...button(msg.blocks, action) });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe(state);
+    expect(slack.latest(msg.ts)!.text).toContain(label);
+  });
+
+  it("棄却 sends a drafted definition back to drafting", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await inbox.sync();
+    await inbox.handleAction({ user: ME, ...button(slack.posted[0]!.blocks, "sb_reject") });
+    const t = await store.getTask("EX-1");
+    expect(t!.state.name).toBe("Triage");
+    expect(t!.drafting).toBe(true);
+  });
+
+  it("後回し snoozes the item and shows the next one; the snoozed one does not come back in the DM", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_later") });
+    await inbox.handleAction({ user: ME, ...button(slack.posted[1]!.blocks, "sb_later") });
+    await inbox.sync();
+
+    expect((await store.getTask("EX-1"))!.snoozedUntilAt).not.toBeNull();
+    expect(slack.latest(first.ts)!.text).toContain("済: 後回し");
+    expect(slack.posted.map((p) => p.text.slice(0, 4))).toEqual(["EX-1", "EX-2"]);
+  });
+});
+
+describe("元に戻す", () => {
+  it("undoes the last action and shows that item again", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_archive") });
+    const second = slack.posted[1]!;
+
+    await inbox.handleAction({ user: ME, ...button(slack.latest(first.ts)!.blocks, "sb_undo") });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+    expect(slack.latest(first.ts)!.text).toContain("元に戻しました");
+    expect(actionIds(slack.latest(second.ts)!.blocks)).toEqual([]);
+    expect(slack.posted).toHaveLength(3);
+    expect(slack.posted[2]!.text).toContain("EX-1");
+  });
+
+  it("says so when the ledger can no longer undo (an agent already took the task)", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_go") });
+    await store.claimTask((await store.getTask("EX-1"))!.id, { agent: "claude-code" });
+
+    await inbox.handleAction({ user: ME, ...button(slack.latest(first.ts)!.blocks, "sb_undo") });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe("In Progress");
+    expect(JSON.stringify(slack.latest(first.ts)!.blocks)).toContain("元に戻せませんでした");
+  });
+
+  it("keeps 元に戻す only on the newest handled message", async () => {
+    const { inbox, slack, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_archive") });
+    const second = slack.posted[1]!;
+    await inbox.handleAction({ user: ME, ...button(second.blocks, "sb_archive") });
+
+    expect(actionIds(slack.latest(first.ts)!.blocks)).toEqual([]);
+    expect(actionIds(slack.latest(second.ts)!.blocks)).toEqual(["sb_undo"]);
+  });
+});
+
+describe("one at a time, like the screen", () => {
+  it("does not post a new Urgent item while one is still waiting", async () => {
+    const { inbox, slack, triage } = await setup();
+    await triage("Aさんへの返信", { priority: 4 });
+    await inbox.sync();
+    await triage("至急の件", { priority: 1 });
+    await inbox.sync();
+    expect(slack.posted).toHaveLength(1);
+  });
+
+  it("closes the message when the item was handled on the screen, then shows the next", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    await inbox.sync();
+    await store.act("EX-1", "archive");
+
+    await inbox.sync();
+
+    expect(slack.latest(slack.posted[0]!.ts)!.text).toContain("画面で処理済み");
+    expect(slack.posted).toHaveLength(2);
+    expect(slack.posted[1]!.text).toContain("EX-2");
+  });
+
+  it("follows the secretary's order when it has one", async () => {
+    const { inbox, slack, stateDir, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    mkdirSync(join(stateDir, "secretary"), { recursive: true });
+    writeFileSync(join(stateDir, "secretary", "EX.json"), JSON.stringify({ order: ["EX-2", "EX-1"] }));
+
+    await inbox.sync();
+
+    expect(slack.posted[0]!.text).toContain("EX-2");
+  });
+
+  it("ignores a button from an older message", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_later") });
+
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_archive") });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+  });
+});
+
+describe("what the DM says", () => {
+  it("cuts a long output and links to the screen", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await working(store, org.id, "長い報告");
+    await store.submitForReview(t.id, "claude-code", { output: { body: "あ".repeat(5000) } });
+    await inbox.sync();
+    const text = JSON.stringify(slack.posted[0]!.blocks);
+    expect(text).not.toContain("あ".repeat(3000));
+    expect(text).toContain("http://127.0.0.1:4517/");
+  });
+
+  it("shows the definition and the source link", async () => {
+    const { inbox, slack, triage } = await setup();
+    await triage("Aさんへの返信");
+    await inbox.sync();
+    const text = JSON.stringify(slack.posted[0]!.blocks);
+    expect(text).toContain("返信が届いている");
+    expect(text).toContain("https://example.com/thread");
+  });
+
+  it("says so in the message when the ledger refuses, and keeps the item", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("根拠の無い件", { attachments: [] });
+    await inbox.sync();
+    const msg = slack.posted[0]!;
+
+    await inbox.handleAction({ user: ME, ...button(msg.blocks, "sb_go") });
+
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+    expect(JSON.stringify(slack.latest(msg.ts)!.blocks)).toContain("できませんでした");
+    expect(actionIds(slack.latest(msg.ts)!.blocks)).toContain("sb_go");
+  });
+});
+
+describe("watching the ledger", () => {
+  it("tick picks up a new item from the change feed", async () => {
+    const { inbox, slack, triage } = await setup();
+    await inbox.tick();
+    expect(slack.posted).toHaveLength(0);
+    await triage("Aさんへの返信");
+    await inbox.tick();
+    expect(slack.posted).toHaveLength(1);
+  });
+
+  it("brings a 後回し item back once its time has passed, even with no ledger change", async () => {
+    let clock = Date.now();
+    const { inbox, slack, triage } = await setup({ now: () => new Date(clock) });
+    await triage("Aさんへの返信");
+    await inbox.tick();
+    await inbox.handleAction({ user: ME, ...button(slack.posted[0]!.blocks, "sb_later") });
+    await inbox.tick();
+    expect(slack.posted).toHaveLength(1);
+
+    clock += 3 * 3600_000 + 1;
+    await inbox.tick();
+
+    expect(slack.posted).toHaveLength(2);
+    expect(slack.posted[1]!.text).toContain("EX-1");
+  });
+});
+
+describe("handled on the screen", () => {
+  it("closes an item snoozed on the screen and takes 元に戻す off the DM", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    await triage("Cさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_archive") });
+    const second = slack.posted[1]!;
+    await store.snooze("EX-2", new Date(Date.now() + 3600_000).toISOString());
+
+    await inbox.sync();
+
+    expect(slack.latest(second.ts)!.text).toContain("画面で処理済み");
+    expect(actionIds(slack.latest(first.ts)!.blocks)).toEqual([]);
+    expect(slack.posted[2]!.text).toContain("EX-3");
+  });
+
+  it("後回し in the DM can be taken back too", async () => {
+    const { inbox, slack, store, triage } = await setup();
+    await triage("Aさんへの返信");
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_later") });
+
+    await inbox.handleAction({ user: ME, ...button(slack.latest(first.ts)!.blocks, "sb_undo") });
+
+    expect((await store.getTask("EX-1"))!.snoozedUntilAt).toBeNull();
+    expect(slack.posted).toHaveLength(2);
+  });
+});

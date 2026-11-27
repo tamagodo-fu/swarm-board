@@ -1,0 +1,19 @@
+{
+  "goals": {
+    "type": "okr-yaml",
+    "path": "goals/okr"
+  },
+  "projectRoots": ["~/src"],
+  "internalDomains": ["example.com"],
+  "runner": { "agents": ["claude-code"] },
+  "decisionsProposal": { "enabled": false },
+  "autoClose": { "enabled": false },
+  "shapingReview": { "enabled": false },
+  "slack": { "autoSend": false },
+  "mcpServers": {
+    "example-docs": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp"
+    }
+  }
+}

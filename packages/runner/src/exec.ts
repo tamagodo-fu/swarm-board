@@ -1,0 +1,37 @@
+import { execFile } from "node:child_process";
+
+export type Env = Record<string, string | undefined>;
+
+export class CommandError extends Error {
+  readonly bin: string;
+  readonly code: number | null;
+  readonly stderr: string;
+  constructor(bin: string, code: number | null, stderr: string) {
+    super(`${bin} exited ${code}: ${stderr.trim().slice(0, 500)}`);
+    this.bin = bin;
+    this.code = code;
+    this.stderr = stderr;
+  }
+}
+
+/** Runs `bin` (looked up on env.PATH) and resolves its stdout. */
+export function run(bin: string, args: string[], env: Env, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      bin,
+      args,
+      { env, cwd: opts.cwd, timeout: opts.timeoutMs, maxBuffer: 32 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          const code = typeof err.code === "number" ? err.code : null;
+          reject(new CommandError(bin, code, stderr || err.message));
+        } else resolve(stdout);
+      },
+    );
+  });
+}
+
+/** POSIX single-quote for a shell command line. */
+export function shq(s: string): string {
+  return /^[A-Za-z0-9_\-.,/:=@%+]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}

@@ -1,0 +1,219 @@
+// The human operations: go / reject / archive, board moves, snooze. All are undoable.
+import type { Sql } from "../db/sql.ts";
+import { fail } from "../errors.ts";
+import { contentHash } from "../hash.ts";
+import { HUMAN_MOVES } from "../states.ts";
+import type { ActOptions, Actor, Ask, EventType, HumanAction, StateName, Task } from "../types.ts";
+import { addMs, appendEvent, type Ctx, insert, newId, newTracker, type Tracker, toJson, update, updateTaskRow, YOU } from "./context.ts";
+import { mustTask } from "./load.ts";
+import { checkReadyForTodo } from "./rules.ts";
+import { cancelLanding, closeOut, setState } from "./transition.ts";
+
+interface Outcome {
+  type: EventType;
+  body?: string;
+  data?: Record<string, unknown>;
+}
+type Step = (tx: Sql, t: Task, tr: Tracker) => Promise<Outcome>;
+
+/** Runs a human action in one transaction and logs it with what it changed. Only the human's own actions are undoable, unless asked. */
+async function humanAction(ctx: Ctx, taskId: string, actor: Actor, step: Step, undoable = actor.kind === "human"): Promise<Task> {
+  return ctx.db.transaction(async (tx) => {
+    const t = await mustTask(ctx, tx, taskId);
+    const tr = newTracker();
+    const out = await step(tx, t, tr);
+    const after = await mustTask(ctx, tx, t.id);
+    await appendEvent(ctx, tx, {
+      orgId: t.orgId,
+      taskId: t.id,
+      type: out.type,
+      actor,
+      body: out.body ?? "",
+      data: { ...out.data, undo: { created: tr.created, before: tr.before, taskVersion: after.version } },
+      undoable,
+    });
+    return after;
+  });
+}
+
+const comment = (o: ActOptions) => (o.comment ?? "").trim();
+
+function openAsk(t: Task, askId?: string): Ask | undefined {
+  const open = t.asks.filter((a) => a.status === "open");
+  if (!askId) return open[0];
+  return open.find((a) => a.id === askId) ?? fail("not_found", `open ask ${askId} on ${t.identifier}`);
+}
+
+async function approveDefinition(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
+  checkReadyForTodo(t);
+  await setState(ctx, tx, t, "Todo", tr);
+  return { type: "approved_definition", body: c, data: { from: t.state.name } };
+}
+
+/** Approve the output: grant for its content; outside effects wait the undo window, then land. */
+async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Promise<Outcome> {
+  if (t.landing) fail("invalid_transition", `${t.identifier} is already approved and sending`);
+  const now = ctx.now();
+  if (t.output) {
+    await insert(
+      tx,
+      "grants",
+      {
+        id: newId(),
+        org_id: t.orgId,
+        task_id: t.id,
+        scope: "output",
+        content_hash: contentHash(t.output),
+        source_ask_id: null,
+        expires_at: addMs(now, ctx.opts.grantTtlMs),
+        created_at: now,
+        revoked_at: null,
+      },
+      tr,
+    );
+  }
+  const effects = t.effects.filter((e) => e.status === "proposed");
+  const notBefore = addMs(now, ctx.opts.landingDelayMs);
+  for (const e of effects) await update(tx, "effects", e.id, { status: "approved", approved_at: now, not_before: notBefore }, tr);
+  if (effects.length === 0) await setState(ctx, tx, t, "Done", tr);
+  else await updateTaskRow(ctx, tx, t, {}, tr); // stays In Review while landing
+  return { type: "approved_output", data: { effects: effects.map((e) => e.id), landing: effects.length > 0 } };
+}
+
+async function sendBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, type: EventType, c: string): Promise<Outcome> {
+  if (t.landing) await cancelLanding(ctx, tx, t, tr);
+  await setState(ctx, tx, t, "In Progress", tr);
+  return { type, body: c };
+}
+
+async function archive(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
+  if (t.state.name === "Canceled") fail("invalid_transition", `${t.identifier} is already archived`);
+  await setState(ctx, tx, t, "Canceled", tr);
+  return { type: "archived", body: c, data: { from: t.state.name } };
+}
+
+/** The human says it is already finished (e.g. done outside the board). */
+async function markDone(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
+  if (t.state.name === "Done" || t.state.name === "Canceled") fail("invalid_transition", `${t.identifier} is already ${t.state.name}`);
+  await closeOut(ctx, tx, t, tr);
+  await setState(ctx, tx, t, "Done", tr);
+  return { type: "completed_by_human", body: c, data: { from: t.state.name } };
+}
+
+async function answerAsk(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, ask: Ask, action: "go" | "reject", o: ActOptions): Promise<Outcome> {
+  const c = comment(o);
+  const now = ctx.now();
+  if (action === "reject") {
+    const status = ask.kind === "permission" ? "denied" : "rejected";
+    await update(tx, "asks", ask.id, { status, answer: toJson({ allow: false, comment: c || undefined }), answered_at: now }, tr);
+    return { type: "rejected", body: c, data: { askId: ask.id } };
+  }
+  if (ask.kind === "permission") {
+    await update(tx, "asks", ask.id, { status: "allowed", answer: toJson({ allow: true, comment: c || undefined }), answered_at: now }, tr);
+    await insert(
+      tx,
+      "grants",
+      {
+        id: newId(),
+        org_id: t.orgId,
+        task_id: t.id,
+        scope: "permission",
+        content_hash: contentHash(ask.payload),
+        source_ask_id: ask.id,
+        expires_at: addMs(now, ctx.opts.grantTtlMs),
+        created_at: now,
+        revoked_at: null,
+      },
+      tr,
+    );
+    return { type: "ask_answered", body: c, data: { askId: ask.id, allow: true } };
+  }
+  const options = (ask.payload.options as Array<{ label: string }> | undefined) ?? [];
+  let text = c;
+  if (o.option !== undefined) {
+    const picked = options[o.option] ?? fail("validation", `option ${o.option} does not exist`);
+    text = picked.label;
+  }
+  if (!text) fail("validation", "pick an option or answer with a comment");
+  const answer = { option: o.option, text, comment: o.option !== undefined && c ? c : undefined };
+  await update(tx, "asks", ask.id, { status: "answered", answer: toJson(answer), answered_at: now }, tr);
+  return { type: "ask_answered", body: text, data: { askId: ask.id, ...answer } };
+}
+
+export function humanApi(ctx: Ctx) {
+  return {
+    /** go / reject / archive on the current decision: open ask > In Review > Triage (mock `act`). */
+    act(taskId: string, action: HumanAction, o: ActOptions = {}): Promise<Task> {
+      return humanAction(ctx, taskId, o.actor ?? YOU, async (tx, t, tr) => {
+        const c = comment(o);
+        if (action === "archive") return archive(ctx, tx, t, tr, c);
+        if (action === "done") return markDone(ctx, tx, t, tr, c);
+        // asks are answered only while the agent is working on the task
+        const ask = t.state.name === "In Progress" ? openAsk(t, o.askId) : undefined;
+        if (ask) return answerAsk(ctx, tx, t, tr, ask, action, o);
+        if (t.state.name === "In Review") {
+          if (action === "reject") return sendBack(ctx, tx, t, tr, "rejected", c);
+          return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr);
+        }
+        if (t.state.name === "Triage") {
+          if (action === "go") return approveDefinition(ctx, tx, t, tr, c);
+          await updateTaskRow(ctx, tx, t, { drafting: 1 }, tr);
+          return { type: "rejected", body: c };
+        }
+        return fail("invalid_transition", `${t.identifier} (${t.state.name}) has nothing waiting on you`);
+      }, o.undoable || (o.actor ?? YOU).kind === "human");
+    },
+
+    /** Board drag (mock `move`). */
+    move(taskId: string, to: StateName, o: { comment?: string; actor?: Actor } = {}): Promise<Task> {
+      return humanAction(ctx, taskId, o.actor ?? YOU, async (tx, t, tr) => {
+        const from = t.state.name;
+        const c = (o.comment ?? "").trim();
+        if (!HUMAN_MOVES[from].includes(to)) fail("invalid_transition", `you cannot move ${t.identifier} from ${from} to ${to}`);
+        if (to === "Canceled") return archive(ctx, tx, t, tr, c);
+        if (to === "Todo" && from === "Triage") return approveDefinition(ctx, tx, t, tr, c);
+        if (from === "In Review" && to === "Done") return approveOutput(ctx, tx, t, tr);
+        if (from === "In Review" && to === "In Progress") {
+          if (!c) fail("validation", "write a comment to send it back for changes");
+          return sendBack(ctx, tx, t, tr, "feedback", c);
+        }
+        if (to === "Todo") checkReadyForTodo(t);
+        await setState(ctx, tx, t, to, tr);
+        return { type: from === "Canceled" ? "restored" : "state_changed", body: c, data: { from, to } };
+      });
+    },
+
+    /** 止める: take the task back from its agent to Todo. Open asks are canceled. */
+    stop(taskId: string, o: { comment?: string; actor?: Actor } = {}): Promise<Task> {
+      return humanAction(ctx, taskId, o.actor ?? YOU, async (tx, t, tr) => {
+        const l = t.lease ?? fail("invalid_transition", `${t.identifier} has no agent working on it`);
+        const now = ctx.now();
+        await update(tx, "leases", l.id, { released_at: now, release_reason: "stopped" }, tr);
+        await update(tx, "runs", l.runId, { status: "ended", ended_at: now }, tr);
+        for (const a of t.asks.filter((x) => x.status === "open")) await update(tx, "asks", a.id, { status: "canceled", answered_at: now }, tr);
+        await setState(ctx, tx, t, "Todo", tr);
+        return { type: "stopped", body: (o.comment ?? "").trim(), data: { agent: l.agent, runId: l.runId } };
+      });
+    },
+
+    snooze(taskId: string, until: string, actor: Actor = YOU): Promise<Task> {
+      if (Number.isNaN(Date.parse(until))) fail("validation", "until must be an ISO time");
+      return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
+        // Putting a task off says it matters less than the rest: drop it to Low, and a Triage task put off
+        // a second time leaves the Inbox for Backlog (the person can pull it back from the board).
+        const before = await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE task_id = ? AND type = 'snoozed'`, [t.id]);
+        await updateTaskRow(ctx, tx, t, { snoozed_until_at: new Date(until).toISOString(), priority: 4 }, tr);
+        const toBacklog = (before?.n ?? 0) > 0 && t.state.name === "Triage";
+        if (toBacklog) await setState(ctx, tx, await mustTask(ctx, tx, t.id), "Backlog", tr);
+        return { type: "snoozed", data: { until, priorityFrom: t.priority, toBacklog } };
+      });
+    },
+
+    unsnooze(taskId: string, actor: Actor = YOU): Promise<Task> {
+      return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
+        await updateTaskRow(ctx, tx, t, { snoozed_until_at: null }, tr);
+        return { type: "unsnoozed" };
+      });
+    },
+  };
+}
