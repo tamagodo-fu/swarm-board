@@ -44,7 +44,7 @@ const GBRAIN_DECISIONS = [
 /** How the agent of a judgement-skill proposal applies it (the person approved it by moving the task forward). */
 const JUDGMENT_PROPOSAL = [
   "This task is a proposal to change this org's judgement rules (orgs/<key>/judgment/). The human moved it forward, which approves the change in its description.",
-  "- Apply it with sb judgment apply <the proposal id in the description>. Change nothing in the rules by hand, and do not edit the shipped agents/skills/judgment/.",
+  "- Apply it with sb judgment apply <the proposal id in the description>. Change nothing in the rules by hand, and do not edit the shipped agents/judgment/.",
   "- Do not commit anything: the rules are the human's own.",
   "- Submit the command's output (sb submit …).",
 ];

@@ -122,7 +122,7 @@ Claude Code は、サブスクリプションのログインで使います。`A
 
 ## はじめかた
 
-clone したフォルダで Claude Code を開き、「セットアップして」と頼むのが一番簡単です。同梱の skill(`.claude/skills/swarm-board-setup/`)が、前提の確認から、試しのタスクを 1 件流すところまでを一緒に進めます。手で進める時は、次の手順のとおりです。
+clone したフォルダで Claude Code か Codex を開き、「セットアップして」と頼むのが一番簡単です。同梱の skill(`.agents/skills/swarm-board-setup/`)が、前提の確認から、試しのタスクを 1 件流すところまでを一緒に進めます。手で進める時は、次の手順のとおりです。
 
 ### 1. 最初の Org を用意する
 
@@ -158,7 +158,7 @@ node packages/cli/src/bin.ts init --yes --key ACME --name "Acme Inc" \
 ```bash
 export SWARM_BOARD_DB="$HOME/.local/state/swarm-board/board.db"
 export SWARM_BOARD_ORGS_DIR="$PWD/orgs"
-export SWARM_BOARD_AGENT_GUIDE="$PWD/agents/guide.md"
+export SWARM_BOARD_AGENT_GUIDE="$PWD/.agents/skills/swarm-board/SKILL.md"
 
 pnpm --filter @swarm-board/web build
 node packages/server/src/main.ts            # http://127.0.0.1:4517
@@ -182,16 +182,28 @@ Web UI でタスクを作るか、`sb` で起票します。agent が着手す�
 | `intake.sources` | Gmail・GitHub・Calendar・Drive・Apple Notes・Gemini のメモから起票 | `docs/intake-sources.md` |
 | `slackIntake` | Slack のメンションと DM から起票 | `docs/intake-sources.md` |
 | `autoClose` | 1 日 2 回、誰も作業していないタスクの成果物を読み、終わったもの(URL の根拠つき)を Done にする。取り消せる | `packages/runner/src/org-config.ts` |
-| `shapingReview` | 週に 1 回、その週の数字を数えて判断の skill を採点し、点が上がる改善案だけを Triage に出す | 同上 |
+| `shapingReview` | 週に 1 回、その週の数字を数えて判断の規則を採点し、点が上がる改善案だけを Triage に出す | 同上 |
 | `oneonone` | 平日 18 時に、翌営業日の 1on1 の準備のタスクを 1 件起票する | `docs/intake-sources.md` |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に自分で送れるようにする。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `goals` | OKR の yaml から Goal を読み込む | `orgs/example/` |
 | `systemProject` | 判断の規則の改善案と、システムへの FB を起票する project。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 
-判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/skills/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
+判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
 
 Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は `agents/launchd/` のテンプレートを見てください。
+
+## 同梱の skill
+
+`.agents/skills/` に 3 つの skill があります。Codex はここを読み、Claude Code は `.claude/skills`(同じフォルダへの symlink)から読みます。
+
+| skill | 使う人 | 中身 |
+|---|---|---|
+| `swarm-board-setup` | 導入する人 | 前提の確認から、試しのタスクを 1 件流すまで |
+| `swarm-board-ops` | 運用する人 | 起票、Inbox の片付け、機能の追加、判断の規則を育てる、ログと再起動、止まった時の切り分け |
+| `swarm-board` | タスクを進める agent | 台帳の読み方、確保(lease)と心拍、人への質問、output の提出 |
+
+agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所を渡します。
 
 ## いまの制約
 

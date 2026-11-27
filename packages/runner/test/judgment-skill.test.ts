@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ function spy(): JudgmentSkill & { read: string[] } {
   return { read, part: (name) => (read.push(name), real.part(name)) };
 }
 
-describe("judgement skill: the wording of triage and the secretary lives in agents/skills/judgment/", () => {
+describe("judgement skill: the wording of triage and the secretary lives in agents/judgment/", () => {
   it("moved as it was: the files of the move (fixtures/judgment-before) give the prompt from before, plus only the model/effort keys", () => {
     // fixtures/*-before.txt were written from the code before the move (prompt up to the task data).
     const before = loadJudgment(join(FIXTURES, "judgment-before"));
@@ -66,6 +66,11 @@ describe("judgement skill: the wording of triage and the secretary lives in agen
     const dir = copySkill();
     writeFileSync(join(dir, "secretary.md"), "---\nname: secretary\n---\n\nYou are the secretary of {org}. Be brief.\n");
     expect(secretary(loadJudgment(dir), "Example")).toMatch(/^You are the secretary of Example\. Be brief\.\nYou cannot approve/);
+  });
+
+  it("does not take the folder's README.md (for people) for a judgement file", () => {
+    expect(existsSync(join(DEFAULT_JUDGMENT_DIR, "README.md"))).toBe(true);
+    expect(Object.keys(readSkillFiles(DEFAULT_JUDGMENT_DIR))).not.toContain("README.md");
   });
 
   it(`keeps every judgement file under ${MAX_CHARS} characters (it goes into every call)`, () => {

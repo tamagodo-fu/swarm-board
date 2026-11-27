@@ -1,7 +1,7 @@
 // The judgement skill's numbers and proposals (written by the runner's weekly loop under <state>/judgment/):
 // `sb judgment scores` shows the latest score and the trend per judgement; `sb judgment apply` writes an approved
 // proposal into that org's folder, orgs/<key>/judgment/ (the agent of the proposal task runs it). The shipped
-// agents/skills/judgment/ is a template: it is read, never written.
+// agents/judgment/ is a template: it is read, never written.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -44,10 +44,10 @@ export interface Proposal {
   comments: string[];
 }
 
-/** Every judgement file of the folder (`goal.md` → its full text); SKILL.md is for people, not prompts. */
+/** Every judgement file of the folder (`goal.md` → its full text); README.md is for people, not prompts. */
 export function readSkillFiles(dir: string): Record<string, string> {
   const files: Record<string, string> = {};
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "SKILL.md").sort()) files[f] = readFileSync(join(dir, f), "utf8");
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "README.md").sort()) files[f] = readFileSync(join(dir, f), "utf8");
   return files;
 }
 
@@ -137,7 +137,7 @@ export async function applyProposal(ctx: OpsContext, stateDir: string, id: strin
   const current = readOrgSkillFiles(p.template, dir);
   if (skillHash(current) !== p.baseHash) throw new SwarmBoardError("conflict", `the rules in ${dir} changed since the proposal was made; it is not applied`);
   const names = Object.keys(p.files);
-  if (names.some((n) => !/^[a-z-]+\.md$/.test(n) || n === "SKILL.md")) throw new SwarmBoardError("validation", `proposal ${id} names a file outside the judgement files`);
+  if (names.some((n) => !/^[a-z-]+\.md$/.test(n) || n === "README.md")) throw new SwarmBoardError("validation", `proposal ${id} names a file outside the judgement files`);
   mkdirSync(dir, { recursive: true });
   for (const [name, text] of Object.entries({ ...current, ...p.files })) {
     if (name in p.files || !existsSync(join(dir, name))) writeFileSync(join(dir, name), text);

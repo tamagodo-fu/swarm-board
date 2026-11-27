@@ -1,6 +1,7 @@
 node_modules/
 .claude/*
-!.claude/skills/
+# skill の正本は .agents/skills。.claude/skills はそこへの symlink(末尾の / を付けると symlink に一致しない)
+!.claude/skills
 orgs/*/
 !orgs/example/
 *.db

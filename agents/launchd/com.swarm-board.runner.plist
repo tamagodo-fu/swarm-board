@@ -28,7 +28,7 @@
     <key>SWARM_BOARD_ORGS_DIR</key>
     <string>__SWARM_BOARD_REPO__/orgs</string>
     <key>SWARM_BOARD_AGENT_GUIDE</key>
-    <string>__SWARM_BOARD_REPO__/agents/guide.md</string>
+    <string>__SWARM_BOARD_REPO__/.agents/skills/swarm-board/SKILL.md</string>
   </dict>
   <key>WorkingDirectory</key>
   <string>__HOME__</string>

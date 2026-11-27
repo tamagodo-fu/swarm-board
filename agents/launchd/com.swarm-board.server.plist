@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template. Replace __NODE__ (absolute node >= 22.18), __SWARM_BOARD_REPO__, __HOME__ and __PATH__.
+  Build the web UI first: pnpm --filter @swarm-board/web build
+  Install (needs the owner's approval):
+    cp com.swarm-board.server.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.server.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.swarm-board.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>__SWARM_BOARD_REPO__/packages/server/src/main.ts</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>SWARM_BOARD_DB</key>
+    <string>__HOME__/.local/state/swarm-board/board.db</string>
+    <key>SWARM_BOARD_STATE_DIR</key>
+    <string>__HOME__/.local/state/swarm-board</string>
+    <key>SWARM_BOARD_ORGS_DIR</key>
+    <string>__SWARM_BOARD_REPO__/orgs</string>
+    <key>SWARM_BOARD_AGENT_GUIDE</key>
+    <string>__SWARM_BOARD_REPO__/.agents/skills/swarm-board/SKILL.md</string>
+    <key>SWARM_BOARD_PORT</key>
+    <string>4517</string>
+    <key>SWARM_BOARD_WEB</key>
+    <string>__SWARM_BOARD_REPO__/packages/web/dist</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>__HOME__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/swarm-board/server.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/swarm-board/server.log</string>
+</dict>
+</plist>

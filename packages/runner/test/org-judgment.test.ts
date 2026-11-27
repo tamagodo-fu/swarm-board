@@ -1,4 +1,4 @@
-// Each org's judgement rules are its own: the shipped agents/skills/judgment/ is a template that is read and never
+// Each org's judgement rules are its own: the shipped agents/judgment/ is a template that is read and never
 // written; an applied improvement goes to orgs/<key>/judgment/.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

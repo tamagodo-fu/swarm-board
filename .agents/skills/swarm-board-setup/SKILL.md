@@ -1,6 +1,6 @@
 ---
 name: swarm-board-setup
-description: swarm-board を clone した後の導入を最後まで手伝う。前提の確認、最初の Org の作成(sb init)、sb を PATH に通す、server と runner の起動と動作確認、Codex・Grok の hook、常駐(launchd)までを順に進める。「セットアップして」「インストールして」「動かない」「起動できない」と言われた時に使う。
+description: swarm-board を clone した後の導入を最後まで手伝う。前提の確認、最初の Org の作成(sb init)、sb を PATH に通す、server と runner の起動と動作確認、agent 用の skill の配置、Codex・Grok の hook、常駐(launchd)までを順に進める。「セットアップして」「インストールして」「動かない」「起動できない」と言われた時に使う。
 ---
 
 # swarm-board のセットアップ
@@ -9,7 +9,7 @@ description: swarm-board を clone した後の導入を最後まで手伝う。
 
 ## 守ること
 
-- シェルの設定ファイル(`~/.zshrc` など)、`~/.codex`、`~/.grok`、`~/Library/LaunchAgents` に書く前に、書く内容を見せて本人の了承を取る。
+- シェルの設定ファイル(`~/.zshrc` など)、`~/.claude`、`~/.agents`、`~/.codex`、`~/.grok`、`~/Library/LaunchAgents` に書く前に、書く内容を見せて本人の了承を取る。
 - `ANTHROPIC_API_KEY` を設定させない。Claude Code はサブスクリプションのログインで使う。キーがあると runner は agent を起動しない。
 - 値(Org のキー、社内ドメイン、置き場所)は本人に聞く。推測で埋めない。
 - 以下で `<repo>` はこのリポジトリの絶対パス(`git rev-parse --show-toplevel`)。
@@ -64,7 +64,7 @@ server・runner・`sb`・agent が同じ台帳を見るように、3 つの環�
 ```bash
 export SWARM_BOARD_DB="$HOME/.local/state/swarm-board/board.db"
 export SWARM_BOARD_ORGS_DIR="<repo>/orgs"
-export SWARM_BOARD_AGENT_GUIDE="<repo>/agents/guide.md"
+export SWARM_BOARD_AGENT_GUIDE="<repo>/.agents/skills/swarm-board/SKILL.md"
 ```
 
 agent は `sb` コマンドで台帳を読み書きする。PATH の通ったフォルダにラッパーを置く(了承を取ってから)。
@@ -80,6 +80,34 @@ sb orgs list   # 作った Org が出ること
 ```
 
 `~/.local/bin` が PATH に無ければ、それも設定ファイルに足す。
+
+### agent 用の skill を張る
+
+agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill(agent の手順書)をユーザー単位の場所に symlink で張る(了承を取ってから)。正本は `<repo>/.agents/skills/swarm-board` の 1 つで、コピーは作らない。
+
+| 使う agent | 張る場所 | 指す先 |
+|---|---|---|
+| Claude Code | `~/.claude/skills/swarm-board` | `<repo>/.agents/skills/swarm-board` |
+| Codex | `~/.agents/skills/swarm-board` | `<repo>/.agents/skills/swarm-board` |
+
+先に、張る場所に何があるかを確かめる。
+
+```bash
+ls -ld ~/.claude/skills/swarm-board ~/.agents/skills/swarm-board
+```
+
+- 同じ名前のフォルダ・ファイル・別の場所を指す symlink が既にある時は、上書きも削除もせず、中身を見せて本人に聞く。
+- 既に指す先が同じ symlink なら、何もしない。
+- 何も無い場所にだけ張る(使わない agent の分は飛ばす)。
+
+```bash
+# Claude Code
+mkdir -p ~/.claude/skills && ln -s "<repo>/.agents/skills/swarm-board" ~/.claude/skills/swarm-board
+# Codex
+mkdir -p ~/.agents/skills && ln -s "<repo>/.agents/skills/swarm-board" ~/.agents/skills/swarm-board
+```
+
+張ったら、`ls -l ~/.claude/skills/swarm-board/SKILL.md`(Codex は `~/.agents/` の方)で読めることを確かめる。
 
 ## 4. 起動して確かめる
 
@@ -118,8 +146,11 @@ Codex や Grok を agent に使う時は、外への書き込みを止める gua
 `agents/launchd/` の plist は雛形。`__NODE__`(node の絶対パス)・`__SWARM_BOARD_REPO__`・`__HOME__`・`__PATH__`(herdr・claude・sb が見つかる PATH)を置き換えてから、本人の了承を取って登録する。
 
 ```bash
-cp com.swarm-board.runner.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.runner.plist
+# server・runner・(使うなら)Slack bot の 3 つ。置き換えた後のファイルを登録する
+for s in server runner slack; do
+  cp com.swarm-board.$s.plist ~/Library/LaunchAgents/
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.$s.plist
+done
 ```
 
 plist に `ANTHROPIC_API_KEY` を足さない。

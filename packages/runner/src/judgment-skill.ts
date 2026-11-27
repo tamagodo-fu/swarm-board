@@ -1,14 +1,14 @@
 // The judgement skill: the wording of triage's and the secretary's judgements lives in
 // one file per judgement, read again for every prompt (only the files that call needs), so an approved
 // improvement takes effect on the next call. The code keeps only the reply's shape and the safety rules.
-// agents/skills/judgment/ is the shipped template; an org's own files, orgs/<key>/judgment/, replace it one by one.
+// agents/judgment/ is the shipped template; an org's own files, orgs/<key>/judgment/, replace it one by one.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Env } from "./exec.ts";
 export { readSkillFiles, skillHash } from "@swarm-board/cli";
 
-/** The shipped skill folder (the runner runs from the repository). */
-export const DEFAULT_JUDGMENT_DIR = join(import.meta.dirname, "..", "..", "..", "agents", "skills", "judgment");
+/** The shipped template folder (the runner runs from the repository). */
+export const DEFAULT_JUDGMENT_DIR = join(import.meta.dirname, "..", "..", "..", "agents", "judgment");
 
 /** Triage's prompt is these files' bodies, in this order ("definition" only when a definition is drafted). */
 export const TRIAGE_PARTS = ["triage", "goal", "size", "definition", "priority", "model-effort", "routing"] as const;

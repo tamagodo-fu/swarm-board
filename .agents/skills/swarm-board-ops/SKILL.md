@@ -1,0 +1,95 @@
+---
+name: swarm-board-ops
+description: 導入済みの swarm-board を日々運用する人を手伝う。起票、Inbox の片付け、タスクの状態の確認と操作、tools.json での機能の追加、判断の規則を育てる、ログの確認と再起動、止まった時の原因の切り分け。「タスクを足して」「何が詰まってる?」「runner が動かない」「この機能を有効にしたい」「再起動して」と言われた時に使う。導入がまだなら swarm-board-setup を使う。
+---
+
+# swarm-board の運用
+
+導入が済んだ swarm-board を、本人と一緒に回す。台帳(board)が正本なので、状態は推測せず `sb` で読んでから答える。
+
+## 守ること
+
+- 人の判断(定義の承認・FB・output の承認・外への送信の許可)は、本人の言葉が無い限り代わりに下さない。`sb tasks go` / `reject` / `archive` は、本人がそう言った時だけ使う。
+- `tools.json` を書き換える前と、常駐プロセスを再起動する前に、何をするかを見せて了承を取る。
+- `sb` は環境変数 `SWARM_BOARD_DB` の台帳を見る。server と同じ値か、先に確かめる(違うと別の台帳を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。
+
+## 1. 仕事を足す
+
+```bash
+sb tasks create --title "競合 3 社の料金表を集める" --project <project>
+sb tasks create --title "..." --description "..." --due 2026-12-05 --attachment https://... --project <project>
+```
+
+- 既定は Triage。runner が定義の下書きを作り、本人の Inbox に届ける。
+- `--project` は、agent が作業するフォルダの名前。`tools.json` の `projectRoots` の下に、同じ名前のフォルダが要る。無い project は自動で作られるが、フォルダが無いと agent は起動しない。
+- 根拠(元のメール・Issue・議事録)の URL は `--attachment` で付ける。定義が正確になる。
+- 画面では、Board の Triage と Backlog の列の「+」からも起票できる(既にある project だけ選べる)。
+
+## 2. Inbox を片付ける
+
+本人が判断するのは、Inbox に 1 件ずつ並ぶ次の 3 種類だけ。
+
+| 種類 | 本人がすること |
+|---|---|
+| 定義 | 何ができたら終わりか(成果・受け入れ基準・形)を見て、進めるか直す |
+| 質問 | agent が決められなかったことに答える |
+| 納品前レビュー | output を見て承認するか、FB を書いて差し戻す。外への送信は承認の後に実行される |
+
+画面の操作は ↵(進める)・r(棄却)・x(アーカイブ)。コメントを付けて進めると、そのまま agent への次の指示になる。Slack の bot を入れていれば、同じ Inbox を DM で回せる。
+
+本人に頼まれて状況を伝える時は、`sb inbox next --json` と `sb tasks list --json` を読んで、待っているものから順に短く伝える。
+
+## 3. 状態を見る・タスクを動かす
+
+```bash
+sb tasks list [--state Todo] [--project P]       # 一覧
+sb tasks get EX-8 --history                      # 経緯(依頼・定義・質問・FB・output)を古い順に
+sb kinds                                         # 種類ごと・起票元ごとの件数(直近 7 日)
+sb intake usage                                  # 取り込みの回数とトークン
+sb judgment scores                               # 判断の規則の点数と推移
+```
+
+| したいこと | コマンド |
+|---|---|
+| 後回しにする | `sb tasks snooze EX-8 --until 2026-12-01T09:00:00+09:00` |
+| 状態を変える | `sb tasks move EX-8 Backlog` |
+| 直前の操作を取り消す | `sb tasks undo` |
+| 次の pane のモデル・effort | `sb tasks model EX-8 opus` / `sb tasks effort EX-8 high` |
+| 終わったことにする | `sb tasks done EX-8 --comment "..."` |
+
+## 4. 機能を足す
+
+`orgs/<key>/tools.json` にキーを足すと、その Org で有効になる。runner の再起動の後に効く。使えるキーと意味は README.md の「機能を足す」と、`packages/runner/src/org-config.ts` の `OrgConfig` が正本。足す前に、本人に値(Slack のユーザー ID、取り込む入力元、社内ドメインなど)を聞く。取り込みの詳細は `docs/intake-sources.md`。
+
+## 5. 判断の規則を育てる
+
+定義の下書き・大きさ・重要度・振り分けの判断は、「判断の規則」に従う。雛形は `agents/judgment/`、Org ごとに育った規則は `orgs/<key>/judgment/`。
+
+- `shapingReview` を有効にすると、週に 1 回、規則を採点し、点が上がる改善案だけを Triage に起票する。
+- 本人が改善案を進めると、agent が `sb judgment apply <proposal id>` で `orgs/<key>/judgment/` に書く。雛形は書き換わらない。
+- 規則を手で直したい時は、`orgs/<key>/judgment/` の同じ名前のファイルを直す。
+
+## 6. ログと再起動
+
+| プロセス | ログ | launchd のラベル |
+|---|---|---|
+| runner | `~/.local/state/swarm-board/runner.log` | `com.swarm-board.runner` |
+| server | `~/.local/state/swarm-board/server.log` | `com.swarm-board.server` |
+| Slack bot | `~/.local/state/swarm-board/slack.log` | `com.swarm-board.slack` |
+
+- runner のログは、1 周ごとに 1 行の JSON(`started` / `stalled` / `expired` / `closed` など)と、取り込み・triage・秘書の行が出る。起動の直後に `tools.json` の設定の問題が出ていないかを見る。
+- 再起動(了承を取ってから): `launchctl kickstart -k gui/$(id -u)/com.swarm-board.runner`。手で起動している時は、その pane で止めて起動し直す。
+- runner を再起動しても、動いている agent の pane は閉じない。秘書の chat の tab は、開き直すと新しい規則を読む。
+- コードを更新した後は、`pnpm install` と `pnpm --filter @swarm-board/web build` の後に、3 つとも再起動する。
+
+## 7. 止まった時の切り分け
+
+| 症状 | 見るところ |
+|---|---|
+| Todo のまま始まらない | 画面の起動待ちの理由。`projectRoots` の下に project のフォルダがあるか、同時実行の上限(`runner.maxConcurrent`、既定 4)に達していないか |
+| runner が agent を起動しない | `ANTHROPIC_API_KEY` が runner の環境にあると起動しない。runner が herdr の中、または herdr が見える PATH で動いているか |
+| agent が途中で止まった | runner は、提出も質問もせずに止まった pane を一度促し、続けば止めて Todo に戻す。使用量の上限に当たった時は、そのモデルを解除まで使わない。ログの `stalled` / `nudged` を見る |
+| 確保(lease)が切れて戻る | agent が `sb heartbeat` を出しているか。`sb: command not found` なら、PATH に `sb` が無い |
+| 画面と `sb` で中身が違う | `SWARM_BOARD_DB` が server と `sb` で同じか |
+| 取り込みが動かない | `tools.json` の `intake` と `intake.person`、使うコネクタ(Gmail など)と `gh` のログイン。ログの `ALERT` 行 |
+| 外への送信が止まる | guard の hook が、承認の無い外への書き込みを止めている。Inbox の質問か、納品前レビューで許可する |

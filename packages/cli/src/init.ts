@@ -100,7 +100,7 @@ function nextSteps(env: InitIo["env"], o: { key: string; orgsDir: string; orgDir
     "1. 環境変数を設定する(シェルの設定ファイルには書いていません):",
     db,
     `export SWARM_BOARD_ORGS_DIR=${quote(o.orgsDir)}`,
-    `export SWARM_BOARD_AGENT_GUIDE=${quote(join(REPO, "agents/guide.md"))}`,
+    `export SWARM_BOARD_AGENT_GUIDE=${quote(join(REPO, ".agents/skills/swarm-board/SKILL.md"))}`,
     "",
     "2. 画面をビルドして、server を起動する(http://127.0.0.1:4517):",
     `pnpm -C ${quote(resolve(REPO))} --filter @swarm-board/web build`,
