@@ -93,7 +93,7 @@ stateDiagram-v2
 | `mcp` | `sb` と同じ操作を MCP のツールとして出す |
 | `runner` | 常駐の実行役。起動・回収・秘書・定義の下書き・取り込み |
 | `slack` | Inbox を Slack の DM で 1 件ずつ回す bot(任意) |
-| `guard` | Claude Code の hook。外へ書き込むツール呼び出し(メール・投稿・公開・MCP の書き込み)を止め、人への質問に変える |
+| `guard` | agent の hook(Claude Code・Codex・Grok で共通)。外へ書き込むツール呼び出し(メール・投稿・公開・MCP の書き込み)を止め、人への質問に変える。Claude Code には runner が起動のたびに `--settings` で渡すので、手で登録する必要はない |
 | `handoff` | 人の判断を「判断ルール」に蒸留する |
 | `goals` | Org の目標(OKR の yaml)を読み込む |
 
