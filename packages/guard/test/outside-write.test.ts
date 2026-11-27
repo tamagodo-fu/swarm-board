@@ -27,7 +27,7 @@ describe("unapproved outside writes", () => {
   });
 
   it("stops an outside write (Codex) until the human allows it, then remembers the grant for the same content", async () => {
-    const board = await workingBoard();
+    const board = await workingBoard("codex");
     const hook = runGuard(board, ["codex"], PR_CREATE);
     const ask = await nextOpenAsk(board);
     expect(ask.payload).toEqual({ tool_name: "Bash", tool_input: PR_CREATE.tool_input });
@@ -43,7 +43,7 @@ describe("unapproved outside writes", () => {
   });
 
   it("asks again when the content changed after approval", async () => {
-    const board = await workingBoard();
+    const board = await workingBoard("codex");
     const first = runGuard(board, ["codex"], PR_CREATE);
     await nextOpenAsk(board);
     await board.store.act(board.taskId, "go");
@@ -57,7 +57,7 @@ describe("unapproved outside writes", () => {
   });
 
   it("gives up after its time limit, leaving the ask open and a note for the runner to relay the answer later", async () => {
-    const board = await workingBoard();
+    const board = await workingBoard("codex");
     const stateDir = mkdtempSync(join(tmpdir(), "sb-state-"));
     const out = await runGuard(board, ["codex"], PR_CREATE, {
       SWARM_BOARD_GUARD_TIMEOUT_MS: "200",
@@ -85,12 +85,12 @@ describe("unapproved outside writes", () => {
     const hook = runGuard(board, ["codex"], SLACK_POST);
     const ask = await nextOpenAsk(board);
     expect(ask.agent).toBe("codex");
-    await board.store.act(board.taskId, "reject", { comment: "submit it as an effect instead" });
+    await board.store.act(board.taskId, "reject", { comment: "leave it as a draft instead" });
     expect(JSON.parse((await hook).stdout)).toEqual({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason: "submit it as an effect instead",
+        permissionDecisionReason: "leave it as a draft instead",
       },
     });
   });

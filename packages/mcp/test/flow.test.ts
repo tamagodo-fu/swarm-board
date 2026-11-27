@@ -31,9 +31,36 @@ describe("swarm-board MCP — agent flow", () => {
       task: "EX-1",
       body: "Sato owns it",
       to: "#legal thread",
-      effects: [{ kind: "slack.post", target: "C1/1.2", payload: { text: "Sato owns it" } }],
     });
-    expect(submitted).toMatchObject({ state: { name: "In Review" }, output: { body: "Sato owns it", to: "#legal thread" }, effects: [{ status: "proposed" }] });
+    expect(submitted).toMatchObject({ state: { name: "In Review" }, output: { body: "Sato owns it", to: "#legal thread" } });
+  });
+
+  it("submit refuses effects and says what to do instead", async () => {
+    const { store, org, call } = await connect({ SWARM_BOARD_AGENT: "codex" });
+    const t = await store.createTask(org.id, { title: "t", state: "Todo", ...READY });
+    await store.claimTask(t.id, { agent: "codex" });
+    const effects = [{ kind: "slack.post", target: "C1/1.2", payload: { text: "hi" } }];
+    await expect(call("submit", { task: "EX-1", body: "x", effects })).rejects.toThrow(/^validation: .*v0\.1/);
+    expect(await store.getTask(t.id)).toMatchObject({ state: { name: "In Progress" }, output: null, effects: [] });
+  });
+
+  // The server's SWARM_BOARD_RUN cannot change after it starts.
+  it("works on the run it claimed itself, not the one it was started with", async () => {
+    const { store, org, call } = await connect({ SWARM_BOARD_AGENT: "codex", SWARM_BOARD_RUN: "an-earlier-run" });
+    const t = await store.createTask(org.id, { title: "t", state: "Todo", ...READY });
+    await call("claim", { task: "EX-1" });
+    await call("heartbeat", { task: "EX-1" });
+    expect(await call("submit", { task: "EX-1", body: "x" })).toMatchObject({ state: { name: "In Review" } });
+    expect((await store.getTask(t.id))!.state.name).toBe("In Review");
+  });
+
+  it("refuses a server whose run lost the lease", async () => {
+    const { store, org, call } = await connect({ SWARM_BOARD_AGENT: "codex", SWARM_BOARD_RUN: "an-earlier-run" });
+    const t = await store.createTask(org.id, { title: "t", state: "Todo", ...READY });
+    await store.claimTask(t.id, { agent: "codex" });
+    for (const [tool, args] of [["heartbeat", {}], ["submit", { body: "x" }], ["ask", { question: "?" }]] as const) {
+      await expect(call(tool, { task: "EX-1", ...args })).rejects.toThrow(/^lease_not_held/);
+    }
   });
 
   it("claim returns null when nothing is claimable", async () => {

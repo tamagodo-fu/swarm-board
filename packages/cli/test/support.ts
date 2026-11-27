@@ -1,6 +1,6 @@
 // Runs `sb` in-process against an in-memory SQLite store.
 import { afterEach } from "vitest";
-import { openSqliteStore, type Store } from "@swarm-board/core";
+import { openSqliteStore, type Store, type StoreOptions } from "@swarm-board/core";
 import { runCli } from "../src/index.ts";
 
 const opened: Store[] = [];
@@ -8,8 +8,8 @@ afterEach(async () => {
   while (opened.length) await opened.pop()!.close();
 });
 
-export async function board(env: Record<string, string> = {}) {
-  const store = await openSqliteStore(":memory:");
+export async function board(env: Record<string, string> = {}, opts: StoreOptions = {}) {
+  const store = await openSqliteStore(":memory:", opts);
   opened.push(store);
   const org = await store.createOrg({ key: "EX", name: "Example" });
   async function sb(argv: string[], opts: { stdin?: string } = {}) {

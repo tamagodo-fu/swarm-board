@@ -10,7 +10,7 @@ describe.each(backends)("attention ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
 
   it_("classifies what is asked of you: rev / wait / work / land (mock att())", async () => {
-    const s = await b.open({ landingDelayMs: 0 });
+    const s = await b.open({ landingDelayMs: 0, effectExecutor: true });
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const drafting = await s.createTask(org.id, { title: "drafting" });
     const defined = await s.createTask(org.id, { title: "defined", definition: DEF, goal: GOAL, attachments: ATT });

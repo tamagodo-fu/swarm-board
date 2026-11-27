@@ -9,7 +9,8 @@
     "swarm-board": "./src/bin.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./open": "./src/open.ts"
   },
   "scripts": {
     "test": "vitest run",

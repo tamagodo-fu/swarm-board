@@ -4,7 +4,7 @@ import { fail } from "../errors.ts";
 import { contentHash } from "../hash.ts";
 import { HUMAN_MOVES } from "../states.ts";
 import type { ActOptions, Actor, Ask, EventType, HumanAction, StateName, Task } from "../types.ts";
-import { addMs, appendEvent, type Ctx, insert, newId, newTracker, type Tracker, toJson, update, updateTaskRow, YOU } from "./context.ts";
+import { addMs, appendEvent, type Ctx, insert, newId, newTracker, SYSTEM, type Tracker, toJson, update, updateTaskRow, YOU } from "./context.ts";
 import { mustTask } from "./load.ts";
 import { checkReadyForTodo } from "./rules.ts";
 import { cancelLanding, closeOut, setState } from "./transition.ts";
@@ -71,6 +71,18 @@ async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Promise<O
       },
       tr,
     );
+  }
+  if (!ctx.opts.effectExecutor) {
+    // Nothing would ever run them: close them with the approval, and say that nothing was sent.
+    const unsent = t.effects.filter((e) => e.status === "proposed" || e.status === "approved" || e.status === "executing");
+    for (const e of unsent) await update(tx, "effects", e.id, { status: "canceled" }, tr);
+    await setState(ctx, tx, t, "Done", tr);
+    if (unsent.length) {
+      // A system line, not the approval's body: that is read back as the person's own words.
+      const body = `swarm-board は外へ送信していません: ${unsent.map((e) => `${e.kind} → ${e.target}`).join(", ")}`;
+      await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor: SYSTEM, body });
+    }
+    return { type: "approved_output", data: { effects: [], unsent: unsent.map((e) => e.id), landing: false } };
   }
   const effects = t.effects.filter((e) => e.status === "proposed");
   const notBefore = addMs(now, ctx.opts.landingDelayMs);

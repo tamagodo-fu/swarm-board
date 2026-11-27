@@ -6,7 +6,7 @@ import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SwarmBoardError } from "@swarm-board/core";
 import * as ops from "./ops.ts";
-import { DEFAULT_DB } from "./open.ts";
+import { DEFAULT_DB, ledgerFromEnv } from "./open.ts";
 
 /** Where repositories are looked for when tools.json has no `projectRoots` (the runner uses the same). */
 export const DEFAULT_PROJECT_ROOTS: readonly string[] = ["~/src"];
@@ -90,9 +90,10 @@ const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 function nextSteps(env: InitIo["env"], o: { key: string; orgsDir: string; orgDir: string }): string[] {
   // The Postgres URL carries a password: it is named, never printed.
-  const db = env.SWARM_BOARD_DATABASE_URL
-    ? "# 台帳は、設定済みの SWARM_BOARD_DATABASE_URL(Postgres)を使います"
-    : `export SWARM_BOARD_DB=${quote(env.SWARM_BOARD_DB ? resolve(env.SWARM_BOARD_DB) : DEFAULT_DB)}`;
+  const db =
+    ledgerFromEnv(env).kind === "postgres"
+      ? `# 台帳は、設定済みの ${env.SWARM_BOARD_DATABASE_URL ? "SWARM_BOARD_DATABASE_URL" : "SWARM_BOARD_DB"}(Postgres)を使います`
+      : `export SWARM_BOARD_DB=${quote(env.SWARM_BOARD_DB ? resolve(env.SWARM_BOARD_DB) : DEFAULT_DB)}`;
   return [
     "",
     "次にやること",

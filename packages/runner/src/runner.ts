@@ -237,7 +237,8 @@ export function createRunner(opts: RunnerOptions) {
       await keepSecretaryTab(org, place.workspace);
       return { task: task.identifier, agent, ...place, sessionId: launch.sessionId };
     } catch (err) {
-      await store.releaseLease(task.id, agent, "launch_failed");
+      // Only this launch's own lease: if it already lapsed, the launch error is still what gets reported.
+      await store.releaseLease(task.id, agent, "launch_failed", { runId: claim.run.id }).catch(() => undefined);
       if (place) {
         // Best effort: the launch error is what gets reported.
         await herdr.closeTab(place.tab).catch(() => undefined);

@@ -1,6 +1,6 @@
 // The `sb` command table: parse options → call an op → value (for --json) + text.
 import type { ParseArgsOptionDescriptor } from "node:util";
-import { SwarmBoardError, type Attachment, type HumanAction, type EffectInput, type Priority, type StateName, type Task } from "@swarm-board/core";
+import { SwarmBoardError, type Attachment, type HumanAction, type Priority, type StateName, type Task } from "@swarm-board/core";
 import type { CliIo } from "./cli.ts";
 import * as ops from "./ops.ts";
 import { init } from "./init.ts";
@@ -105,7 +105,12 @@ const agentCommands: Record<string, Command> = {
       });
       if (!r) return { value: null, text: "nothing to claim\n", code: 3 };
       const handoffs = r.handoffs.length ? `\ndecision rules:\n${r.handoffs.map((h) => `- ${h.text}\n`).join("")}` : "";
-      return { value: r, text: `${taskDetail(r.task)}lease until ${r.lease.expiresAt}\n${handoffs}` };
+      // A session started as an earlier run, outside herdr, has to say which run it is now.
+      const env = a.io.env;
+      const carry = env.SWARM_BOARD_RUN && env.SWARM_BOARD_RUN !== r.run.id && !r.run.herdrPane
+        ? `this is a new run: put SWARM_BOARD_RUN=${r.run.id} before the later sb commands on this task\n`
+        : "";
+      return { value: r, text: `${taskDetail(r.task)}lease until ${r.lease.expiresAt}\n${carry}${handoffs}` };
     },
   },
   heartbeat: {
@@ -118,15 +123,16 @@ const agentCommands: Record<string, Command> = {
   },
   submit: {
     usage:
-      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--effect JSON]… [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
+      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
+    // --effect is still parsed so it is refused with the reason, not as an unknown option.
     options: { agent: one, body: one, to: one, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
     run: async (a) => {
+      if (list(a, "effect")) throw new SwarmBoardError("validation", ops.NO_EFFECTS);
       const raw = str(a, "body");
       const body = raw === "-" ? await a.io.readStdin() : raw;
       const to = str(a, "to");
       const t = await ops.submit(a.ctx, need(a, 0, "task"), agentOf(a), {
         output: body === undefined ? null : { body, ...(to ? { to } : {}) },
-        effects: list(a, "effect")?.map((e) => parseJson(e, "--effect") as EffectInput),
         premises: list(a, "premise"),
         note: str(a, "note"),
       }, { artifacts: list(a, "artifact"), stateDir: defaultStateDir(a.io.env), claims: claimsOf(a) });

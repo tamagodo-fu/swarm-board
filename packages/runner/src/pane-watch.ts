@@ -102,7 +102,7 @@ export function createPaneWatch(store: Store, herdr: Herdr, stateDir: string, op
       }
 
       if (task.lease && Date.parse(task.lease.expiresAt) - now.getTime() > RENEW_BEFORE_MS) continue;
-      if (await store.renewLease(task.id, run.agent).then(() => true, () => false)) report.kept.push(task.identifier);
+      if (await store.renewLease(task.id, run.agent, undefined, { runId: run.id }).then(() => true, () => false)) report.kept.push(task.identifier);
     }
     for (const id of watch.keys()) if (!seen.has(id)) watch.delete(id);
     return report;

@@ -11,7 +11,7 @@ description: 導入済みの swarm-board を日々運用する人を手伝う。
 
 - 人の判断(定義の承認・FB・output の承認・外への送信の許可)は、本人の言葉が無い限り代わりに下さない。`sb tasks go` / `reject` / `archive` は、本人がそう言った時だけ使う。
 - `tools.json` を書き換える前と、常駐プロセスを再起動する前に、何をするかを見せて了承を取る。
-- `sb` は環境変数 `SWARM_BOARD_DB` の台帳を見る。server と同じ値か、先に確かめる(違うと別の台帳を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。
+- `sb` は `SWARM_BOARD_DATABASE_URL`(Postgres)、無ければ `SWARM_BOARD_DB` の台帳を見る。server も runner も同じ規則なので、これらの値が server と同じか先に確かめる(違うと別の台帳を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。
 
 ## 1. 仕事を足す
 
@@ -90,6 +90,6 @@ sb judgment scores                               # 判断の規則の点数と�
 | runner が agent を起動しない | `ANTHROPIC_API_KEY` が runner の環境にあると起動しない。runner が herdr の中、または herdr が見える PATH で動いているか |
 | agent が途中で止まった | runner は、提出も質問もせずに止まった pane を一度促し、続けば止めて Todo に戻す。使用量の上限に当たった時は、そのモデルを解除まで使わない。ログの `stalled` / `nudged` を見る |
 | 確保(lease)が切れて戻る | agent が `sb heartbeat` を出しているか。`sb: command not found` なら、PATH に `sb` が無い |
-| 画面と `sb` で中身が違う | `SWARM_BOARD_DB` が server と `sb` で同じか |
+| 画面と `sb` で中身が違う | `SWARM_BOARD_DATABASE_URL`・`SWARM_BOARD_DB`・`SWARM_BOARD_PG_SCHEMA` が server と `sb` で同じか |
 | 取り込みが動かない | `tools.json` の `intake` と `intake.person`、使うコネクタ(Gmail など)と `gh` のログイン。ログの `ALERT` 行 |
 | 外への送信が止まる | guard の hook が、承認の無い外への書き込みを止めている。Inbox の質問か、納品前レビューで許可する |

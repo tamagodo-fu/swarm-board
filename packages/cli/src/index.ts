@@ -1,7 +1,7 @@
 export { runCli, type CliIo } from "./cli.ts";
 export * as ops from "./ops.ts";
 export { DEFAULT_PROJECT_ROOTS } from "./init.ts";
-export { DEFAULT_DB, openStoreFromEnv } from "./open.ts";
+export { DEFAULT_DB, ledgerFromEnv, openStoreFromEnv, type Ledger } from "./open.ts";
 export { runOfComment, runOutputComment, shortRun, type RunEnd } from "./run-output.ts";
 export { defaultStateDir, type OutputArtifact } from "./artifacts.ts";
 export { applyProposal, loadProposals, PROPOSAL_LABEL, readOrgSkillFiles, readSkillFiles, saveProposal, skillHash, type Proposal } from "./judgment.ts";

@@ -2,16 +2,20 @@ import { statSync } from "node:fs";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { nowPatch, queuePath, readStartQueue, startLine, startStatus } from "@swarm-board/cli";
+import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE } from "@swarm-board/runner";
 import { attention, SwarmBoardError, type ErrorCode, type HumanAction, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
 import { Live } from "./live.ts";
-import { newMessage, Outbox, type MessageSink, type MessageTarget } from "./messages.ts";
+import { newMessage, type Delivery, type MessageSink, type MessageTarget, type OutgoingMessage } from "./messages.ts";
 import { summarize } from "./summary.ts";
 
 export interface AppOptions {
   store: Store;
-  /** Where compose-box messages go (worker D). Default: an in-memory outbox listed by GET /api/orgs/:org/messages. */
+  /** Takes messages for a task to its agent. Default: the runner's sink (herdr), when `env` and `stateDir` are given;
+   * with neither, they stay in the ledger only. The secretary reads the conversation itself (the runner wakes it). */
   sink?: MessageSink;
+  /** Environment with `herdr` on PATH, for the default sink. */
+  env?: Record<string, string | undefined>;
   /** How long 後回し (l) pushes an item to the end of the inbox. Default 3 h. */
   laterMs?: number;
   /** Change-feed polling interval, ms. Default 1000. */
@@ -70,8 +74,19 @@ export interface App extends Hono {
 export function createApp(opts: AppOptions): App {
   const { store } = opts;
   const laterMs = opts.laterMs ?? 3 * 3600_000;
-  const outbox = opts.sink ? null : new Outbox();
-  const sink: MessageSink = opts.sink ?? outbox!;
+  const sink: MessageSink | null =
+    opts.sink ?? (opts.env && opts.stateDir ? createMessageSink({ store, env: opts.env, stateDir: opts.stateDir }) : null);
+  /** The ledger already has what was said or done, so a pane that cannot be reached does not fail the request. */
+  const deliver = async (msg: OutgoingMessage): Promise<Delivery> => {
+    const ledgerOnly: Delivery = { delivered: "ledger" };
+    if (!sink) return ledgerOnly;
+    try {
+      return (await sink.send(msg)) ?? ledgerOnly;
+    } catch (err) {
+      console.error(`swarm-board: could not deliver to the pane: ${err instanceof Error ? err.message : String(err)}`);
+      return { ...ledgerOnly, notice: "agent の pane に届けられませんでした。タスクの経緯には残っています" };
+    }
+  };
   const queueOf = (orgKey: string) => (opts.stateDir ? readStartQueue(opts.stateDir, orgKey) : null);
   const queueStamp = async (orgId: string) => {
     const o = opts.stateDir ? await store.getOrg(orgId) : null;
@@ -184,9 +199,10 @@ export function createApp(opts: AppOptions): App {
     return c.json(await summarize(store, (await org(c)).id, days));
   });
 
+  /** Messages waiting in the server: none. Each one is in the ledger (and typed into the pane) before the POST returns. */
   app.get("/api/orgs/:org/messages", async (c) => {
-    const o = await org(c);
-    return c.json(outbox ? outbox.messages.filter((m) => m.orgId === o.id) : []);
+    await org(c);
+    return c.json([]);
   });
 
   app.get("/api/orgs/:org/stream", async (c) => {
@@ -232,32 +248,42 @@ export function createApp(opts: AppOptions): App {
     return c.json(msg, 201);
   });
 
-  /** Compose box: `to` is "secretary" or a task (id / identifier) whose agent gets it directly. */
+  /**
+   * Compose box: `to` is "secretary" or a task (id / identifier) whose agent gets it directly.
+   * While the task's agent waits on an ask, the words are the answer to it (it would not read its pane).
+   */
   app.post("/api/messages", async (c) => {
     const b = await body(c);
     const o = (await store.getOrg(optString(b.org, "org") ?? bad("org is required"))) ?? fail404(`org ${String(b.org)}`);
     const text = (optString(b.body, "body") ?? "").trim() || bad("body is required");
     const toRaw = optString(b.to, "to") ?? "secretary";
-    let to: MessageTarget = { kind: "secretary" };
-    if (toRaw === "secretary") await store.addOrgMessage(o.id, { author: "you", body: text });
-    else {
-      const t = (await store.getTask(toRaw)) ?? fail404(`task ${toRaw}`);
-      if (t.orgId !== o.id) bad("the task belongs to another org");
-      await store.comment(t.id, text, HUMAN);
-      to = { kind: "task", taskId: t.id, identifier: t.identifier, agent: t.lease?.agent ?? t.delegate };
+    if (toRaw === "secretary") {
+      await store.addOrgMessage(o.id, { author: "you", body: text });
+      const msg = newMessage({ orgId: o.id, kind: "say", to: { kind: "secretary" }, body: text, model: optString(b.model, "model") ?? null });
+      // A sink given by the caller hears these too; the default one leaves them to the runner's secretary.
+      await opts.sink?.send(msg);
+      return c.json({ ...msg, delivered: "secretary" }, 202);
     }
-    const msg = newMessage({ orgId: o.id, kind: "say", to, body: text, model: to.kind === "secretary" ? optString(b.model, "model") ?? null : null });
-    await sink.send(msg);
-    return c.json(msg, 202);
+    const t = (await store.getTask(toRaw)) ?? fail404(`task ${toRaw}`);
+    if (t.orgId !== o.id) bad("the task belongs to another org");
+    const to: MessageTarget = { kind: "task", taskId: t.id, identifier: t.identifier, agent: t.lease?.agent ?? t.delegate };
+    const msg = newMessage({ orgId: o.id, kind: "say", to, body: text, model: null });
+    // The pane's model / effort line is a setting for the runner: not an answer, and nothing the agent reads.
+    const setting = MODEL_LINE.test(text) || EFFORT_LINE.test(text);
+    // The answer goes into the history with the ask, so no separate comment.
+    if (!setting && (await answerOpenAsk(store, t, text))) return c.json({ ...msg, delivered: "ask", notice: ASK_NOTICE }, 202);
+    await store.comment(t.id, text, HUMAN);
+    const delivery: Delivery = setting ? { delivered: "ledger" } : await deliver(msg);
+    return c.json({ ...msg, ...delivery }, 202);
   });
 
-  /** Panel 止める: give the task back to Todo and tell the sink to stop the run. */
+  /** Panel 止める: give the task back to Todo and interrupt the agent in its pane. */
   app.post("/api/tasks/:id/stop", async (c) => {
     const t = await task(c);
     if (!t.lease) bad("the task is not running");
     const agent = t.lease!.agent;
     const released = await store.stop(t.id);
-    await sink.send(newMessage({ orgId: t.orgId, kind: "stop", to: { kind: "task", taskId: t.id, identifier: t.identifier, agent }, body: "", model: null }));
+    await deliver(newMessage({ orgId: t.orgId, kind: "stop", to: { kind: "task", taskId: t.id, identifier: t.identifier, agent }, body: "", model: null }));
     return c.json(released);
   });
 

@@ -61,6 +61,6 @@ export const api = {
   later: (id: string, comment?: string) => req<Task>("POST", `${t(id)}/later`, comment ? { comment } : undefined),
   stop: (id: string) => req<Task>("POST", `${t(id)}/stop`),
   setGoal: (id: string, goal: string) => req<Task>("PATCH", t(id), { goal }),
-  send: (org: string, to: string, body: string, model?: string) => req<unknown>("POST", "/api/messages", { org, to, body, model }),
+  send: (org: string, to: string, body: string, model?: string) => req<{ delivered: string; notice?: string }>("POST", "/api/messages", { org, to, body, model }),
   stream: (org: string) => new EventSource(`${o(org)}/stream`),
 };

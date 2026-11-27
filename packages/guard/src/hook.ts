@@ -18,6 +18,8 @@ export interface GuardContext {
   store: Store;
   taskId: string;
   runId: string | null;
+  /** HERDR_PANE_ID: lets a session that claimed the task again from its pane keep acting on it. */
+  pane?: string | null;
   agent: string;
   pollMs: number;
   /** How long to wait for the human before giving up (keep below the hook's own `timeout`). */
@@ -59,7 +61,7 @@ export async function handleHook(input: HookInput, ctx: GuardContext): Promise<H
 }
 
 const FINAL = (what: string, task: string) =>
-  `swarm-board: ${what} is a final step the person takes. Do not run it. Leave it ready as a draft (a Gmail draft, the exact text and the destination), then submit for review: sb submit ${task} --body - with the draft and where it goes in the output (add --effect for a send swarm-board can make). The task waits in In Review for the person.`;
+  `swarm-board: ${what} is a final step the person takes. Do not run it. Leave it ready as a draft (a Gmail draft, the exact text and the destination), then submit for review: sb submit ${task} --body - with the draft and where it goes in the output. swarm-board does not send it for the person. The task waits in In Review for the person.`;
 const NO_PREFIX = (prefix: string) => `swarm-board: a Slack message sent by an agent goes out in the person's name, so it must open with the line "${prefix}". Write the message as:\n${prefix}\n\n<the message>\nand send it again.`;
 const SLACK_DRAFT_ONLY = (prefix: string) => (task: string) =>
   `swarm-board: sending Slack is the person's final step for now. Do not send or schedule it. Save it as a Slack draft (slack_send_message_draft, same channel and thread_ts) written as the person themselves, without the line "${prefix}", then submit for review: sb submit ${task} --body - with the draft text and where it goes. The task waits in In Review and the person sends it.`;
@@ -159,18 +161,18 @@ function answerText(ask: Ask): string {
 /** Extends the agent's lease. A lease already lost (expired, submitted) is not the hook's problem. */
 async function heartbeat(ctx: GuardContext): Promise<void> {
   try {
-    await ctx.store.renewLease(ctx.taskId, ctx.agent);
+    await ctx.store.renewLease(ctx.taskId, ctx.agent, undefined, { runId: ctx.runId, pane: ctx.pane });
   } catch (err) {
     if (!(err instanceof SwarmBoardError && err.code === "lease_not_held")) throw err;
   }
 }
 
 async function askHuman(input: HookInput, ctx: GuardContext, kind: Ask["kind"], payload: Record<string, unknown>) {
-  const ask = await ctx.store.openAsk(ctx.taskId, { agent: ctx.agent, kind, payload, runId: ctx.runId });
+  const ask = await ctx.store.openAsk(ctx.taskId, { agent: ctx.agent, kind, payload, runId: ctx.runId, pane: ctx.pane });
   const timer = setInterval(() => void heartbeat(ctx).catch(() => undefined), ctx.renewMs);
   try {
     const answered = await waitForAnswer(ctx.store, ask.id, ctx.pollMs, ctx.timeoutMs);
-    if (!answered && ctx.stateDir) leaveLateNote(ctx.stateDir, { askId: ask.id, taskId: ctx.taskId, runId: ctx.runId, event: input.hook_event_name });
+    if (!answered && ctx.stateDir) leaveLateNote(ctx.stateDir, { askId: ask.id, taskId: ctx.taskId, runId: ask.runId, event: input.hook_event_name });
     return answered;
   } finally {
     clearInterval(timer);

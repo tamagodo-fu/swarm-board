@@ -119,7 +119,7 @@ export function agentPrompt(input: {
   lines.push(
     `At each judgement call (before sending anything outside, when choosing between options, when unsure, and always before sb ask), first run: sb rules search "<words>"${project} — and follow the decision rules and past decisions it finds. Name the rule you followed in the --note of sb submit.`,
   );
-  lines.push(`When the output is ready, stop before the human's final step (section 5 of the guide) and run: sb submit ${task.identifier} --body - (output on stdin; add --to WHERE and --effect JSON for outside writes)`);
+  lines.push(`When the output is ready, stop before the human's final step (section 5 of the guide) and run: sb submit ${task.identifier} --body - (output on stdin; add --to WHERE for where it goes)`);
   return lines.join("\n");
 }
 

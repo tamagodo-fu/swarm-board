@@ -19,6 +19,7 @@
     "@hono/node-server": "^2.1.11",
     "@swarm-board/cli": "workspace:*",
     "@swarm-board/core": "workspace:*",
+    "@swarm-board/runner": "workspace:*",
     "hono": "^4.13.19"
   },
   "devDependencies": {

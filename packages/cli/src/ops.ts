@@ -8,6 +8,7 @@ import {
   type HumanAction,
   type Org,
   type Priority,
+  type RunRef,
   type StateName,
   type Store,
   type SubmitInput,
@@ -21,6 +22,21 @@ export interface OpsContext {
   store: Store;
   /** Org key or id from --org / SWARM_BOARD_ORG. */
   org?: string | undefined;
+  /** SWARM_BOARD_RUN: the run this session was started as. */
+  run?: string | undefined;
+  /** HERDR_PANE_ID. */
+  pane?: string | undefined;
+  /** Runs this process claimed itself, by task id: for a long-lived server, whose environment keeps the old run. */
+  claimed?: Map<string, string> | undefined;
+}
+
+/** Which run is asking, so a session that lost its lease cannot act on the run that took over. */
+const caller = (ctx: OpsContext, taskId: string): RunRef => ({ runId: ctx.claimed?.get(taskId) ?? ctx.run ?? null, pane: ctx.pane ?? null });
+
+/** For what the store cannot check in one step (files saved, a definition rewritten): hold the lease first. */
+async function mustHold(ctx: OpsContext, t: Task, agent: string): Promise<void> {
+  if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+  await ctx.store.renewLease(t.id, agent, undefined, caller(ctx, t.id));
 }
 
 export async function resolveOrg({ store, org }: OpsContext): Promise<Org> {
@@ -136,7 +152,9 @@ export async function claim(ctx: OpsContext, input: ClaimInput) {
     if (!next) return null;
     taskId = next.id;
   }
-  return ctx.store.claimTask(taskId, { agent, ...opts });
+  const result = await ctx.store.claimTask(taskId, { agent, ...opts });
+  ctx.claimed?.set(result.task.id, result.run.id);
+  return result;
 }
 
 /** Where the agent runs. A run claimed without it (the agent re-claimed by itself) gets it on the next heartbeat. */
@@ -147,13 +165,16 @@ export interface HerdrPlace {
 
 export async function heartbeat(ctx: OpsContext, task: string, agent: string, ttlMs?: number, place: HerdrPlace = {}) {
   const t = await getTask(ctx, task);
-  const lease = await ctx.store.renewLease(t.id, agent, ttlMs);
+  const lease = await ctx.store.renewLease(t.id, agent, ttlMs, caller(ctx, t.id));
   const run = t.runs.find((r) => r.id === lease.runId);
   if (run && !run.herdrPane && place.herdrPane) {
     await ctx.store.updateRun(run.id, { herdrPane: place.herdrPane, herdrWorkspace: run.herdrWorkspace ?? place.herdrWorkspace ?? null });
   }
   return lease;
 }
+
+export const NO_EFFECTS =
+  "v0.1 では外への送信を swarm-board が代わりに実行しません(effect は使えません)。下書きを残すか、sb ask --kind permission で許可を取ってから自分で送ってください";
 
 /**
  * Hands the output in and keeps it on the task as the agent's comment (named after the run), so a later agent can take over.
@@ -166,22 +187,23 @@ export async function submit(
   input: SubmitInput,
   attach: { artifacts?: readonly string[]; stateDir?: string; claims?: readonly SubmitClaim[] } = {},
 ) {
+  if (input.effects?.length) throw new SwarmBoardError("validation", NO_EFFECTS);
   const t = await getTask(ctx, task);
   const runId = t.lease?.runId ?? t.runs.at(-1)?.id ?? "";
   const refs = attach.artifacts ?? [];
   let output = input.output;
   if (attach.claims?.length) {
     if (!output) throw new SwarmBoardError("validation", "claims need an output (--body)");
-    if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+    await mustHold(ctx, t, agent);
     output = { ...output, claims: checkClaims(attach.claims) };
   }
   if (refs.length) {
     if (!output) throw new SwarmBoardError("validation", "--artifact needs an output (--body)");
     if (!attach.stateDir) throw new SwarmBoardError("validation", "no state folder to keep artifacts in (SWARM_BOARD_STATE_DIR)");
-    if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+    await mustHold(ctx, t, agent);
     output = { ...output, artifacts: saveArtifacts(attach.stateDir, t.id, shortRun(runId), refs) };
   }
-  const submitted = await ctx.store.submitForReview(t.id, agent, { ...input, output });
+  const submitted = await ctx.store.submitForReview(t.id, agent, { ...input, output }, caller(ctx, t.id));
   const text = [output?.to ? `→ ${output.to}` : "", output?.body ?? input.note ?? "", artifactLines(output), claimLines(output?.claims as CheckedClaim[] | undefined)].filter(Boolean).join("\n\n");
   if (text.trim() && runId) await ctx.store.comment(t.id, runOutputComment(runId, "submitted", text), { kind: "agent", name: agent });
   return submitted;
@@ -213,20 +235,22 @@ export async function ask(
   const payload: Record<string, unknown> = { ...input.payload };
   if (input.question !== undefined) payload.question = input.question;
   if (input.options?.length) payload.options = input.options.map((label) => ({ label }));
-  const opened = await ctx.store.openAsk(t.id, {
-    agent: input.agent,
-    kind: input.kind ?? "question",
-    payload,
-    runId: t.lease?.agent === input.agent ? t.lease.runId : null,
-  });
+  const from = caller(ctx, t.id);
+  const opened = await ctx.store.openAsk(t.id, { agent: input.agent, kind: input.kind ?? "question", payload, ...from });
   const deadline = wait.timeoutMs === undefined ? Infinity : Date.now() + wait.timeoutMs;
   const pollMs = wait.pollMs ?? 1000;
   for (;;) {
     const current = (await ctx.store.getAsk(opened.id))!;
     if (current.status !== "open") return { ask: current, timedOut: false };
     if (Date.now() >= deadline) return { ask: current, timedOut: true };
+    // A lapsed lease cancels its questions: keep it while this call waits. Without a lease there is nothing to keep.
+    if (opened.runId) await ctx.store.renewLease(t.id, input.agent, undefined, from).catch(ignoreLostLease);
     await new Promise((r) => setTimeout(r, Math.max(0, Math.min(pollMs, deadline - Date.now()))));
   }
+}
+
+function ignoreLostLease(e: unknown): void {
+  if (!(e instanceof SwarmBoardError && e.code === "lease_not_held")) throw e;
 }
 
 export async function handoffs(ctx: OpsContext, project?: string) {
@@ -273,7 +297,7 @@ export async function createTask(ctx: OpsContext, input: CreateInput) {
 /** The agent holding the task rewrites its definition (e.g. to absorb the person's comment on go), and says why. */
 export async function redefine(ctx: OpsContext, task: string, agent: string, input: { outcome?: string; acceptance?: string[]; deliverableForm?: string; reason?: string }) {
   const t = await getTask(ctx, task);
-  if (t.lease?.agent !== agent) throw new SwarmBoardError("lease_not_held", `${agent} does not hold ${t.identifier}`);
+  await mustHold(ctx, t, agent);
   const before = t.definition ?? { outcome: "", acceptance: [], deliverableForm: "" };
   const definition = {
     ...before,

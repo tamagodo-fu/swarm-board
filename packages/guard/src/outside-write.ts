@@ -1,7 +1,7 @@
 // Which tool calls write outside the machine (and so need the human's approval).
 // Deny by default where we can: an MCP tool is a write unless its name clearly only reads; shell lines
 // are checked in shell-write.ts. A false positive costs one ask; a false negative leaks an unapproved write.
-// Effects (sb submit --effect) are the real path for outside writes; this check catches the direct calls.
+// swarm-board sends nothing itself: an agent leaves a draft or runs the call under the person's approval, checked here.
 import { shellWrites } from "./shell-write.ts";
 
 /** Unambiguous read verbs only (no "resolve", "export", "check": those also name writes). */

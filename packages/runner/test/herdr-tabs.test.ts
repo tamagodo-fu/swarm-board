@@ -64,6 +64,8 @@ describe("closing the tab of a run that is no longer the task's current run", ()
     const run = (await w.store.getTask(t.id))!.runs[0]!;
     const ask = await w.store.openAsk(t.id, { agent: "claude-code", kind: "question", payload: { question: "A 社? B 社?" }, runId: run.id });
     leaveLateNote(stateDir(w), { askId: ask.id, taskId: t.id, runId: run.id, event: "PreToolUse" });
+    // The agent is still there, so the runner keeps its lease; a lapsed run's question would be canceled.
+    w.fakes.setAgent("w9:p1", "claude", "idle");
     w.clock.advance(11 * 60_000);
 
     const report = await runnerFor(w, { maxConcurrent: 0 }).tick();

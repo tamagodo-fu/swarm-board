@@ -21,6 +21,7 @@ export function makeCtx(db: Db, o: StoreOptions = {}): Ctx {
       grantTtlMs: o.grantTtlMs ?? 24 * 3600_000,
       landingDelayMs: o.landingDelayMs ?? 8000,
       undoDepth: o.undoDepth ?? 30,
+      effectExecutor: o.effectExecutor ?? false,
     },
   };
 }

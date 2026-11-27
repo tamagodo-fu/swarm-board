@@ -16,7 +16,7 @@ export function goLabel(t: Task, has: boolean): string {
   const a = openAsk(t);
   if (k === "ask" && a?.kind === "permission") return "許可";
   if (k === "ask") return "コメントで答える";
-  if (k === "rev") return has ? "コメントを渡して直させる" : t.effects.length ? "このまま送って完了" : "このまま完了";
+  if (k === "rev") return has ? "コメントを渡して直させる" : "このまま完了";
   return "進める"; // the comment, if any, is kept on the task with the decision
 }
 

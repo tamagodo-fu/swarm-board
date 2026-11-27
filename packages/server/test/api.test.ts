@@ -184,15 +184,6 @@ describe("messages (compose box)", () => {
     expect((await t.call("POST", "/api/messages", { org: "EX", to: p.id, body: "x" })).status).toBe(400);
   });
 
-  it("keeps messages in the default outbox when no sink is given", async () => {
-    await t.store.createOrg({ key: "EX", name: "Example" });
-    await t.call("POST", "/api/messages", { org: "EX", to: "secretary", body: "やあ" });
-
-    const res = await t.call("GET", "/api/orgs/EX/messages");
-
-    expect(res.body.map((m: { body: string }) => m.body)).toEqual(["やあ"]);
-  });
-
   it("stop gives the task back to Todo and tells the sink", async () => {
     await t.cleanup();
     const sent: Array<{ kind: string }> = [];

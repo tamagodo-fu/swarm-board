@@ -48,7 +48,7 @@ describe.each(backends)("asks ($name)", (b) => {
   it_("reject denies a permission ask", async () => {
     const s = await b.open();
     const { t } = await working(s);
-    const ask = await s.openAsk(t.id, { agent: "codex", kind: "permission", payload: { command: "git push --force" } });
+    const ask = await s.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { command: "git push --force" } });
     await s.act(t.id, "reject", { comment: "never force-push" });
     expect(await s.getAsk(ask.id)).toMatchObject({ status: "denied", answer: { allow: false, comment: "never force-push" } });
     expect(await s.checkGrant(t.id, "permission", { command: "git push --force" })).toEqual({ ok: false, reason: "no_grant" });
@@ -109,7 +109,7 @@ describe.each(backends)("undo ($name)", (b) => {
 
   it_("cancels a send during the landing window", async () => {
     const clock = fakeClock();
-    const s = await b.open({ now: clock.now });
+    const s = await b.open({ now: clock.now, effectExecutor: true });
     const { org, t } = await working(s);
     await s.submitForReview(t.id, "claude-code", {
       output: { body: "hi" },
@@ -128,7 +128,7 @@ describe.each(backends)("undo ($name)", (b) => {
   });
 
   it_("refuses once the send has started", async () => {
-    const s = await b.open({ landingDelayMs: 0 });
+    const s = await b.open({ landingDelayMs: 0, effectExecutor: true });
     const { org, t } = await working(s);
     await s.submitForReview(t.id, "claude-code", { output: { body: "hi" }, effects: [{ kind: "slack.post", target: "C1", payload: {} }] });
     await s.act(t.id, "go");

@@ -126,9 +126,10 @@ node packages/runner/bin/sb-runner.ts --org ACME
 動作確認として、試しのタスクを 1 件流す。
 
 1. `--project-root` の下に試し用のフォルダを作る(例 `~/src/sb-trial`。git init だけでよい)。
-2. タスクを Triage に起票する。project はここで初めて作られる。
+2. タスクを Triage に起票する。project はここで初めて作られる。定義を承認するには根拠(元のメール・Issue・議事録などの URL)が 1 つ要るので、試しでは作ったフォルダを根拠にする。
    ```bash
-   sb tasks create --org ACME --title "README.md に 1 行の説明を書く" --project sb-trial
+   sb tasks create --org ACME --title "README.md に 1 行の説明を書く" --project sb-trial \
+     --attachment "file://$HOME/src/sb-trial"
    ```
 3. http://127.0.0.1:4517 の Inbox に定義の下書きが届いたら、進める。runner が herdr に新しい tab を開き、Claude Code が作業を始めることを確かめる。
 4. output が Inbox に届いたら、承認か FB を返す。

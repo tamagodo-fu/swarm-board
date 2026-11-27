@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Hook entry for Claude Code / Codex / Grok: `sb-guard <claude|codex|grok>` reads the hook JSON on stdin.
-// Env: SWARM_BOARD_DB (or SWARM_BOARD_DATABASE_URL), SWARM_BOARD_TASK, SWARM_BOARD_RUN, SWARM_BOARD_AGENT.
+// Env: SWARM_BOARD_DB (or SWARM_BOARD_DATABASE_URL), SWARM_BOARD_TASK, SWARM_BOARD_RUN, SWARM_BOARD_AGENT, HERDR_PANE_ID.
 import { openStoreFromEnv } from "../src/env.ts";
 import { handleHook, type HookInput } from "../src/hook.ts";
 
@@ -25,6 +25,7 @@ async function main(): Promise<number> {
       store,
       taskId,
       runId: env.SWARM_BOARD_RUN || null,
+      pane: env.HERDR_PANE_ID || null,
       agent: env.SWARM_BOARD_AGENT || AGENT_OF[dialect] || dialect,
       pollMs: Number(env.SWARM_BOARD_GUARD_POLL_MS || 1000),
       timeoutMs: Number(env.SWARM_BOARD_GUARD_TIMEOUT_MS || 3_500_000),

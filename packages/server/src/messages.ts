@@ -1,4 +1,5 @@
-// What the compose box (and the panel's 指示 / 止める) sends. Delivery to the secretary or a pane is worker D's sink.
+// What the compose box (and the panel's 指示 / 止める) sends to a task's agent or the secretary.
+// By then the words are in the ledger; the sink (the runner's createMessageSink) takes them to the pane.
 import { randomUUID } from "node:crypto";
 
 export type MessageTarget =
@@ -17,8 +18,15 @@ export interface OutgoingMessage {
   createdAt: string;
 }
 
+/** What became of a message: typed into the pane, answered an ask, only in the ledger… */
+export interface Delivery {
+  delivered: "secretary" | "pane" | "ask" | "ledger" | "stopped";
+  /** A line for the human (toast). */
+  notice?: string;
+}
+
 export interface MessageSink {
-  send(message: OutgoingMessage): Promise<void>;
+  send(message: OutgoingMessage): Promise<Delivery | void>;
 }
 
 export const newMessage = (m: Omit<OutgoingMessage, "id" | "createdAt">): OutgoingMessage => ({
@@ -26,11 +34,3 @@ export const newMessage = (m: Omit<OutgoingMessage, "id" | "createdAt">): Outgoi
   id: randomUUID(),
   createdAt: new Date().toISOString(),
 });
-
-/** Default sink: keeps messages in memory so they can be listed (until worker D plugs a real one). */
-export class Outbox implements MessageSink {
-  readonly messages: OutgoingMessage[] = [];
-  async send(message: OutgoingMessage): Promise<void> {
-    this.messages.push(message);
-  }
-}

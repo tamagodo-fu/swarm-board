@@ -2,7 +2,7 @@
 import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { contentHash } from "../hash.ts";
-import type { AskKind, ClaimOptions, ClaimResult, Handoff, Lease, Run, SubmitInput, Task } from "../types.ts";
+import type { AskKind, ClaimOptions, ClaimResult, Handoff, Lease, Run, RunRef, SubmitInput, Task } from "../types.ts";
 import { addMs, agentActor, appendEvent, type Ctx, insert, newId, SYSTEM, toJson, update, updateTaskRow } from "./context.ts";
 import { mustTask, queryTasks } from "./load.ts";
 import { toAsk, toHandoff, toLease, toRun } from "./rows.ts";
@@ -11,9 +11,33 @@ import { setState } from "./transition.ts";
 
 type R = Row & Record<string, any>;
 
-function heldLease(t: Task, agent: string): Lease {
-  if (!t.lease || t.lease.agent !== agent) fail("lease_not_held", `${agent} does not hold a lease on ${t.identifier}`);
-  return t.lease!;
+/** The task's lease, if the agent holds it and the caller is the run that holds it (see `RunRef`). */
+function heldLease(t: Task, lease: Lease | null, agent: string, from: RunRef = {}): Lease {
+  if (!lease || lease.agent !== agent) fail("lease_not_held", `${agent} does not hold a lease on ${t.identifier}`);
+  const pane = t.runs.find((r) => r.id === lease!.runId)?.herdrPane;
+  if (from.runId && from.runId !== lease!.runId && !(pane && pane === from.pane)) {
+    fail("lease_not_held", `another run holds the lease on ${t.identifier}; this run lost it`);
+  }
+  return lease!;
+}
+
+/** The newest unreleased lease, expired or not: until it is taken away it is still the holder's (the runner may have been away). */
+async function unreleasedLease(tx: Sql, taskId: string): Promise<Lease | null> {
+  const row = await tx.get<R>("SELECT * FROM leases WHERE task_id = ? AND released_at IS NULL ORDER BY acquired_at DESC", [taskId]);
+  return row ? toLease(row) : null;
+}
+
+/** Ends a run's lease. Its open asks go with it: nobody is left to receive the answer. */
+async function endLease(ctx: Ctx, tx: Sql, l: Lease, reason: "released" | "expired"): Promise<void> {
+  const now = ctx.now();
+  await update(tx, "leases", l.id, { released_at: now, release_reason: reason });
+  await update(tx, "runs", l.runId, { status: reason === "expired" ? "expired" : "ended", ended_at: now });
+  await tx.run("UPDATE asks SET status = 'canceled', answered_at = ? WHERE run_id = ? AND status = 'open'", [now, l.runId]);
+}
+
+async function expireLease(ctx: Ctx, tx: Sql, l: Lease): Promise<void> {
+  await endLease(ctx, tx, l, "expired");
+  await appendEvent(ctx, tx, { orgId: l.orgId, taskId: l.taskId, type: "lease_expired", actor: SYSTEM, data: { agent: l.agent } });
 }
 
 async function handoffsFor(tx: Sql, orgId: string, project: string | null, includeRetired = false): Promise<Handoff[]> {
@@ -49,6 +73,9 @@ export function agentApi(ctx: Ctx) {
         if (t.lease) fail("lease_held", `${t.identifier} is held by ${t.lease.agent} until ${t.lease.expiresAt}`);
         if (t.blockedBy.length) fail("blocked", `${t.identifier} is waiting on ${t.blockedBy.join(", ")}`);
         const now = ctx.now();
+        // A lapsed lease nobody expired yet ends here, or expiring it later would act on the new run's task.
+        const lapsed = await tx.all<R>("SELECT * FROM leases WHERE task_id = ? AND released_at IS NULL", [t.id]);
+        for (const l of lapsed.map(toLease)) await expireLease(ctx, tx, l);
         const runId = newId();
         const leaseId = newId();
         await insert(tx, "runs", {
@@ -94,24 +121,20 @@ export function agentApi(ctx: Ctx) {
       });
     },
 
-    async renewLease(taskId: string, agent: string, ttlMs?: number): Promise<Lease> {
+    async renewLease(taskId: string, agent: string, ttlMs?: number, from?: RunRef): Promise<Lease> {
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
-        // A lease past its expiry that expireLeases has not taken yet is still the agent's (the runner may have been away).
-        const row = await tx.get<R>("SELECT * FROM leases WHERE task_id = ? AND released_at IS NULL", [t.id]);
-        const l = heldLease({ ...t, lease: row ? toLease(row) : null }, agent);
+        const l = heldLease(t, await unreleasedLease(tx, t.id), agent, from);
         await update(tx, "leases", l.id, { expires_at: addMs(ctx.now(), ttlMs ?? ctx.opts.leaseTtlMs) });
         return toLease((await tx.get<R>("SELECT * FROM leases WHERE id = ?", [l.id]))!);
       });
     },
 
-    async releaseLease(taskId: string, agent: string, reason = ""): Promise<Task> {
+    async releaseLease(taskId: string, agent: string, reason = "", from?: RunRef): Promise<Task> {
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
-        const l = heldLease(t, agent);
-        const now = ctx.now();
-        await update(tx, "leases", l.id, { released_at: now, release_reason: "released" });
-        await update(tx, "runs", l.runId, { status: "ended", ended_at: now });
+        const l = heldLease(t, t.lease, agent, from);
+        await endLease(ctx, tx, l, "released");
         await setState(ctx, tx, t, "Todo");
         await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "lease_released", actor: agentActor(agent), body: reason });
         return mustTask(ctx, tx, t.id);
@@ -127,11 +150,10 @@ export function agentApi(ctx: Ctx) {
         );
         const out: Task[] = [];
         for (const l of rows.map(toLease)) {
-          await update(tx, "leases", l.id, { released_at: now, release_reason: "expired" });
-          await update(tx, "runs", l.runId, { status: "expired", ended_at: now });
+          await expireLease(ctx, tx, l);
           const t = await mustTask(ctx, tx, l.taskId);
-          if (t.state.name === "In Progress") await setState(ctx, tx, t, "Todo");
-          await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "lease_expired", actor: SYSTEM, data: { agent: l.agent } });
+          // another run may hold the task by now
+          if (t.state.name === "In Progress" && !(await unreleasedLease(tx, t.id))) await setState(ctx, tx, t, "Todo");
           out.push(await mustTask(ctx, tx, t.id));
         }
         return out;
@@ -150,14 +172,16 @@ export function agentApi(ctx: Ctx) {
       });
     },
 
-    async submitForReview(taskId: string, agent: string, input: SubmitInput): Promise<Task> {
+    async submitForReview(taskId: string, agent: string, input: SubmitInput, from?: RunRef): Promise<Task> {
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
-        const l = heldLease(t, agent);
+        const l = heldLease(t, t.lease, agent, from);
         const now = ctx.now();
         await update(tx, "leases", l.id, { released_at: now, release_reason: "submitted" });
         await update(tx, "runs", l.runId, { status: "ended", ended_at: now });
-        for (const e of t.effects.filter((e) => e.status === "proposed")) await update(tx, "effects", e.id, { status: "canceled" });
+        // This submission replaces the earlier sends, failed ones included. With an executor, approved ones are already on their way.
+        const replaced = ctx.opts.effectExecutor ? ["proposed", "failed"] : ["proposed", "failed", "approved", "executing"];
+        for (const e of t.effects.filter((e) => replaced.includes(e.status))) await update(tx, "effects", e.id, { status: "canceled" });
         // asks left open would otherwise capture the reviewer's go
         for (const a of t.asks.filter((a) => a.status === "open")) await update(tx, "asks", a.id, { status: "canceled", answered_at: now });
         if (input.output !== undefined) {
@@ -198,17 +222,20 @@ export function agentApi(ctx: Ctx) {
       });
     },
 
-    async openAsk(taskId: string, i: { agent: string; kind: AskKind; payload: Record<string, unknown>; runId?: string | null }) {
+    async openAsk(taskId: string, i: { agent: string; kind: AskKind; payload: Record<string, unknown> } & RunRef) {
       if (i.kind !== "question" && i.kind !== "permission") fail("validation", `unknown ask kind ${String(i.kind)}`);
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
         if (t.state.name !== "In Progress") fail("invalid_transition", `asks are for In Progress tasks; ${t.identifier} is ${t.state.name}`);
+        const lease = await unreleasedLease(tx, t.id);
+        // A caller that names its run must hold the lease; one that does not still may not ask over another agent's.
+        const held = i.runId || lease ? heldLease(t, lease, i.agent, i) : null;
         const id = newId();
         await insert(tx, "asks", {
           id,
           org_id: t.orgId,
           task_id: t.id,
-          run_id: i.runId ?? t.lease?.runId ?? null,
+          run_id: held?.runId ?? null,
           agent: i.agent,
           kind: i.kind,
           payload: toJson(i.payload),

@@ -128,7 +128,7 @@ describe("Inbox", () => {
     await box.fill("EX-1 どうなってる?");
     await box.press("Enter");
 
-    await expect.poll(async () => (await (await fetch(`${h.server.url}/api/orgs/EX/messages`)).json()).length).toBe(1);
+    await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).map((m) => m.body)).toEqual(["EX-1 どうなってる?"]);
     await expect.poll(() => page.locator(tid("you-line")).last().textContent()).toContain("EX-1 どうなってる?");
   });
 
@@ -319,6 +319,20 @@ describe("Board", () => {
     await h.store.move(s.def2, "Backlog");
 
     await expect.poll(() => lane("backlog").locator(`${tid("card")}[data-key="${s.def2}"]`).count()).toBe(1);
+  });
+
+  it("says when an instruction became the answer to a question the agent asked meanwhile", async () => {
+    const page = await start();
+    await go("board");
+    const c = page.locator(tid("card"), { hasText: "3 チームの試行" });
+    await c.click();
+    const detail = page.locator(tid("detail"));
+    await detail.getByRole("textbox", { name: "指示" }).fill("3 チームの返事を待たずに始めて");
+    // The server answers as it does when an ask opened after the panel was drawn.
+    await page.route("**/api/messages", (r) => r.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ delivered: "ask", notice: "止まっていた許可・質問への答えとして渡しました" }) }));
+    await detail.locator(tid("say")).click();
+
+    await page.getByText("止まっていた許可・質問への答えとして渡しました").first().waitFor();
   });
 
   it("an instruction to an agent from the peek is sent to the task", async () => {

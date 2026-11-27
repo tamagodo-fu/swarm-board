@@ -66,12 +66,11 @@ describe("sb — agent side", () => {
     expect((await b.store.getTask(t.id))!.runs[0]).toMatchObject({ herdrPane: "w3C:p1M", herdrWorkspace: "w3C" });
   });
 
-  it("submit hands the output and the outside writes in for review", async () => {
+  it("submit hands the output and the premises in for review", async () => {
     const b = await board({ SWARM_BOARD_AGENT: "codex" });
     await todo(b);
     await b.sb(["claim", "EX-1"]);
-    const effect = JSON.stringify({ kind: "slack.post", target: "C1/1.2", payload: { text: "hi" } });
-    const r = await b.sb(["submit", "EX-1", "--to", "#legal thread", "--body", "-", "--effect", effect, "--premise", "owner is Sato", "--json"], {
+    const r = await b.sb(["submit", "EX-1", "--to", "#legal thread", "--body", "-", "--premise", "owner is Sato", "--json"], {
       stdin: "the reply\n",
     });
     expect(r.code).toBe(0);
@@ -79,18 +78,21 @@ describe("sb — agent side", () => {
       state: { name: "In Review" },
       output: { to: "#legal thread", body: "the reply\n" },
       premises: ["owner is Sato"],
-      effects: [{ kind: "slack.post", target: "C1/1.2", payload: { text: "hi" }, status: "proposed" }],
     });
   });
 
-  it("submit rejects an effect that is not JSON", async () => {
-    const b = await board({ SWARM_BOARD_AGENT: "codex" });
-    await todo(b);
-    await b.sb(["claim", "EX-1"]);
-    const r = await b.sb(["submit", "EX-1", "--body", "x", "--effect", "{nope"]);
-    expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/validation/);
-  });
+  it.each([JSON.stringify({ kind: "slack.post", target: "C1/1.2", payload: { text: "hi" } }), "{nope"])(
+    "submit refuses --effect and says what to do instead (%s)",
+    async (effect) => {
+      const b = await board({ SWARM_BOARD_AGENT: "codex" });
+      const t = await todo(b);
+      await b.sb(["claim", "EX-1"]);
+      const r = await b.sb(["submit", "EX-1", "--body", "x", "--effect", effect]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/^error: validation: .*v0\.1.*--kind permission/);
+      expect(await b.store.getTask(t.id)).toMatchObject({ state: { name: "In Progress" }, output: null, effects: [] });
+    },
+  );
 
   it("ask waits for the human's answer and prints it", async () => {
     const b = await board({ SWARM_BOARD_AGENT: "grok" });

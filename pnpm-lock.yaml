@@ -70,6 +70,9 @@ importers:
 
   packages/guard:
     dependencies:
+      '@swarm-board/cli':
+        specifier: workspace:*
+        version: link:../cli
       '@swarm-board/core':
         specifier: workspace:*
         version: link:../core
@@ -164,6 +167,9 @@ importers:
       '@swarm-board/core':
         specifier: workspace:*
         version: link:../core
+      '@swarm-board/runner':
+        specifier: workspace:*
+        version: link:../runner
       hono:
         specifier: ^4.13.19
         version: 4.13.19

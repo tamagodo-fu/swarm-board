@@ -33,13 +33,26 @@ async function topOfStack(tx: Sql, orgId: string, depth: number): Promise<R | un
 }
 
 /**
- * The task must be exactly as the action left it, except for later actions that were themselves undone:
- * each such pair (action +1, its undo +1) moves the version by 2. Anything else (a claim, an edit) blocks undo.
+ * How far an action and its undo moved the task's version together: the action's own bumps (none for an answer,
+ * which only changes the ask; two for a snooze that also moves to Backlog), plus one for restoring the task row.
+ */
+function versionsMoved(u: UndoData | undefined): number {
+  const before = u?.before.find(([table]) => table === "tasks")?.[1];
+  return u && before ? u.taskVersion - Number(before.version) + 1 : 0;
+}
+
+/**
+ * The task must be exactly as the action left it, except for later actions that were themselves undone.
+ * Anything else (a claim, an edit) blocks undo.
  */
 async function checkStillReversible(tx: Sql, ev: { taskId: string; seq: number }, u: UndoData): Promise<void> {
   const cur = await tx.get<R>("SELECT version FROM tasks WHERE id = ?", [ev.taskId]);
-  const undos = await tx.all<R>("SELECT id FROM events WHERE task_id = ? AND type = 'undo' AND seq > ?", [ev.taskId, ev.seq]);
-  const expected = u.taskVersion + 2 * undos.length;
+  const undone = await tx.all<R>(
+    `SELECT a.data FROM events z JOIN events a ON a.id = z.undoes_event_id
+     WHERE z.task_id = ? AND z.type = 'undo' AND z.seq > ?`,
+    [ev.taskId, ev.seq],
+  );
+  const expected = undone.reduce((v, r) => v + versionsMoved(fromJson<{ undo?: UndoData }>(r.data, {}).undo), u.taskVersion);
   if (!cur || Number(cur.version) !== expected) fail("cannot_undo", "the task has changed since; undo is no longer possible");
   const effectIds = [...u.created, ...u.before.map(([t, r]) => [t, r.id as string] as [string, string])]
     .filter(([t]) => t === "effects")

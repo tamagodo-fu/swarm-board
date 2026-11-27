@@ -72,7 +72,7 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
 
   it_("an outside effect lands only after approval and the undo window, then the task is Done", async () => {
     const clock = fakeClock();
-    const s = await b.open({ now: clock.now });
+    const s = await b.open({ now: clock.now, effectExecutor: true });
     const { org, t } = await inReview(s, { output: { body: "v1" }, effects: [SLACK] });
     expect((await s.getTask(t.id))!.effects.map((e) => e.status)).toEqual(["proposed"]);
     expect(await s.dueEffects(org.id)).toEqual([]);
@@ -97,7 +97,7 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
 
   it_("a failed effect leaves the task in review", async () => {
     const clock = fakeClock();
-    const s = await b.open({ now: clock.now, landingDelayMs: 0 });
+    const s = await b.open({ now: clock.now, landingDelayMs: 0, effectExecutor: true });
     const { org, t } = await inReview(s, { output: { body: "v1" }, effects: [SLACK] });
     await s.act(t.id, "go");
     const [due] = await s.dueEffects(org.id);
@@ -110,10 +110,13 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
   });
 
   it_("resubmitting replaces the proposed effects", async () => {
-    const s = await b.open();
+    // effects list by creation time: keep the two submissions apart
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
     const { t } = await inReview(s, { output: { body: "v1" }, effects: [SLACK] });
     await s.act(t.id, "go", { comment: "shorter" });
     await s.claimTask(t.id, { agent: "claude-code" });
+    clock.advance(1000);
     await s.submitForReview(t.id, "claude-code", { output: { body: "v2" }, effects: [{ ...SLACK, payload: { text: "short" } }] });
     const effects = (await s.getTask(t.id))!.effects;
     expect(effects.map((e) => e.status)).toEqual(["canceled", "proposed"]);
@@ -133,7 +136,7 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
 
   it_("sending back during landing stops the send and revokes the output grant (and undo brings it back)", async () => {
     const clock = fakeClock();
-    const s = await b.open({ now: clock.now });
+    const s = await b.open({ now: clock.now, effectExecutor: true });
     const { org, t } = await inReview(s, { output: { body: "v1" }, effects: [SLACK] });
     await s.act(t.id, "go");
     await expect(s.act(t.id, "go")).rejects.toMatchObject({ code: "invalid_transition" });

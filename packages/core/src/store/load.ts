@@ -112,7 +112,7 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       runs: runsBy.get(r.id) ?? [],
       asks: asksBy.get(r.id) ?? [],
       effects: taskEffects,
-      landing: taskEffects.some((e) => e.status === "approved" || e.status === "executing"),
+      landing: ctx.opts.effectExecutor && taskEffects.some((e) => e.status === "approved" || e.status === "executing"),
       version: Number(r.version),
       externalId: r.external_id ?? null,
     } satisfies Task;

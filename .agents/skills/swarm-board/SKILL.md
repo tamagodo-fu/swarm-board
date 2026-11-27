@@ -72,9 +72,10 @@ Without hooks (or during a long step with no tool calls), renew it yourself at l
 sb heartbeat EX-8
 ```
 
-If the lease lapses, the task goes back to Todo and another agent may take it.
+If the lease lapses, the task goes back to Todo and another agent may take it, and your open questions are canceled.
+Only the run holding the lease may `heartbeat`, `ask`, `submit` or `tasks redefine`: after another run took the task over, yours is refused with `lease_not_held`. Stop working on the task then.
 The runner also keeps your lease while herdr still sees you in your pane, but do not count on it.
-If you `sb claim` the task again from your pane, it records that pane by itself (from `HERDR_PANE_ID`), so the human's messages still reach you.
+If you `sb claim` the task again from your pane, it records that pane by itself (from `HERDR_PANE_ID`), so the human's messages still reach you and your commands count as the new run. Outside herdr, `sb claim` prints the `SWARM_BOARD_RUN=…` to put before your later `sb` commands.
 
 ## 4. Ask the human only what you cannot decide
 
@@ -107,9 +108,12 @@ Your pane follows the human's own Claude Code permission settings: almost everyt
 
 Posting to Slack, sending mail, commenting on issues, `git push`, opening PRs, deploying: all of these need the human's approval of the exact content.
 
-- Prefer handing the write to swarm-board as an effect in your submission (see 6). swarm-board performs it after approval.
-- If you must run it yourself, the hook stops the call and asks the human. It runs only if they allow this exact content. If you change the content, it asks again.
-- A denied call is final for that content. Read the reason and do not retry it.
+swarm-board sends nothing for you. Choose one:
+
+- Leave it as a draft: put the exact text and where it goes in your submission (see 6), and the human sends it.
+- Send it yourself with the human's permission: just make the call, and the hook stops it and asks the human. It runs only if they allow this exact content; if you change the content, it asks again. Where no hook covers the call, ask first with `sb ask EX-8 "…" --kind permission` (put the exact text and destination in the question) and send only on exit 0.
+
+A denied call is final for that content. Read the reason and do not retry it.
 
 ## 6. Submit the output and stop
 
@@ -118,7 +122,6 @@ When the output is ready (or only the human's final step is left), hand it in as
 ```sh
 printf '%s' "$REPLY_TEXT" | sb submit EX-8 --body - \
   --to "reply in #ops, 11/12 thread" \
-  --effect '{"kind":"slack.post","target":"C0123/1731400000.000100","payload":{"text":"..."}}' \
   --premise "Legal review is owned by Sato since 11/18" \
   --note "drafted from the 11/12 thread; followed rule: reply in the thread, not by DM"
 ```
@@ -141,7 +144,7 @@ Your output is kept on the task as a comment under your name and run, and the ne
 
 Then stop working on the task. The task moves to In Review.
 
-- If the human approves, swarm-board performs the effects and the task becomes Done.
+- If the human approves, the task becomes Done. Approving sends nothing: a draft you left is the human's to send. `--effect` is refused in v0.1.
 - If the human gives feedback, the task comes back to you in In Progress with the feedback in its history. Read it, fix, submit again.
 
 ## Do not

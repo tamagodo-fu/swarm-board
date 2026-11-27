@@ -1,7 +1,7 @@
 // swarm-board MCP server: the same operations as `sb`, as tools. Results are JSON text.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { defaultStateDir, ops } from "@swarm-board/cli";
-import { STATE_NAMES, SwarmBoardError, type Store } from "@swarm-board/core";
+import { STATE_NAMES, SwarmBoardError, type Store, type SubmitInput } from "@swarm-board/core";
 import { z } from "zod";
 
 export interface ServerOptions {
@@ -21,7 +21,8 @@ type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   const server = new McpServer({ name: "swarm-board", version: "0.1.0" });
-  const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG });
+  const claimed = new Map<string, string>();
+  const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
 
   function tool<S extends z.ZodRawShape>(name: string, description: string, shape: S, run: Handler<z.infer<z.ZodObject<S>>>, readOnly = false) {
@@ -115,13 +116,14 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   );
   tool(
     "submit",
-    "Hand the output in for review (In Progress → In Review). Outside writes go in `effects`; swarm-board sends them after approval.",
+    "Hand the output in for review (In Progress → In Review). swarm-board sends nothing outside: leave a draft in the output, or get permission with `ask` (kind permission) and send it yourself.",
     {
       task,
       agent,
       body: z.string().describe("The output as it will arrive"),
       to: z.string().optional().describe("Destination in words"),
-      effects: z.array(z.object({ kind: z.string(), target: z.string(), payload: z.record(z.string(), z.unknown()) })).optional(),
+      // Kept in the schema so a caller that still sends it is told why, instead of having it dropped.
+      effects: z.array(z.unknown()).optional().describe("Not available in v0.1: refused"),
       artifacts: z.array(z.string()).optional().describe("Screenshots / HTML files (absolute paths) or http(s) URLs shown with the output"),
       claims: z
         .array(
@@ -136,7 +138,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       note: z.string().optional(),
     },
     ({ task: t, agent: a, body, to, artifacts, claims, ...rest }) =>
-      ops.submit(ctx(), t, who(a), { ...rest, output: { body, ...(to ? { to } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
+      ops.submit(ctx(), t, who(a), { ...(rest as Omit<SubmitInput, "output">), output: { body, ...(to ? { to } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
   );
   tool(
     "ask",

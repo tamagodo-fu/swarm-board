@@ -150,21 +150,22 @@ export async function loadEvents(id: string): Promise<void> {
   changed();
 }
 
-async function write(run: () => Promise<unknown>, done?: string): Promise<boolean> {
+/** `done` is the toast; a function reads it after `run`, when the server's answer says what happened. */
+async function write(run: () => Promise<unknown>, done?: string | (() => string)): Promise<boolean> {
   try {
     await run();
   } catch (e) {
     fail(e);
     return false;
   }
-  if (done) toast(done);
+  if (done) toast(typeof done === "function" ? done() : done);
   await refresh();
   return true;
 }
 
 const GO_DONE: Record<string, (c: boolean, t: Task) => string> = {
   ask: () => "答えました。続きを進めます",
-  rev: (c, t) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : t.effects.length ? "承認しました。8 秒後に送ります" : "承認しました。完了"),
+  rev: (c, t) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : "承認しました。完了"),
   def: (c) => (c ? "コメントを残して進めました(Todo へ)" : "定義を承認しました(Todo へ)"),
 };
 
@@ -227,7 +228,11 @@ export const setGoal = (t: Task, goal: string) => write(() => api.setGoal(t.id, 
 export async function send(to: string, body: string, label: string): Promise<boolean> {
   if (!S.org) return false;
   const sec = to === "sec";
-  return write(() => api.send(S.org!.key, sec ? "secretary" : to, body, sec ? S.model : undefined), `${label} に送りました`);
+  let notice: string | undefined;
+  return write(
+    async () => ({ notice } = await api.send(S.org!.key, sec ? "secretary" : to, body, sec ? S.model : undefined)),
+    () => notice ?? `${label} に送りました`,
+  );
 }
 
 /** A line to the secretary: shown at once as yours, saved by the server; the answer comes later in the conversation. */

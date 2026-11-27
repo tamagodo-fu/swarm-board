@@ -74,13 +74,13 @@ stateDiagram-v2
   InProgress --> InProgress: ② 質問に答える(ask)
   InProgress --> InReview: agent が output を submit
   InReview --> InProgress: FB つきで差し戻し
-  InReview --> Done: ③ output を承認<br/>(外への送信はここで実行)
+  InReview --> Done: ③ output を承認
   Done --> [*]
 ```
 
 - ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
 - ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
-- ③ **納品前レビュー**: output を見て、承認するか FB を返します。Slack への投稿などの外への書き込みは、承認されてから swarm-board が代わりに実行します(取り消せる猶予つき)。
+- ③ **納品前レビュー**: output を見て、承認するか FB を返します。v0.1 の swarm-board は、承認しても外へは何も送りません。Slack への投稿などの外への書き込みは、agent が下書きに残して本人が送るか、`sb ask --kind permission` で許可を取ってから agent が自分で送ります。
 
 ## パッケージ
 
@@ -167,11 +167,13 @@ node packages/server/src/main.ts            # http://127.0.0.1:4517
 node packages/runner/bin/sb-runner.ts --org ACME
 ```
 
-`SWARM_BOARD_DB` は、server・runner・CLI で必ず同じ値にしてください。省くと、server と CLI が別の台帳を見ます。
+server・runner・CLI・guard・Slack の bot は、同じ規則で台帳を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。
+
+画面からタスクに送った指示と「止める」は、server が `herdr` で agent の pane に届けます。server も、`herdr` が見える `PATH` と runner と同じ `SWARM_BOARD_STATE_DIR` で起動してください。
 
 ### 3. 仕事を足す
 
-Web UI でタスクを作るか、`sb` で起票します。agent が着手するには、タスクの project と同じ名前のフォルダが `--project-root` の下に要ります。
+Web UI でタスクを作るか、`sb tasks create` で起票します。定義を承認するには、根拠(元のメール・Issue・議事録などの URL)が 1 つ要ります。`--attachment` で付けてください。agent が着手するには、タスクの project と同じ名前のフォルダが `--project-root` の下に要ります。
 
 ### 機能を足す
 

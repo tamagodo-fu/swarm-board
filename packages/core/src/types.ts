@@ -179,7 +179,7 @@ export interface Grant {
 }
 
 export type EffectStatus = "proposed" | "approved" | "executing" | "executed" | "failed" | "canceled";
-/** An outside write that swarm-board performs on the agent's behalf after human approval. */
+/** An outside write to perform on the agent's behalf after human approval. Nothing performs them in v0.1. */
 export interface Effect {
   id: string;
   orgId: string;
@@ -467,6 +467,16 @@ export interface ClaimResult {
   handoffs: Handoff[];
 }
 
+/**
+ * Which session is asking, for operations that need the lease. With `runId`, it must be the run holding the lease,
+ * or `pane` must be the pane that run was claimed from (the session claimed the task again itself).
+ * Without `runId`, only the agent name is checked.
+ */
+export interface RunRef {
+  runId?: string | null;
+  pane?: string | null;
+}
+
 export interface SubmitInput {
   output?: Output | null;
   /** Outside writes to perform after approval (sent via swarm-board). */
@@ -516,6 +526,11 @@ export interface StoreOptions {
   landingDelayMs?: number;
   /** Undo depth. Default 30. */
   undoDepth?: number;
+  /**
+   * True when something runs approved effects. Default false (v0.1): approving never waits for a send,
+   * and effects that were never run do not keep a task out of the Inbox or from Done.
+   */
+  effectExecutor?: boolean;
   /** Postgres only: schema to use (created if missing). */
   schema?: string;
   /** Override the migrations folder (default: <repo>/migrations). */
@@ -571,19 +586,19 @@ export interface Store {
   /** Tasks the runner may start: Todo (or In Progress without an active lease), unblocked, oldest first. */
   listClaimable(orgId: string): Promise<Task[]>;
   claimTask(taskId: string, opts: ClaimOptions): Promise<ClaimResult>;
-  renewLease(taskId: string, agent: string, ttlMs?: number): Promise<Lease>;
-  /** Give the task back (to Todo). */
-  releaseLease(taskId: string, agent: string, reason?: string): Promise<Task>;
-  /** Expired leases → task back to Todo, run marked expired. Returns affected tasks. */
+  renewLease(taskId: string, agent: string, ttlMs?: number, from?: RunRef): Promise<Lease>;
+  /** Give the task back (to Todo). The run's open asks are canceled. */
+  releaseLease(taskId: string, agent: string, reason?: string, from?: RunRef): Promise<Task>;
+  /** Expired leases → run marked expired, its open asks canceled, and the task back to Todo unless another run holds it. Returns affected tasks. */
   expireLeases(orgId?: string): Promise<Task[]>;
   updateRun(runId: string, patch: Partial<Pick<Run, "herdrWorkspace" | "herdrPane" | "sessionId">>): Promise<Run>;
   /** In Progress → In Review (releases the lease). Replaces any not-yet-approved effects. */
-  submitForReview(taskId: string, agent: string, input: SubmitInput): Promise<Task>;
+  submitForReview(taskId: string, agent: string, input: SubmitInput, from?: RunRef): Promise<Task>;
 
   // asks
   openAsk(
     taskId: string,
-    input: { agent: string; kind: AskKind; payload: Record<string, unknown>; runId?: string | null },
+    input: { agent: string; kind: AskKind; payload: Record<string, unknown> } & RunRef,
   ): Promise<Ask>;
   getAsk(askId: string): Promise<Ask | null>;
   listOpenAsks(orgId: string): Promise<Ask[]>;
@@ -593,7 +608,7 @@ export interface Store {
   listGrants(taskId: string): Promise<Grant[]>;
 
   // effects (executor side)
-  /** Approved effects whose undo window has passed. */
+  /** Approved effects whose undo window has passed. Only a store opened with `effectExecutor` approves any. */
   dueEffects(orgId: string): Promise<Effect[]>;
   /** approved → executing, atomically. False if someone else took it or it was undone. */
   beginEffect(effectId: string): Promise<boolean>;

@@ -40,3 +40,27 @@ describe("heartbeat from hooks", () => {
     await hook;
   });
 });
+
+describe("hooks of a run that lost the lease", () => {
+  it("do not renew the lease of the run that took over", async () => {
+    const board = await workingBoard();
+    const before = await leaseExpiry(board);
+    await pause(30);
+
+    const out = await runGuard(board, ["claude"], { hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {} }, { SWARM_BOARD_RUN: "an-earlier-run" });
+
+    expect(out).toMatchObject({ code: 0, stdout: "" });
+    expect(await leaseExpiry(board)).toBe(before);
+  });
+
+  it("are renewed again after the session claimed from its own pane", async () => {
+    const board = await workingBoard();
+    await board.store.updateRun(board.runId, { herdrPane: "p1" });
+    const before = await leaseExpiry(board);
+    await pause(30);
+
+    await runGuard(board, ["claude"], { hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {} }, { SWARM_BOARD_RUN: "an-earlier-run", HERDR_PANE_ID: "p1" });
+
+    expect(await leaseExpiry(board)).toBeGreaterThan(before);
+  });
+});
