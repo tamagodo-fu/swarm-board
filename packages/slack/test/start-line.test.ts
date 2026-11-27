@@ -22,14 +22,14 @@ describe("the go reply says whether the task started or where it waits", () => {
     });
     await inbox.sync();
     const waiting = JSON.stringify(slack.latest(first.ts)!.blocks);
-    expect(waiting).toContain("起動待ち: 3 番目(同時 4 本が動作中: EX-91, EX-92, EX-93, EX-94)");
+    expect(waiting).toContain("起動待ち: 3 番目");
     expect(waiting).toContain("sb_undo"); // still undoable
 
     await store.claimTask(t.id, { agent: "claude-code" });
     writeStartQueue(stateDir, { org: "EX", at: later(), maxConcurrent: 4, running: [{ taskId: t.id, identifier: t.identifier, agent: "claude-code", tab: "w9:t3", workspace: "w9" }], waiting: [] });
     const updates = slack.updated.length;
     await inbox.sync();
-    expect(JSON.stringify(slack.latest(first.ts)!.blocks)).toContain("起動しました(herdr の tab w9:t3 · claude-code)");
+    expect(JSON.stringify(slack.latest(first.ts)!.blocks)).toMatch(/起動しました[^"]*w9:t3/);
 
     await inbox.sync(); // nothing new: no update
     expect(slack.updated.length).toBe(updates + 1);

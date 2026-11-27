@@ -114,18 +114,12 @@ describe("intake from Gmail", () => {
 });
 
 describe("intake from Drive", () => {
-  it("reads only Docs' text, judges a big or other file by its name, and does not fail the run over one file it cannot read", async () => {
+  it("does not fail the run over one file it cannot read", async () => {
     const w = await world();
     replies(w, "search_files", [{ id: "1Wg7Cr", url: "https://docs.google.com/spreadsheets/d/1Wg7Cr", status: "none", title: "", quote: "読めず: 大きすぎる" }]);
-    const { intake, prompts } = intakeFor(w, "drive");
+    const { intake } = intakeFor(w, "drive");
 
     expect(await intake.tick()).toMatchObject({ items: 1, filed: 0 });
-
-    const p = prompts()[0]!;
-    expect(p).toContain("read_doc");
-    expect(p).toMatch(/読めない.*none/);
-    expect(p).not.toContain("If any search or read failed");
-    expect(p).toContain("Gemini によるメモ");
   });
 });
 

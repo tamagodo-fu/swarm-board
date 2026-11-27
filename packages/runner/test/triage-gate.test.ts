@@ -27,7 +27,7 @@ describe("triage gate: just-do or define", () => {
     await triageFor(w);
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("Todo");
-    expect(await bodies(w, t.id)).toContain("関所: just-do と判断して承認を飛ばした。理由: 領収書の束を申請するだけで、判断が要らない");
+    expect(await bodies(w, t.id)).toMatch(/just-do.*領収書の束を申請するだけで、判断が要らない/);
     expect(await w.store.inboxQueue(w.org.id)).toEqual([]);
 
     const report = await createRunner({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, agents: ["claude-code"] }).tick();
@@ -63,7 +63,7 @@ describe("triage gate: just-do or define", () => {
     await triageFor(w);
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
-    expect(await bodies(w, t.id)).toContain("根拠の添付が無いので define");
+    expect(await bodies(w, t.id)).toMatch(/添付.*define/);
   });
 
   it("keeps a task that came from mail in Triage: mail can come from outside the company and steer the agent", async () => {
@@ -78,7 +78,7 @@ describe("triage gate: just-do or define", () => {
     await triageFor(w);
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
-    expect(await bodies(w, t.id)).toContain("メールから来たタスクなので define");
+    expect(await bodies(w, t.id)).toMatch(/メール.*define/);
   });
 
   it("does not skip the person for a task they took back to Triage (undo), even when judged just-do again", async () => {
@@ -94,7 +94,7 @@ describe("triage gate: just-do or define", () => {
     await triageFor(w);
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
-    expect(await bodies(w, t.id)).toContain("本人が Triage に戻したので define");
+    expect(await bodies(w, t.id)).toMatch(/Triage に戻した.*define/);
   });
 
   it("does not skip the person for a task they restored from the archive to Triage", async () => {

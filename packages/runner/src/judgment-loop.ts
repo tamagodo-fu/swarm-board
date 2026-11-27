@@ -10,7 +10,7 @@ import { loadProposals, PROPOSAL_LABEL, readOrgSkillFiles, saveProposal, skillHa
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { JUDGMENTS } from "./judgment-cases.ts";
-import { claudeAsk, evaluateOrg, saveEval, scoreLine, type Ask, type CaseSet, type EvalResult } from "./judgment-eval.ts";
+import { claudeAsk, evaluateOrg, saveEval, scoreLine, type CaseSet, type EvalResult } from "./judgment-eval.ts";
 import { MAX_CHARS, oversized, SECRETARY_PART, skillBody, skillFromFiles, TRIAGE_PARTS } from "./judgment-skill.ts";
 import { REPO_NAME } from "./workdir.ts";
 import type { SecretaryCase } from "./secretary-cases.ts";
@@ -37,9 +37,6 @@ export interface ImproveOptions {
   project?: string;
   /** False: make and score the proposal, file no task (a manual run). Default true. */
   file?: boolean;
-  /** Overrides for tests. */
-  ask?: Ask;
-  propose?: (prompt: string) => Promise<string>;
 }
 
 export interface ImproveResult {
@@ -188,7 +185,7 @@ const scoreTable = (cur: EvalResult, next: EvalResult) => [
 export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult> {
   const now = o.now();
   const evalModel = o.evalModel ?? "haiku";
-  const ask = o.ask ?? claudeAsk(o.env, join(o.stateDir, "judgment", "work"), evalModel);
+  const ask = claudeAsk(o.env, join(o.stateDir, "judgment", "work"), evalModel);
   const proposals = await settle(o.store, o.stateDir, o.org);
   const files = readOrgSkillFiles(o.skillDir, o.orgDir ?? null);
   const base = skillHash(files);
@@ -200,7 +197,7 @@ export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult>
   if (o.file !== false && !o.orgDir) return done("SWARM_BOARD_ORGS_DIR が未設定で、改善を書く場所が無い");
 
   const rejected = proposals.filter((p) => p.status === "rejected").flatMap((p) => p.comments);
-  const propose = o.propose ?? ((prompt: string) => claudeOnce(prompt, { env: o.env, cwd: join(o.stateDir, "judgment", "work"), tools: [], allowedTools: [], noMcp: true, model: o.proposeModel ?? "sonnet" }));
+  const propose = (prompt: string) => claudeOnce(prompt, { env: o.env, cwd: join(o.stateDir, "judgment", "work"), tools: [], allowedTools: [], noMcp: true, model: o.proposeModel ?? "sonnet" });
   const c = candidate(files, await propose(proposePrompt(files, cases, current, rejected)));
   if (typeof c === "string") return done(c);
   const nextFiles = { ...files, ...c.changed };

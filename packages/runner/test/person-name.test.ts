@@ -32,8 +32,8 @@ describe("the person's name comes from intake.person", () => {
 
   it("gives the meeting-notes examples the person's own name", () => {
     const prompt = promptFor(SOURCES.gemini, { person: PERSON, since: "2026-11-26T00:00:00Z", now: "2026-11-27T00:00:00Z", skip: [], gathered: null });
-    expect(prompt).toContain("「架空花子: …」");
-    expect(prompt).toContain("「架空さんが…します」");
+    expect(prompt).toContain("架空花子");
+    expect(prompt).toContain("架空さん");
     expect(prompt).not.toContain("山田");
   });
 
@@ -46,7 +46,9 @@ describe("the person's name comes from intake.person", () => {
       await createRunner({ store: w.store, org: "EX", env: w.fakes.env, stateDir, person, now: () => w.clock.now }).tick();
       return readFileSync(join(stateDir, "launch", readdirSync(join(stateDir, "launch"))[0]!), "utf8");
     }
-    expect(await procedure(PERSON)).toContain("<依頼者の名前> / 架空花子)");
-    expect(await procedure()).toContain("<依頼者の名前> / 本人の名前)");
+    expect(await procedure(PERSON)).toContain("架空花子");
+    const unset = await procedure();
+    expect(unset).toContain("本人の名前");
+    expect(unset).not.toContain("架空");
   });
 });

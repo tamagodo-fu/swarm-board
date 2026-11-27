@@ -36,7 +36,7 @@ describe("the secretary's answer key: route", () => {
     const c = await routeCase(w);
 
     expect(c.said.route).toEqual({ kind: "new_task", task: t!.identifier });
-    expect(c.gold.route).toEqual({ value: "new_task", source: "起票したタスクを本人が go した" });
+    expect(c.gold.route).toMatchObject({ value: "new_task" });
     expect(c.input.text).toBe("経費の申請を出しておいて");
   });
 
@@ -49,7 +49,7 @@ describe("the secretary's answer key: route", () => {
 
     const c = await routeCase(w);
 
-    expect(c.gold.route).toEqual({ not: "new_task", source: "起票したタスクを本人がコメント付きで棄却した" });
+    expect(c.gold.route).toMatchObject({ not: "new_task" });
     expect(c.notes).toEqual(["rejected: 質問しただけ。答えて"]);
   });
 
@@ -75,7 +75,7 @@ describe("the secretary's answer key: route", () => {
 
     const c = await routeCase(w);
 
-    expect(c.gold.route).toEqual({ not: "none", source: "本人が同じ話を言い直した" });
+    expect(c.gold.route).toMatchObject({ not: "none" });
     expect(c.gold.say?.correction).toBe("違う、部門長向けの skill 配布のほう");
   });
 

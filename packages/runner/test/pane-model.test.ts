@@ -1,17 +1,10 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { launchScripts, mkProject, world, type World } from "./support.ts";
 
 const TRIAGE = { kind: "system", name: "triage" } as const;
 const RUNNER = (w: World) =>
   createRunner({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath }, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now });
-
-/** The command line the runner typed into the pane (through `sh <file>`). */
-function launched(w: World): string {
-  const run = w.fakes.calls("herdr").filter((c) => c.args[0] === "pane" && c.args[1] === "run").at(-1)!;
-  return readFileSync(/^sh '([^']+)'$/.exec(run.args.slice(3).join(" "))![1]!, "utf8");
-}
 
 const history = async (w: World, id: string) => (await w.store.listEvents(id)).map((e) => e.body).join("\n");
 
@@ -23,7 +16,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).toMatch(/ claude .*--model sonnet /);
+    expect(launchScripts(w).at(-1)!).toMatch(/ claude .*--model sonnet /);
     expect(await history(w, t.id)).toMatch(/sonnet で起動.*既定/);
   });
 
@@ -35,7 +28,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).toContain("--model opus ");
+    expect(launchScripts(w).at(-1)!).toContain("--model opus ");
     expect(await history(w, t.id)).toMatch(/opus で起動.*実装/);
   });
 
@@ -48,7 +41,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).toContain("--model sonnet ");
+    expect(launchScripts(w).at(-1)!).toContain("--model sonnet ");
     expect(await history(w, t.id)).toMatch(/sonnet で起動.*本人の指定/);
   });
 
@@ -60,7 +53,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).toContain("--model sonnet ");
+    expect(launchScripts(w).at(-1)!).toContain("--model sonnet ");
     expect(await history(w, t.id)).toMatch(/Fable は worker の pane に使わない/);
   });
 
@@ -72,7 +65,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).toContain("--model sonnet ");
+    expect(launchScripts(w).at(-1)!).toContain("--model sonnet ");
   });
 
   it("passes no --model to Codex", async () => {
@@ -82,7 +75,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).not.toContain("--model");
+    expect(launchScripts(w).at(-1)!).not.toContain("--model");
   });
 
   it("does not hand the person's model line to the agent as feedback", async () => {
@@ -96,7 +89,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    const prompt = launched(w);
+    const prompt = launchScripts(w).at(-1)!;
     expect(prompt).toContain("--model opus ");
     expect(prompt).toContain("表に列を足して");
     expect(prompt).not.toContain("pane のモデル");
@@ -112,7 +105,7 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).toMatch(/ claude .*--model opus --effort xhigh /);
+    expect(launchScripts(w).at(-1)!).toMatch(/ claude .*--model opus --effort xhigh /);
     expect(await history(w, t.id)).toMatch(/opus で起動\(effort: xhigh\)/);
   });
 
@@ -124,6 +117,6 @@ describe("runner: the model of a Claude Code pane", () => {
 
     await RUNNER(w).tick();
 
-    expect(launched(w)).not.toContain("--effort");
+    expect(launchScripts(w).at(-1)!).not.toContain("--effort");
   });
 });

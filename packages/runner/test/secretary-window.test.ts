@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { createSecretary } from "../src/secretary.ts";
 import { onWindowPrompt, onWindowStop, secretaryHookCommand } from "../src/secretary-window.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { mkProject, valuesOf, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 
@@ -25,12 +25,6 @@ function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> 
 const secretaryTabs = (w: World) => w.fakes.herdr().tabs.filter((t) => t.label === "秘書");
 /** The interactive claude the secretary's tab started (not a task's agent, not `claude -p`). */
 const chats = (w: World) => w.fakes.calls("claude").filter((c) => c.args.includes("秘書 EX"));
-const valuesOf = (args: string[], flag: string) => {
-  const i = args.indexOf(flag);
-  const out: string[] = [];
-  for (let j = i + 1; i >= 0 && j < args.length && !args[j]!.startsWith("--"); j++) out.push(args[j]!);
-  return out;
-};
 
 describe("the secretary's tab runs a Claude Code chat", () => {
   it("starts the chat once, with the log in a small pane below it", async () => {
@@ -113,7 +107,7 @@ describe("the secretary's tab runs a Claude Code chat", () => {
     expect(rules).toContain("sb tasks get");
     expect(rules).toContain("sb tasks create");
     const settings = JSON.parse(readFileSync(valuesOf(args, "--settings")[0]!, "utf8"));
-    expect(Object.keys(settings.hooks)).toEqual(["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Stop", "SessionEnd"]);
+    expect(Object.keys(settings.hooks).sort()).toEqual(["PermissionRequest", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     expect(env.SWARM_BOARD_ORG).toBe("EX");
     expect(env.SWARM_BOARD_TASK).toBeUndefined();
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();

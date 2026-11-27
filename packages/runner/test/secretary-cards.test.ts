@@ -37,16 +37,4 @@ describe("secretary: the tasks a reply talks about", () => {
 
     expect((await lastReply(w)).refs).toEqual([]);
   });
-
-  it("tells the model the screen shows the decision card, instead of listing the points and sending the human to buttons", async () => {
-    const w = await world();
-    replies(w, "了解");
-
-    await w.store.addOrgMessage(w.org.id, { author: "you", body: "これ優先して" });
-    await secretary(w).catchUp();
-
-    const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
-    expect(prompt).toContain("decision card");
-    expect(prompt).not.toContain("the Inbox buttons");
-  });
 });

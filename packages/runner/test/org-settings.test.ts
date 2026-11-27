@@ -64,7 +64,7 @@ describe("projectRoots", () => {
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "状況は?" });
     await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
     const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
-    expect(prompt).toContain("(the ledger through sb, files under ~/work)");
+    expect(prompt).toContain("files under ~/work");
     expect(prompt).not.toContain("{roots}");
   });
 
@@ -137,14 +137,14 @@ describe("internalDomains", () => {
   }
 
   it("decides who a 1:1 partner may be: the listed domains, else the person's own domain", async () => {
-    expect(await oneononePrompt(["example.com", "example.jp"])).toContain("@example.com or @example.jp");
-    expect(await oneononePrompt()).toContain("same domain as mine");
+    expect(await oneononePrompt(["example.com", "example.jp"])).toMatch(/@example\.com\b.*@example\.jp\b/);
+    expect(await oneononePrompt()).not.toContain("@example");
   });
 
   it("is put into the scheduling procedure", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
     await w.todo({ delegate: "claude-code", labels: ["kind=schedule"] });
-    expect((await started(w, { internalDomains: ["example.com"] })).prompt).toContain("example.com 以外");
+    expect((await started(w, { internalDomains: ["example.com"] })).prompt).toContain("example.com");
   });
 });

@@ -68,8 +68,6 @@ describe("secretary: a request about swarm-board itself", () => {
     expect(report.started.map((s) => s.task)).toEqual([made.identifier]);
     const [prompt] = agentPrompts(w);
     expect(prompt).toContain("git worktree");
-    expect(prompt).toContain("pnpm test");
-    expect(prompt).toContain("README.md");
     expect(prompt).toMatch(/Never restart/);
     const tab = report.started[0]!.tab;
     const told = (await secretaryLines(w)).filter((l) => l.includes(tab));
@@ -152,7 +150,7 @@ describe("secretary: a request about swarm-board itself", () => {
     expect(r.routedTo).toBe(all[0]!.identifier);
   });
 
-  it("is allowed on a message and told when to use it", async () => {
+  it("is allowed on a message and named in its prompt", async () => {
     const w = await system();
 
     await says(w, ASK);

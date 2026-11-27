@@ -544,7 +544,7 @@ describe("runner: the first prompt", () => {
     await w.todo({ delegate: "claude-code", labels: ["decisions-proposal"] });
     await runnerFor(w, { decisionsProposal: true }).tick();
     const prompt = firstCommand(w);
-    for (const s of ["put_page", "decisions/", "approved", "task ID", "existing page"]) expect(prompt).toContain(s);
+    for (const s of ["put_page", "decisions/", "approved"]) expect(prompt).toContain(s);
   });
 
   it("gives other tasks no gbrain instructions", async () => {

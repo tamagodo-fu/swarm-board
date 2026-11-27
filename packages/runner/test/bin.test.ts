@@ -18,17 +18,7 @@ describe("sb-runner executable", () => {
     });
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
-    expect(w.fakes.calls("herdr").map((c) => c.args.slice(0, 2).join(" "))).toEqual([
-      "workspace list", // no swarm-board workspace yet: the secretary's tab comes with it
-      "workspace list",
-      "workspace create",
-      "tab rename",
-      "pane run",
-      "tab create", // the secretary's tab: its chat, then the log pane below it
-      "pane run",
-      "pane split",
-      "pane run",
-    ]);
+    expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier, "秘書"]);
     // The secretary is woken once (claude -p); the task's claude runs in its pane.
     expect(w.fakes.calls("claude").filter((c) => c.args[0] === "-p")).toHaveLength(1);
   });

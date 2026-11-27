@@ -7,7 +7,7 @@ const g = (key: string, type: GoalInput["type"], statement: string, x: Partial<G
   key, type, statement, kind: null, parentKey: null, objectiveKey: null, milestone: null, source: SRC, version: "3", ...x,
 });
 
-export const GOALS: GoalInput[] = [
+const GOALS: GoalInput[] = [
   g("example-company/O1", "Objective", "顧客の依頼が、届いたその日のうちに片付く"),
   g("example-company/KR1-1", "Key Result", "主要な業務の流れが、顧客に届ける速さの目標値に達している", { kind: "aspirational", objectiveKey: "example-company/O1", milestone: "主要な流れのうち3つ以上で目標値" }),
   g("example-company/KR1-2", "Key Result", "業務の完了に必要な顧客データがすべて検索できる", { kind: "committed", objectiveKey: "example-company/O1", milestone: "カバレッジ100%" }),

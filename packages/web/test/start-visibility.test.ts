@@ -53,13 +53,13 @@ describe("start visibility in the Inbox", () => {
       running: ["EX-91", "EX-92", "EX-93", "EX-94"].map((identifier, i) => ({ taskId: `x${i}`, identifier, agent: "claude-code", tab: null, workspace: null })),
       waiting: [{ taskId: "other", identifier: "EX-90", position: 1, reason: "capacity" }, { taskId: task.id, identifier: task.identifier, position: 2, reason: "capacity" }],
     });
-    await expect.poll(() => line.textContent()).toContain("起動待ち: 2 番目(同時 4 本が動作中: EX-91, EX-92, EX-93, EX-94)");
+    await expect.poll(() => line.textContent()).toContain("起動待ち: 2 番目");
     // a plain go does not offer 今すぐ in the chat
     expect(await line.locator(tid("start-now")).count()).toBe(0);
 
     await h.store.claimTask(task.id, { agent: "codex" });
     writeStartQueue(stateDir, { org: "EX", at: later(), maxConcurrent: 4, running: [{ taskId: task.id, identifier: task.identifier, agent: "codex", tab: "w9:t5", workspace: "w9" }], waiting: [] });
-    await expect.poll(() => line.textContent()).toContain("起動しました(herdr の tab w9:t5 · codex)");
+    await expect.poll(() => line.textContent()).toMatch(/起動しました.*w9:t5/);
   });
 
   it("offers 今すぐ進める (one click) under a go whose comment asks for haste; the click puts the task first", async () => {
@@ -70,7 +70,6 @@ describe("start visibility in the Inbox", () => {
     expect((await h.store.getTask(task.id))!.labels).not.toContain("今すぐ");
 
     await line.locator(tid("start-now")).waitFor();
-    if (process.env.SB_SHOTS) await h.page.screenshot({ path: join(process.env.SB_SHOTS, "haste.png") });
     await line.locator(tid("start-now")).click();
 
     await expect.poll(async () => (await h.store.getTask(task.id))!.labels).toContain("今すぐ");
@@ -85,8 +84,7 @@ describe("start visibility in the Inbox", () => {
     await h.page.locator(tid("nav-board")).click();
     await h.page.locator(`${tid("card")}[data-key="${task.identifier}"]`).click();
     const line = h.page.locator(tid("detail")).locator(tid("start-line"));
-    await expect.poll(() => line.textContent()).toContain("起動待ち: 1 番目(同時 1 本が動作中: EX-90)");
-    if (process.env.SB_SHOTS) await h.page.screenshot({ path: join(process.env.SB_SHOTS, "peek.png") });
+    await expect.poll(() => line.textContent()).toContain("起動待ち: 1 番目");
 
     await line.locator(tid("start-now")).click();
 

@@ -4,10 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runCli } from "@swarm-board/cli";
 import { createTriage } from "../src/index.ts";
-import type { Ask } from "../src/judgment-eval.ts";
 import { improveJudgment } from "../src/judgment-loop.ts";
 import { DEFAULT_JUDGMENT_DIR, skillBody } from "../src/judgment-skill.ts";
-import { world, type World } from "./support.ts";
+import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
 const RULE = "- If the person archived chores like this before → 4.";
 const DEF = { outcome: "整理されている", agentChecks: ["一覧がある"], humanChecks: [], deliverableForm: "メモ" };
@@ -30,16 +29,20 @@ function skillCopy(): string {
 /** The org's own folder, empty until a proposal is applied. */
 const orgDirFor = (w: World) => `${w.fakes.root}/orgs/ex/judgment`;
 
-/** The judging model: Low when the rule is in the prompt, else what it said before. */
-const ask: Ask = async (prompt) => verdict(prompt.includes(RULE) ? 4 : 2);
-const proposing = (body: (current: string) => string, seen: string[] = []) => async (prompt: string) => {
-  seen.push(prompt);
-  const current = /=== priority\.md\n([\s\S]*?)\n=== /.exec(prompt)![1]!;
-  return JSON.stringify({ summary: "アーカイブされる雑務は Low", files: { "priority.md": body(current) } });
-};
+/** The fake claude judges Low when the rule is in the prompt (else as before), and rewrites priority.md with `body`. */
+function models(w: World, skillDir: string, body: (current: string) => string) {
+  const current = skillBody(readFileSync(join(skillDir, "priority.md"), "utf8"));
+  w.fakes.reply("claude", "-p", claudeResult(verdict(2)));
+  w.fakes.reply("claude", "-p", { contains: RULE, ...claudeResult(verdict(4)) });
+  w.fakes.reply("claude", "-p", { contains: PROPOSING, ...claudeResult(JSON.stringify({ summary: "アーカイブされる雑務は Low", files: { "priority.md": body(current) } })) });
+}
 
-const improve = (w: World, skillDir: string, propose: (p: string) => Promise<string>, judge: Ask = ask) =>
-  improveJudgment({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, skillDir, orgDir: orgDirFor(w), now: () => w.clock.now, ask: judge, propose });
+const proposePrompts = (w: World) => w.fakes.calls("claude").map((c) => c.args.at(-1)!).filter((p) => p.includes(PROPOSING));
+
+function improve(w: World, skillDir: string, body: (current: string) => string) {
+  models(w, skillDir, body);
+  return improveJudgment({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, skillDir, orgDir: orgDirFor(w), now: () => w.clock.now });
+}
 
 async function sb(w: World, argv: string[]) {
   let out = "";
@@ -57,7 +60,7 @@ describe("weekly improvement of the judgement skill", () => {
     await missedChore(w);
     const dir = skillCopy();
 
-    const r = await improve(w, dir, proposing((c) => `${c}\n${RULE}`));
+    const r = await improve(w, dir, (c) => `${c}\n${RULE}`);
 
     expect(r.current.scores.priority).toEqual({ score: 0, n: 1 });
     expect(r.proposal!.scores.priority).toEqual({ score: 1, n: 1 });
@@ -83,7 +86,7 @@ describe("weekly improvement of the judgement skill", () => {
     await missedChore(w);
     const dir = skillCopy();
     const before = readFileSync(join(dir, "priority.md"), "utf8");
-    await improve(w, dir, proposing((c) => `${c}\n${RULE}`));
+    await improve(w, dir, (c) => `${c}\n${RULE}`);
     const task = (await proposalTask(w))!;
 
     await w.store.act(task.id, "reject", { comment: "雑務を一律 Low にしないで" });
@@ -92,9 +95,8 @@ describe("weekly improvement of the judgement skill", () => {
     expect(refused.code).toBe(1);
     expect(readFileSync(join(dir, "priority.md"), "utf8")).toBe(before);
     expect(existsSync(orgDirFor(w))).toBe(false);
-    const seen: string[] = [];
-    await improve(w, dir, proposing((c) => `${c}\n${RULE}`, seen));
-    expect(seen[0]).toContain("- 雑務を一律 Low にしないで");
+    await improve(w, dir, (c) => `${c}\n${RULE}`);
+    expect(proposePrompts(w).at(-1)).toContain("- 雑務を一律 Low にしないで");
     expect(await sb(w, ["judgment", "apply", proposalId(task.description), "--dir", orgDirFor(w)])).toMatchObject({ code: 1 });
   });
 
@@ -103,7 +105,7 @@ describe("weekly improvement of the judgement skill", () => {
     await missedChore(w);
     const dir = skillCopy();
     const before = readFileSync(join(dir, "priority.md"), "utf8");
-    await improve(w, dir, proposing((c) => `${c}\n${RULE}`));
+    await improve(w, dir, (c) => `${c}\n${RULE}`);
     const task = (await proposalTask(w))!;
 
     await w.store.act(task.id, "go");
@@ -118,10 +120,11 @@ describe("weekly improvement of the judgement skill", () => {
     await missedChore(w);
     const dir = skillCopy();
 
-    const same = await improve(w, dir, proposing((c) => `${c}\n- If unsure → 3.`));
-    expect(same.skipped).toBe("改善案の点数が今の skill を上回らなかった");
-    const long = await improve(w, dir, proposing((c) => `${c}\n${RULE}\n${"- If x → 3.\n".repeat(200)}`));
-    expect(long.skipped).toMatch(/字数の上限\(1500 字\)を超えた: priority\.md/);
+    const same = await improve(w, dir, (c) => `${c}\n- If unsure → 3.`);
+    expect(same).toMatchObject({ filed: null, proposal: expect.objectContaining({ scores: same.current.scores }) });
+    const long = await improve(w, dir, (c) => `${c}\n${RULE}\n${"- If x → 3.\n".repeat(200)}`);
+    expect(long.filed).toBeNull();
+    expect(long.skipped).toContain("priority.md");
     expect(long.proposal).toBeNull();
     expect(await proposalTask(w)).toBeUndefined();
   });
@@ -133,7 +136,7 @@ describe("weekly improvement of the judgement skill", () => {
     const file = join(dir, "priority.md");
     writeFileSync(file, `${readFileSync(file, "utf8").trimEnd()}\n${RULE}\n- If it is about the wiki → 4.\n`);
 
-    const r = await improve(w, dir, proposing((c) => c.replace("\n- If it is about the wiki → 4.", "")));
+    const r = await improve(w, dir, (c) => c.replace("\n- If it is about the wiki → 4.", ""));
 
     expect(r.current.scores.priority.score).toBe(1);
     expect(r.filed).not.toBeNull();

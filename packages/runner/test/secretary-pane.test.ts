@@ -391,14 +391,6 @@ describe("no usable tab: claude -p answers as before", () => {
 });
 
 describe("the tab's hooks", () => {
-  it("are given to the chat for the session, the prompt, tools, permissions and the end of the turn", async () => {
-    const w = await world();
-    await openTab(w);
-    const args = w.fakes.calls("claude").find((c) => c.args.includes("秘書 EX"))!.args;
-    const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1]!, "utf8"));
-    expect(Object.keys(settings.hooks).sort()).toEqual(["PermissionRequest", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
-  });
-
   it("the hook command denies a permission during an Inbox turn", async () => {
     const w = await world();
     await openTab(w);

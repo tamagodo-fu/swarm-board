@@ -1,12 +1,12 @@
-import { cpSync, mkdtempSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { evaluate, type Ask } from "../src/judgment-eval.ts";
 import { improveJudgment } from "../src/judgment-loop.ts";
-import { DEFAULT_JUDGMENT_DIR, loadJudgment } from "../src/judgment-skill.ts";
+import { DEFAULT_JUDGMENT_DIR, loadJudgment, skillBody } from "../src/judgment-skill.ts";
 import type { InboxView, SecretaryCase } from "../src/secretary-cases.ts";
-import { DEF, world } from "./support.ts";
+import { claudeResult, DEF, PROPOSING, world } from "./support.ts";
 
 const view = (identifier: string): InboxView => ({ identifier, kind: "definition", title: identifier, project: null, goal: null, priority: 3, dueDate: null, waitingSince: "2026-11-20T00:00:00Z", snoozed: false });
 const routeCase = (text: string, route: SecretaryCase["gold"]["route"]): SecretaryCase => ({ kind: "route", id: text, at: "2026-11-24T00:00:00Z", input: { orgName: "Example", views: [view("EX-1")], text, recent: [] }, said: {}, gold: { route }, notes: [] });
@@ -59,7 +59,10 @@ describe("the weekly loop takes in the secretary", () => {
     await w.store.act(b.id, "go");
     const skillDir = join(mkdtempSync(join(tmpdir(), "judgment-")), "judgment");
     cpSync(DEFAULT_JUDGMENT_DIR, skillDir, { recursive: true });
-    const seen: string[] = [];
+    const current = skillBody(readFileSync(join(skillDir, "secretary.md"), "utf8"));
+    w.fakes.reply("claude", "-p", claudeResult(reply({ order: [b.identifier, a.identifier] })));
+    w.fakes.reply("claude", "-p", { contains: RULE, ...claudeResult(reply({ order: [a.identifier, b.identifier] })) });
+    w.fakes.reply("claude", "-p", { contains: PROPOSING, ...claudeResult(JSON.stringify({ summary: "先に来たものを先に", files: { "secretary.md": `${current}\n${RULE}` } })) });
 
     const r = await improveJudgment({
       store: w.store,
@@ -69,19 +72,12 @@ describe("the weekly loop takes in the secretary", () => {
       skillDir,
       orgDir: join(skillDir, "..", "org"),
       now: () => w.clock.now,
-      ask: async (prompt) => reply({ order: prompt.includes(RULE) ? [a.identifier, b.identifier] : [b.identifier, a.identifier] }),
-      propose: async (prompt) => {
-        seen.push(prompt);
-        const current = /=== secretary\.md\n([\s\S]*)$/.exec(prompt.split("\n\nMisses:")[0]!)![1]!;
-        return JSON.stringify({ summary: "先に来たものを先に", files: { "secretary.md": `${current}\n${RULE}` } });
-      },
     });
 
     expect(r.current.scores["secretary-order"]).toEqual({ score: 0, n: 1 });
     expect(r.proposal!.scores["secretary-order"]).toEqual({ score: 1, n: 1 });
     expect(r.filed).not.toBeNull();
-    expect(seen[0]).toContain("=== secretary.md");
-    expect(seen[0]).toContain("Secretary misses");
-    expect(seen[0]).toContain('"orderTheyHandled"');
+    const asked = w.fakes.calls("claude").map((c) => c.args.at(-1)!).find((p) => p.includes(PROPOSING));
+    expect(asked).toContain('"orderTheyHandled"');
   });
 });

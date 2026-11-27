@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import type { Store, Task, TaskEvent } from "@swarm-board/core";
 import type { Env } from "./exec.ts";
-import { improveJudgment, type ImproveOptions, type ImproveResult } from "./judgment-loop.ts";
+import { improveJudgment, type ImproveResult } from "./judgment-loop.ts";
 import { orgJudgmentDir, templateDir } from "./judgment-skill.ts";
 import { LABELS } from "./shape.ts";
 
@@ -22,12 +22,8 @@ export interface ShapingReviewOptions {
   skillDir?: string;
   /** tools.json `systemProject`: project of the proposal task (default: the runner's repository folder name). */
   project?: string;
-  /** Tests: stand-ins for the model calls. */
-  improve?: Pick<ImproveOptions, "ask" | "propose">;
   /** Hour (Japan time) on Wednesday. Default 10. */
   hour?: number;
-  /** Tokens a Claude Code session used (null when unknown). Default: read from ~/.claude/projects. */
-  tokensOf?: (sessionId: string) => number | null;
   onAlert?: (message: string) => void;
   now?: () => Date;
 }
@@ -66,7 +62,7 @@ const DECIDED = ["approved_output", "feedback", "rejected"];
 
 
 /** Tokens of a Claude Code session, summed from its transcript (each assistant message once). */
-export function claudeSessionTokens(home: string) {
+function claudeSessionTokens(home: string) {
   return (sessionId: string): number | null => {
     const root = join(home, ".claude", "projects");
     if (!existsSync(root)) return null;
@@ -93,7 +89,7 @@ export function createShapingReview(opts: ShapingReviewOptions) {
   const { store } = opts;
   const now = opts.now ?? (() => new Date());
   const hour = opts.hour ?? 10;
-  const tokensOf = opts.tokensOf ?? claudeSessionTokens(opts.env.HOME ?? "");
+  const tokensOf = claudeSessionTokens(opts.env.HOME ?? "");
   const dir = join(opts.stateDir, "shaping", "reviews", opts.org);
 
   function measure(tasks: Task[], events: Map<string, TaskEvent[]>, from: string, since: string, until: string): { metrics: ReviewMetrics } {
@@ -153,7 +149,6 @@ export function createShapingReview(opts: ShapingReviewOptions) {
         evalModel: opts.evalModel,
         proposeModel: opts.model,
         project: opts.project,
-        ...opts.improve,
       });
       const judgment = { scores: j.current.scores, proposal: j.proposal?.scores ?? null, skipped: j.skipped };
       mkdirSync(dir, { recursive: true });

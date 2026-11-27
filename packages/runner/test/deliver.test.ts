@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDelivery, createMessageSink, createRunner } from "../src/index.ts";
+import { ASK_NOTICE, createDelivery, createMessageSink, createRunner } from "../src/index.ts";
 import { DEF, mkProject, world, type World } from "./support.ts";
 
 function deliveryFor(w: World) {
@@ -110,7 +110,7 @@ describe("messages from the input box (POST /api/messages)", () => {
 
       const out = await deliveryFor(w).send({ to: { kind: "task", task: t.identifier }, text: "push is not needed; open a PR instead" });
 
-      expect(out).toMatchObject({ delivered: "ask", task: t.identifier, notice: "止まっていた許可・質問への答えとして渡しました" });
+      expect(out).toMatchObject({ delivered: "ask", task: t.identifier, notice: ASK_NOTICE });
       expect(await w.store.getAsk(ask.id)).toMatchObject({ status: "denied", answer: { allow: false, comment: "push is not needed; open a PR instead" } });
       expect(prompts(w)).toEqual([]);
     });
@@ -134,7 +134,7 @@ describe("messages from the input box (POST /api/messages)", () => {
 
       const out = await sink.send({ id: "m1", orgId: w.org.id, kind: "say", to: toTask, body: "not now", model: null, createdAt: w.clock.now.toISOString() });
 
-      expect(out).toMatchObject({ delivered: "ask", notice: "止まっていた許可・質問への答えとして渡しました" });
+      expect(out).toMatchObject({ delivered: "ask", notice: ASK_NOTICE });
       expect(await w.store.getAsk(ask.id)).toMatchObject({ status: "denied", answer: { comment: "not now" } });
       expect(prompts(w)).toEqual([]);
     });

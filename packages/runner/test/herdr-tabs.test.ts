@@ -2,10 +2,9 @@
 // except one whose agent still waits on the human's answer. The human's tabs are never touched.
 import { leaveLateNote } from "@swarm-board/guard";
 import { ops } from "@swarm-board/cli";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { launchScripts, mkProject, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 
@@ -87,8 +86,6 @@ describe("after feedback, the new run starts in a fresh pane and still takes ove
     const report = await runner.tick();
 
     expect(report.started).toEqual([expect.objectContaining({ task: t.identifier, tab: "w9:t8" })]);
-    const run = w.fakes.calls("herdr").filter((c) => c.args[0] === "pane" && c.args[1] === "run").at(-1)!;
-    const script = /^sh '([^']+)'$/.exec(run.args.slice(3).join(" "))![1]!;
-    expect(readFileSync(script, "utf8")).toContain("契約書の 3 条までの要約");
+    expect(launchScripts(w).at(-1)).toContain("契約書の 3 条までの要約");
   });
 });

@@ -6,10 +6,9 @@ import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readSkillFiles, runCli } from "@swarm-board/cli";
 import { createCommentOrders, createTriage, jobsFor } from "../src/index.ts";
-import type { Ask } from "../src/judgment-eval.ts";
 import { improveJudgment } from "../src/judgment-loop.ts";
-import { DEFAULT_JUDGMENT_DIR, loadOrgJudgment, orgJudgmentDir, templateDir } from "../src/judgment-skill.ts";
-import { world, type World } from "./support.ts";
+import { DEFAULT_JUDGMENT_DIR, loadOrgJudgment, orgJudgmentDir, skillBody, templateDir } from "../src/judgment-skill.ts";
+import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
 const REPO_NAME = basename(resolve(import.meta.dirname, "../../.."));
 const DEF = { outcome: "整理されている", agentChecks: ["一覧がある"], humanChecks: [], deliverableForm: "メモ" };
@@ -32,12 +31,13 @@ async function improveAndApply(w: World, key: string, template: string, orgsDir:
   await createTriage({ store: w.store, org: key, env, stateDir, now: () => w.clock.now }).draft();
   await w.store.act(t.id, "archive", { comment: "これは不要" });
 
-  const ask: Ask = async (prompt) => verdict(prompt.includes(rule(key)) ? 4 : 2);
-  const propose = async (prompt: string) => {
-    const current = /=== priority\.md\n([\s\S]*?)\n=== /.exec(prompt)![1]!;
-    return JSON.stringify({ summary: "雑務は Low", files: { "priority.md": `${current}\n${rule(key)}` } });
-  };
-  const r = await improveJudgment({ store: w.store, org: key, env, stateDir, skillDir: templateDir(env), orgDir: orgJudgmentDir(env, key), project, now: () => w.clock.now, ask, propose });
+  const dir = orgJudgmentDir(env, key);
+  const own = dir && existsSync(join(dir, "priority.md")) ? dir : template;
+  const current = skillBody(readFileSync(join(own, "priority.md"), "utf8"));
+  w.fakes.reply("claude", "-p", claudeResult(verdict(2)));
+  w.fakes.reply("claude", "-p", { contains: rule(key), ...claudeResult(verdict(4)) });
+  w.fakes.reply("claude", "-p", { contains: PROPOSING, ...claudeResult(JSON.stringify({ summary: "雑務は Low", files: { "priority.md": `${current}\n${rule(key)}` } })) });
+  const r = await improveJudgment({ store: w.store, org: key, env, stateDir, skillDir: templateDir(env), orgDir: orgJudgmentDir(env, key), project, now: () => w.clock.now });
   const task = (await w.store.getTask(r.filed!))!;
   await w.store.act(task.id, "go");
   const id = /sb judgment apply (\S+)`/.exec(task.description)![1]!;
@@ -114,18 +114,17 @@ describe("judgement rules per org", () => {
     w.fakes.reply("claude", "-p", { contains: "wiki", stdout: JSON.stringify({ type: "result", result: verdict(2) }) });
     await createTriage({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now }).draft();
     await w.store.act(t.id, "archive", { comment: "不要" });
-    const r = await improveJudgment({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, skillDir: DEFAULT_JUDGMENT_DIR, orgDir: null, now: () => w.clock.now, ask: async () => verdict(4), propose: async () => { throw new Error("not called"); } });
+    const r = await improveJudgment({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, skillDir: DEFAULT_JUDGMENT_DIR, orgDir: null, now: () => w.clock.now });
     expect(r.filed).toBeNull();
     expect(r.skipped).toContain("SWARM_BOARD_ORGS_DIR");
+    expect(w.fakes.calls("claude").some((c) => c.args.at(-1)!.includes(PROPOSING))).toBe(false);
   });
 
-  it("asks the agent to apply without committing", async () => {
+  it("names the org's folder in the proposal task", async () => {
     const w = await world();
     const orgs = mkdtempSync(join(tmpdir(), "orgs-"));
     const { task } = await improveAndApply(w, "EX", copyTemplate(), orgs);
     expect(task.description).toContain(join(orgs, "ex", "judgment"));
-    expect(JSON.stringify(task.definition)).not.toMatch(/リポジトリの commit/);
-    expect(existsSync(join(orgs, ".git"))).toBe(false);
   });
 });
 

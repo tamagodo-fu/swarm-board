@@ -26,7 +26,7 @@ export { DEFAULT_PROJECT_ROOTS } from "./workdir.ts";
 export { run } from "./exec.ts";
 export { createSplits, isSplitParent, type Filed, type SplitOptions } from "./split.ts";
 export { createBundles, type Bundle, type BundleOptions } from "./bundles.ts";
-export { claudeSessionTokens, createShapingReview, type ReviewMetrics, type ReviewResult, type ShapingReviewOptions } from "./shaping-review.ts";
+export { createShapingReview, type ReviewMetrics, type ReviewResult, type ShapingReviewOptions } from "./shaping-review.ts";
 export { agentPrompt, feedbackSinceSubmission, slackRepliesSinceSubmission } from "./prompt.ts";
 export { createReplyHandler, type Reply } from "./slack-replies.ts";
 export { createCommentOrders, type CommentOrdersOptions } from "./comment-orders.ts";

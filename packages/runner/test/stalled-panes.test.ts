@@ -1,9 +1,8 @@
 // 2026-11-27: four In Progress panes had stopped working (three on a usage limit, one idle without submitting),
 // yet their leases kept being renewed and the 4 slots stayed full for a day.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { launchScripts, mkProject, world, type World } from "./support.ts";
 
 function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
   return createRunner({
@@ -28,10 +27,7 @@ async function started(w: World, n = 1, extra: Partial<Parameters<typeof createR
 
 /** The `--model` of each claude the runner launched, in order. */
 function launchedModels(w: World): string[] {
-  return w.fakes
-    .calls("herdr")
-    .filter((c) => c.args[0] === "pane" && c.args[1] === "run" && /^sh '/.test(c.args[3] ?? ""))
-    .map((c) => /--model '?([a-z]+)/.exec(readFileSync(/^sh '([^']+)'$/.exec(c.args[3]!)![1]!, "utf8"))?.[1] ?? "none");
+  return launchScripts(w).map((script) => /--model '?([a-z]+)/.exec(script)?.[1] ?? "none");
 }
 
 /** The pane of the task's running run. */

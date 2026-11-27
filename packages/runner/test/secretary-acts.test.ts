@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { createRunner, createSecretary } from "../src/index.ts";
 import { loadDecisions } from "../src/secretary-cases.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { mkProject, valuesOf, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 
@@ -14,17 +14,6 @@ const secretary = (w: World) =>
 function replies(w: World, say: string, opts: { run?: string; route?: unknown; result?: string } = {}) {
   const result = opts.result ?? JSON.stringify({ order: [], say, route: opts.route ?? { kind: "none" } });
   w.fakes.reply("claude", "-p", { stdout: JSON.stringify({ type: "result", session_id: "s1", result }), ...(opts.run ? { run: opts.run } : {}) });
-}
-
-function allowedOf(args: string[]): string[] {
-  const i = args.indexOf("--allowedTools");
-  if (i < 0) return [];
-  const out: string[] = [];
-  for (const a of args.slice(i + 1)) {
-    if (a.startsWith("--")) break;
-    out.push(a);
-  }
-  return out;
 }
 
 async function says(w: World, text: string) {
@@ -38,7 +27,7 @@ describe("secretary: acts on what the human says in the message", () => {
     await says(w, "EX-1 を Todo に戻して");
 
     const call = w.fakes.calls("claude").at(-1)!;
-    const allowed = allowedOf(call.args);
+    const allowed = valuesOf(call.args, "--allowedTools");
     expect(allowed).toEqual(expect.arrayContaining(["Bash(sb secretary move *)", "Bash(sb secretary comment *)", "Bash(sb secretary priority *)", "Bash(sb secretary now *)"]));
     for (const rule of allowed) expect(rule).not.toMatch(/sb (tasks (go|reject|archive|done|move|snooze|undo|create)|submit|claim)|rm |git push/);
     expect(call.env.SWARM_BOARD_SECRETARY_CALL).toBeTruthy();
@@ -87,7 +76,7 @@ describe("secretary: acts on what the human says in the message", () => {
     await secretary(w).run({ kind: "event" });
 
     const call = w.fakes.calls("claude").at(-1)!;
-    const allowed = allowedOf(call.args);
+    const allowed = valuesOf(call.args, "--allowedTools");
     expect(allowed).toContain("Bash(sb tasks get *)");
     expect(allowed.join(" ")).not.toContain("sb secretary");
     expect(call.env.SWARM_BOARD_SECRETARY_CALL).toBeUndefined();
@@ -103,7 +92,7 @@ describe("secretary: never says it did what it did not do", () => {
     const r = await says(w, `${t.identifier} 進めろ`);
 
     expect(r.unbacked.length).toBeGreaterThan(0);
-    expect(r.say).toMatch(/台帳への書き込みが確認できていません/);
+    expect(r.say).toContain("確認できていません");
     const said = (await w.store.listOrgMessages(w.org.id)).filter((m) => m.author === "secretary").at(-1)!;
     expect(said.body).toBe(r.say);
     expect(loadDecisions(stateDir(w), "EX").at(-1)).toMatchObject({ unbacked: r.unbacked });

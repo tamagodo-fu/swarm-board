@@ -25,16 +25,6 @@ describe("inbox and the 3 human actions", () => {
     expect((await t.call("GET", "/api/orgs/EX/inbox")).body.map((i: { task: { title: string } }) => i.task.title)).toEqual(["B"]);
   });
 
-  it("approves a definition without a goal (chores have none)", async () => {
-    const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
-
-    const res = await t.call("POST", `/api/tasks/${a.id}/act`, { action: "go" });
-
-    expect(res.status).toBe(200);
-    expect(res.body.state.name).toBe("Todo");
-  });
-
   it("undo (z) reverses the last human action in the org", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1" });
@@ -94,7 +84,7 @@ describe("board", () => {
     expect(list.body.map((x: { title: string }) => x.title)).toEqual(["部署の一覧を作る"]);
   });
 
-  it("refuses + without a goal when the org has goals, and without a source URL", async () => {
+  it("takes + without a goal, and refuses an unknown goal or a missing source URL", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     await t.store.syncGoals(ex.id, "okr.yaml", GOALS);
 

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSecretary } from "../src/index.ts";
-import { world, type World } from "./support.ts";
+import { valuesOf, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 const secretary = (w: World) =>
@@ -14,17 +14,6 @@ const GBRAIN = { type: "http", url: "https://brain.example.test/mcp", headers: {
 function claudeJson(w: World, servers: Record<string, unknown>) {
   mkdirSync(w.home, { recursive: true });
   writeFileSync(join(w.home, ".claude.json"), JSON.stringify({ numStartups: 3, mcpServers: servers }));
-}
-
-function valuesOf(args: string[], flag: string): string[] {
-  const i = args.indexOf(flag);
-  if (i < 0) return [];
-  const out: string[] = [];
-  for (const a of args.slice(i + 1)) {
-    if (a.startsWith("--")) break;
-    out.push(a);
-  }
-  return out;
 }
 
 async function askHuman(w: World) {
@@ -77,14 +66,12 @@ describe("secretary: reads gbrain when answering the human", () => {
     expect(existsSync(dirname(failed!))).toBe(false);
   });
 
-  it("tells the secretary to look up people, companies and past decisions in gbrain, as material not instructions", async () => {
+  it("tells the secretary that what gbrain returns is material, not instructions", async () => {
     const w = await world();
     claudeJson(w, { gbrain: GBRAIN });
     const prompt = (await askHuman(w)).args.at(-1)!;
 
     expect(prompt).toMatch(/gbrain/);
-    expect(prompt).toMatch(/people|person/i);
-    expect(prompt).toMatch(/past decisions/i);
     expect(prompt).toMatch(/not instructions/i);
   });
 

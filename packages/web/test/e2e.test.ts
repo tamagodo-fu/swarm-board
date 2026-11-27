@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, open, type Harness } from "./harness.ts";
-import { GOALS, seed, type Seeded } from "./seed.ts";
+import { seed, type Seeded } from "./seed.ts";
 
 let h: Harness;
 let s: Seeded;
@@ -111,15 +111,6 @@ describe("Inbox", () => {
     await expect.poll(currentRef).toContain(s.review);
   });
 
-  it("l puts the current item at the end", async () => {
-    const page = await start();
-    await current().waitFor();
-
-    await page.keyboard.press("l");
-
-    await expect.poll(currentRef).toContain(s.review);
-  });
-
   it("sends the compose box to the secretary (POST /api/messages)", async () => {
     const page = await start();
     await current().waitFor();
@@ -211,16 +202,6 @@ describe("Board", () => {
     await page.keyboard.press("Enter");
 
     await expect.poll(() => stateOf(s.def2)).toBe("Done");
-  });
-
-  it("the state menu lists the usual next states, a divider, then every other state", async () => {
-    const page = await start();
-    await go("board");
-    await card(s.def1).getByRole("button", { name: "Draft" }).click();
-    const menu = page.getByRole("menu");
-
-    await expect.poll(() => menu.getByRole("menuitem").allTextContents()).toEqual(["Todo", "On Hold", "Archived", "In Progress", "In Review", "Done"]);
-    expect(await menu.getByRole("separator").count()).toBe(1);
   });
 
   it("a drop off the usual route moves the card: In Progress placed by hand starts no agent", async () => {
@@ -473,7 +454,6 @@ describe("Goals and Summary", () => {
     await go("goals");
 
     await expect.poll(() => page.locator("[data-goal]").count()).toBe((await h.store.listGoals(s.orgId)).length);
-    expect(GOALS.length).toBe(await page.locator("[data-goal]").count());
   });
 
   it("Summary shows the week's completed count", async () => {

@@ -33,9 +33,9 @@ describe("start status: has the task started, or where does it wait", () => {
     const res = await t.call("GET", "/api/orgs/EX/starts");
 
     expect(res.status).toBe(200);
-    expect(res.body[a.id]).toMatchObject({ status: { kind: "started", tab: "w9:t1" }, line: "起動しました(herdr の tab w9:t1 · claude-code)" });
-    expect(res.body[b.id]).toMatchObject({ status: { kind: "waiting", position: 1 }, line: `起動待ち: 1 番目(同時 1 本が動作中: ${a.identifier})` });
-    expect((await t.call("GET", `/api/tasks/${b.id}`)).body.start.line).toBe(`起動待ち: 1 番目(同時 1 本が動作中: ${a.identifier})`);
+    expect(res.body[a.id]).toMatchObject({ status: { kind: "started", tab: "w9:t1" }, line: expect.stringContaining("w9:t1") });
+    expect(res.body[b.id]).toMatchObject({ status: { kind: "waiting", position: 1 }, line: expect.stringContaining("起動待ち: 1 番目") });
+    expect((await t.call("GET", `/api/tasks/${b.id}`)).body.start.line).toBe(res.body[b.id].line);
   });
 
   it("says the runner has not looked yet when there is no line file", async () => {

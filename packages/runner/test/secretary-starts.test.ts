@@ -22,8 +22,8 @@ describe("secretary: 「EX-8 動いてる?」 is answered from the runner's star
     await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir, now: () => w.clock.now }).catchUp();
 
     const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
-    expect(prompt).toContain(`${waiting.identifier} 請求の基盤: 起動待ち: 1 番目(同時 1 本が動作中: ${running.identifier})`);
-    expect(prompt).toContain(`${running.identifier} Running one: 起動しました(herdr の tab w9:t1 · claude-code)`);
+    expect(prompt).toContain(`${waiting.identifier} 請求の基盤: 起動待ち: 1 番目`);
+    expect(prompt).toMatch(new RegExp(`${running.identifier} Running one: 起動しました.*w9:t1`));
     expect(prompt).toContain("queue/EX.json");
   });
 

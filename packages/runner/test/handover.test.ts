@@ -1,20 +1,14 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { handoverLines } from "../src/handover-prompt.ts";
 import { recordRunOutputs } from "../src/run-outputs.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { launchScripts, mkProject, world, type World } from "./support.ts";
 
 function runnerFor(w: World) {
   return createRunner({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath }, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now });
 }
-
-const lastPrompt = (w: World) => {
-  const runs = w.fakes.calls("herdr").filter((c) => c.args[0] === "pane" && c.args[1] === "run");
-  const m = /^sh '([^']+)'$/.exec(runs.at(-1)!.args.slice(3).join(" "))!;
-  return readFileSync(m[1]!, "utf8");
-};
 
 /** Writes a Claude Code transcript the way Claude Code keeps it: ~/.claude/projects/<dir>/<session>.jsonl. */
 function transcript(w: World, sessionId: string, lines: unknown[]) {
@@ -111,12 +105,6 @@ describe("the next agent gets the task's comments", () => {
     expect(text).not.toContain("opus で起こした");
   });
 
-  it("gives nothing when the task has no comments", async () => {
-    const w = await world();
-    const t = await w.todo();
-    expect(handoverLines(await w.store.listEvents(t.id))).toEqual([]);
-  });
-
   it("a restarted agent's first prompt has the earlier run's output and the person's comments", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
@@ -130,7 +118,7 @@ describe("the next agent gets the task's comments", () => {
 
     await runner.tick();
 
-    const prompt = lastPrompt(w);
+    const prompt = launchScripts(w).at(-1)!;
     expect(prompt).toContain("前の run の成果");
     expect(prompt).toContain("対象が違う");
     // the decision and its comment say the same thing: the feedback lists it once

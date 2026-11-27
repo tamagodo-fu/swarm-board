@@ -1,15 +1,12 @@
 // What the runner does after the human moved a task off the usual route.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { startStatus } from "@swarm-board/cli";
 import { createRunner, createSplits, createTriage } from "../src/index.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { launchScripts, mkProject, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 const runnerFor = (w: World) =>
   createRunner({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath }, stateDir: stateDir(w), now: () => w.clock.now });
-const launched = (w: World) =>
-  w.fakes.calls("herdr").filter((c) => c.args[1] === "run").map((c) => readFileSync(/sh '([^']+)'/.exec(c.args.slice(3).join(" "))![1]!, "utf8"));
 
 async function running(w: World) {
   mkProject(w.home, "src", "legal-app");
@@ -44,7 +41,7 @@ describe("runner: after the human's moves", () => {
 
     expect(report.closed).toEqual(["w9:t1"]);
     expect(report.started).toHaveLength(1);
-    expect(launched(w).at(-1)).toContain("やり直して");
+    expect(launchScripts(w).at(-1)).toContain("やり直して");
   });
 
   it("leaves an In Progress the human placed by hand: not started, not returned to Todo, not 'waiting to start'", async () => {
@@ -71,7 +68,7 @@ describe("runner: after the human's moves", () => {
     const report = await runnerFor(w).tick();
 
     expect(report.started).toEqual([expect.objectContaining({ task: t.identifier })]);
-    expect(launched(w)[0]).toContain("has no definition");
+    expect(launchScripts(w)[0]).toContain("has no definition");
   });
 
   it("does not file a split parent's children when the parent was only placed in In Progress", async () => {

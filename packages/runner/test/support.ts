@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openSqliteStore, type Org, type Store, type TaskInput } from "@swarm-board/core";
 import { makeFakes, type Fakes } from "./fakes.ts";
@@ -47,6 +47,30 @@ export async function world(): Promise<World> {
       }),
   };
 }
+
+/** Values that follow `flag` in argv, up to the next flag ([] without the flag). */
+export function valuesOf(args: string[], flag: string): string[] {
+  const i = args.indexOf(flag);
+  if (i < 0) return [];
+  const rest = args.slice(i + 1);
+  const end = rest.findIndex((a) => a.startsWith("--"));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+/** The script of every agent the runner started in a pane (it types `sh '<file>'`), oldest first. */
+export function launchScripts(w: World): string[] {
+  return w.fakes
+    .calls("herdr")
+    .filter((c) => c.args[0] === "pane" && c.args[1] === "run")
+    .flatMap((c) => /^sh '([^']+)'$/.exec(c.args.slice(3).join(" "))?.[1] ?? [])
+    .map((file) => readFileSync(file, "utf8"));
+}
+
+/** The reply of a fake `claude -p --output-format json`. */
+export const claudeResult = (result: string) => ({ stdout: JSON.stringify({ type: "result", result }) });
+
+/** Text only the prompt that asks for a rewrite of the judgement skill has. */
+export const PROPOSING = "You improve the rules triage follows";
 
 export function mkProject(home: string, parent: string, name: string): string {
   const dir = join(home, parent, name);

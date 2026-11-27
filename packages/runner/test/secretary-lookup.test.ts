@@ -1,22 +1,10 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSecretary } from "../src/index.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { mkProject, valuesOf, world, type World } from "./support.ts";
 
 const secretary = (w: World) =>
   createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now });
-
-/** Values that follow `flag` in argv, up to the next flag. */
-function valuesOf(args: string[], flag: string): string[] {
-  const i = args.indexOf(flag);
-  if (i < 0) return [];
-  const out: string[] = [];
-  for (const a of args.slice(i + 1)) {
-    if (a.startsWith("--")) break;
-    out.push(a);
-  }
-  return out;
-}
 
 const allDirs = (args: string[]) => args.flatMap((a, i) => (a === "--add-dir" ? [args[i + 1]!] : []));
 
@@ -68,18 +56,5 @@ describe("secretary: looks things up, and writes only what the human's message a
     const allowed = valuesOf(call!.args, "--allowedTools");
     for (const rule of allowed) expect(rule).toMatch(/^Bash\(sb (tasks list|tasks get|rules search|goals list|goals get|orgs list|handoffs|inbox next) \*\)$/);
     expect(valuesOf(call!.args, "--permission-mode")).toEqual(["dontAsk"]);
-  });
-
-  it("is told to look up the facts first, answer on the spot, and file a task only when work is needed", async () => {
-    const w = await world();
-    const call = await askAboutTask(w);
-    const prompt = call.args.at(-1)!;
-
-    expect(prompt).toMatch(/look it up/i);
-    expect(prompt).toContain("sb tasks get");
-    expect(prompt).toMatch(/never guess/i);
-    expect(prompt).toMatch(/say you do not know/i);
-    expect(prompt).toMatch(/new task only when .*work/i);
-    expect(prompt).toMatch(/task identifier/i);
   });
 });

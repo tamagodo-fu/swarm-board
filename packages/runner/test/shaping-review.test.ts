@@ -1,6 +1,8 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createShapingReview, createTriage } from "../src/index.ts";
-import { world, type World } from "./support.ts";
+import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
 const TRIAGE = { kind: "system", name: "triage" } as const;
 const RUNNER = { kind: "system", name: "runner" } as const;
@@ -30,19 +32,20 @@ async function week(w: World) {
 /** The runner's environment, with an orgs folder to write an improvement to. */
 const withOrgs = (w: World) => ({ ...w.fakes.env, SWARM_BOARD_ORGS_DIR: `${w.fakes.root}/orgs` });
 
-const NO_CHANGE = async () => JSON.stringify({ summary: "", files: {} });
-const ANSWER = async () => JSON.stringify({ size: "single", goal: null, priority: 3, work: "other", route: "define", reason: "r" });
+/** A Claude Code transcript saying the session used 1000 tokens. */
+function spent(w: World, sessionId: string) {
+  const dir = join(w.home, ".claude", "projects", "p");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${sessionId}.jsonl`), JSON.stringify({ message: { id: "m1", usage: { input_tokens: 900, output_tokens: 100 } } }));
+}
 
-const review = (w: World, propose = NO_CHANGE) =>
-  createShapingReview({
-    store: w.store,
-    org: "EX",
-    env: withOrgs(w),
-    stateDir: `${w.fakes.root}/state`,
-    now: () => w.clock.now,
-    tokensOf: () => 1000,
-    improve: { ask: ANSWER, propose },
-  });
+/** The fake claude judges every case the same way and proposes no change to the skill. */
+function models(w: World) {
+  w.fakes.reply("claude", "-p", claudeResult(JSON.stringify({ size: "single", goal: null, priority: 3, work: "other", route: "define", reason: "r" })));
+  w.fakes.reply("claude", "-p", { contains: PROPOSING, ...claudeResult(JSON.stringify({ summary: "", files: {} })) });
+}
+
+const review = (w: World) => createShapingReview({ store: w.store, org: "EX", env: withOrgs(w), stateDir: `${w.fakes.root}/state`, now: () => w.clock.now });
 const reviewTasks = async (w: World) => (await w.store.listTasks(w.org.id, { states: ["Triage"] })).filter((t) => t.labels.includes("shaping-review"));
 
 // The world's clock starts on Sunday 2026-11-22, 18:00 Japan time; Wednesday 10:00 is 64 hours later.
@@ -50,6 +53,9 @@ describe("weekly shaping review: how triage's priorities and Goals held up again
   it("on Wednesday counts the week and scores the judgement skill, filing nothing when no rewrite scores higher", async () => {
     const w = await world();
     await week(w);
+    models(w);
+    spent(w, "session-sonnet");
+    spent(w, "session-opus");
     w.clock.advance(64 * HOUR);
 
     const out = await review(w).tick();
@@ -65,7 +71,8 @@ describe("weekly shaping review: how triage's priorities and Goals held up again
       ],
     });
     expect(out!.filed).toEqual([]);
-    expect(out!.judgment.skipped).toBe("改善案に変更が無かった");
+    expect(out!.judgment.skipped).not.toBeNull();
+    expect(out!.judgment.proposal).toBeNull();
     expect(await reviewTasks(w)).toEqual([]);
   });
 
@@ -73,11 +80,11 @@ describe("weekly shaping review: how triage's priorities and Goals held up again
     const w = await world();
     await week(w);
     w.clock.advance(64 * HOUR);
-    w.fakes.reply("claude", "-p", { contains: "You improve the rules triage follows", stdout: JSON.stringify({ type: "result", result: JSON.stringify({ summary: "", files: {} }) }) });
+    models(w);
 
-    await createShapingReview({ store: w.store, org: "EX", env: withOrgs(w), stateDir: `${w.fakes.root}/state`, now: () => w.clock.now, tokensOf: () => 1000, improve: { ask: ANSWER } }).tick();
+    await review(w).tick();
 
-    const proposing = w.fakes.calls("claude").filter((c) => c.args.join(" ").includes("You improve the rules triage follows"));
+    const proposing = w.fakes.calls("claude").filter((c) => c.args.join(" ").includes(PROPOSING));
     expect(proposing).toHaveLength(1);
     expect(proposing[0]!.args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--model", "sonnet"]));
   });
