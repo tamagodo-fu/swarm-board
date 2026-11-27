@@ -1,12 +1,11 @@
 // What the intakes read or mark outside claude's reading call: GitHub issues through gh, Apple Notes through a
-// read-only script, and the "already read" markers the old job used (read-by-claude labels, :atodemimasu:).
+// read-only script, and the "already read" markers the old job used (read-by-claude labels). Slack gets no reaction: it showed on every post, serious ones too.
 import { fileURLToPath } from "node:url";
 import { claudeOnce } from "./claude-once.ts";
 import { run, type Env } from "./exec.ts";
 import { parseJsonReply } from "./llm.ts";
 
 export const READ_LABEL = "read-by-claude";
-export const SLACK_REACTION = "atodemimasu";
 const NOTES_SCRIPT = fileURLToPath(new URL("../scripts/read-apple-notes.sh", import.meta.url));
 const TIMEOUT_MS = 2 * 60_000;
 
@@ -68,18 +67,3 @@ Reply with one JSON object and nothing else: {"ok": true} when every thread is l
   );
 }
 
-/** Adds the :atodemimasu: reaction to Slack messages ("<channel>/p<digits>" keys). */
-export function reactSlack(keys: string[], o: MarkOptions): Promise<void> {
-  const messages = keys.map((k) => {
-    const [channel, p] = k.split("/") as [string, string];
-    const digits = p.slice(1);
-    return { channel_id: channel, message_ts: `${digits.slice(0, 10)}.${digits.slice(10)}` };
-  });
-  return mark(
-    `Add the reaction "${SLACK_REACTION}" to each of these Slack messages with mcp__claude_ai_Slack__slack_add_reaction, and do nothing else. A message that already has it, or a Slack Connect DM that refuses reactions, counts as done.
-Messages: ${JSON.stringify(messages)}
-Reply with one JSON object and nothing else: {"ok": true} when done, otherwise {"ok": false, "error": "<which and why>"}.`,
-    ["mcp__claude_ai_Slack__slack_add_reaction"],
-    o,
-  );
-}

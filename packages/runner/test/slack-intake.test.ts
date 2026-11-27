@@ -267,20 +267,15 @@ describe("Slack intake: the person's own promises, markers and the old job's sta
     expect(readFileSync(file, "utf8")).toBe(text);
   });
 
-  it("puts :atodemimasu: on the messages it filed, in a call that may only add reactions", async () => {
+  it("puts no reaction on the Slack messages it filed (only the ledger remembers them)", async () => {
     const w = await world();
     slackHas(w, [ask(), { url: URL2, status: "none" }]);
-    w.fakes.reply("claude", "-p", { contains: "slack_add_reaction", stdout: JSON.stringify({ type: "result", result: '{"ok":true}' }) });
-    const { intake, alerts } = intakeFor(w);
+    const { intake } = intakeFor(w);
 
     await intake.tick();
 
-    const [, react] = w.fakes.calls("claude");
-    expect(react!.args[react!.args.indexOf("--allowedTools") + 1]).toBe("mcp__claude_ai_Slack__slack_add_reaction");
-    expect(react!.args.at(-1)).toContain("atodemimasu");
-    expect(react!.args.at(-1)).toContain('{"channel_id":"C0AAA","message_ts":"1795683600.000100"}');
-    expect(react!.args.at(-1)).not.toContain("D0BBB");
-    expect(alerts).toEqual([]);
+    expect(w.fakes.calls("claude").some((c) => c.args.join(" ").includes("reaction"))).toBe(false);
+    expect(await w.store.listTasks(w.org.id)).toHaveLength(1);
   });
 
   it("does not file a Slack message that a mail task already links to (one dedup for every source)", async () => {

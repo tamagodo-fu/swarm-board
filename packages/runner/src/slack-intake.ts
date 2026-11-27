@@ -7,7 +7,6 @@ import { join } from "node:path";
 import type { Actor, Store } from "@swarm-board/core";
 import { claudeOnce, type ClaudeUsage } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
-import { reactSlack, SLACK_REACTION } from "./intake-io.ts";
 import { fileFound, knownSourceKeys, sourceKey } from "./intake-ledger.ts";
 import { parseJsonReply } from "./llm.ts";
 import { readSlackSends } from "@swarm-board/guard";
@@ -227,12 +226,6 @@ export function createSlackIntake(opts: SlackIntakeOptions) {
     }
     for (const key of items.map((i) => i.key)) seen[key] = started.toISOString();
     writeStamp({ syncedAt: started.toISOString(), selfSyncedAt: started.toISOString(), seen });
-    // The old job's marker on what it proposed. A failure only alerts: the ledger already stops a second filing.
-    if (filed.length) {
-      await reactSlack(filed, { env: opts.env, cwd: opts.stateDir, model: opts.model }).catch((err: unknown) =>
-        alert(`Slack intake: could not add :${SLACK_REACTION}: (${err instanceof Error ? err.message : String(err)})`),
-      );
-    }
   }
 
   /** One run now. Null when it failed (alerted; the time read from does not move). */

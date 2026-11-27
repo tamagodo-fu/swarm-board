@@ -231,7 +231,7 @@ agent はタスクごとの別のリポジトリで動くので、`swarm-board` 
 
 - UI と agent への指示は日本語です。
 - 定期ジョブの時刻(週次レビューなど)は日本時間で決め打ちしていて、祝日は扱いません。
-- 取り込みを有効にすると、読んだものに印を付けます。Gmail と GitHub には `read-by-claude` ラベル、Slack には `:atodemimasu:` のリアクションです。
+- 取り込みを有効にすると、Gmail と GitHub の読んだものに `read-by-claude` ラベルを付けます。Slack には何も付けません。
 - 常駐には macOS の launchd を使います(テンプレートは `agents/launchd/`)。Apple Notes の取り込みも macOS 専用です。
 - agent はすべて herdr の pane で動きます。herdr を使わずに起動する経路はありません。
 
