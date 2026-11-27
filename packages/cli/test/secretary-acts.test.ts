@@ -26,7 +26,7 @@ describe("sb secretary — what the human told the secretary in this message", (
     const { store, org, sb } = await board(c.env);
     const t = await store.importTask(org.id, { ...ready, externalId: "x:1", state: "Done" });
 
-    const r = await sb(["secretary", "move", "EX-1", "Todo", "--said", "Todo に戻して", "--json"]);
+    const r = await sb(["secretary", "move", "EX-1", "Todo", "--said", "EX-1 はまだ終わってない、Todo に戻して", "--json"]);
 
     expect(r.code).toBe(0);
     expect(r.json().state.name).toBe("Todo");
@@ -43,11 +43,11 @@ describe("sb secretary — what the human told the secretary in this message", (
     const t = await store.createTask(org.id, { title: "t", state: "Todo", definition: DEF });
     await store.claimTask(t.id, { agent: "codex" });
 
-    const put = await sb(["secretary", "move", "EX-1", "Backlog", "--said", "一旦置いて", "--json"]);
+    const put = await sb(["secretary", "move", "EX-1", "Backlog", "--said", "EX-1 は一旦置いて", "--json"]);
     expect(put.code, put.stderr).toBe(0);
     expect(put.json()).toMatchObject({ state: { name: "Backlog" }, lease: null });
 
-    const back = await sb(["secretary", "move", "EX-1", "In Progress", "--said", "作業中に戻して", "--json"]);
+    const back = await sb(["secretary", "move", "EX-1", "In Progress", "--said", "EX-1 は一旦置いて、あとで作業中に戻して", "--json"]);
     expect(back.json()).toMatchObject({ state: { name: "In Progress" }, heldByHand: true });
 
     const now = await sb(["secretary", "now", "EX-1", "--said", "作業中に戻して"]);
@@ -131,22 +131,51 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect((await store.getTask("EX-1"))!.priority).toBe(0);
   });
 
-  it("never makes the human's decisions: approving, going, sending back or archiving by a move are refused", async () => {
-    const c = call("全部やっておいて");
+  it("makes the human's decisions when their words ask for it: go, approve, archive", async () => {
+    const c = call("EX-1 は進めて、EX-2 は承認で、EX-3 はアーカイブして");
     const { store, org, sb } = await board(c.env);
-    await store.createTask(org.id, ready); // Triage → Todo is the definition's go
+    await store.createTask(org.id, ready);
     const review = await store.createTask(org.id, { ...ready, state: "Todo" });
     await store.claimTask(review.id, { agent: "codex" });
     await store.submitForReview(review.id, "codex", { output: { body: "v1" } });
+    await store.createTask(org.id, { title: "要らない" });
 
-    for (const [task, to] of [["EX-1", "Todo"], ["EX-1", "Canceled"], ["EX-1", "Done"], ["EX-2", "Done"], ["EX-2", "In Progress"], ["EX-2", "Backlog"]] as const) {
-      const r = await sb(["secretary", "move", task, to, "--said", "全部やっておいて", "--comment", "x"]);
-      expect(r.code, `${task} → ${to}`).toBe(1);
-      expect(r.stderr).toMatch(/the human's decision/);
+    for (const [task, to, said] of [["EX-1", "Todo", "EX-1 は進めて"], ["EX-2", "Done", "EX-2 は承認で"], ["EX-3", "Canceled", "EX-3 はアーカイブして"]] as const) {
+      const r = await sb(["secretary", "move", task, to, "--said", said]);
+      expect(r.code, `${task} → ${to}: ${r.stderr}`).toBe(0);
     }
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Todo");
+    expect((await store.getTask("EX-2"))!.state.name).toBe("Done");
+    expect((await store.getTask("EX-3"))!.state.name).toBe("Canceled");
+    expect(c.acts().map((a) => a.to)).toEqual(["Todo", "Done", "Canceled"]);
+  });
+
+  it("refuses a decision when the quoted words do not name the task", async () => {
+    const c = call("EX-2 は承認で、ほかも進めて");
+    const { store, org, sb } = await board(c.env);
+    await store.createTask(org.id, ready);
+    const r = await sb(["secretary", "move", "EX-1", "Todo", "--said", "ほかも進めて"]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/name EX-1/);
     expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
-    expect((await store.getTask("EX-2"))!.state.name).toBe("In Review");
-    expect(c.acts()).toEqual([]);
+  });
+
+  it("does not take DEN-17 for DEN-1, nor reach Todo through On Hold without naming the task", async () => {
+    const c = call("EX-12 は保留、そのあと進めて");
+    const { store, org, sb } = await board(c.env);
+    await store.createTask(org.id, ready);
+    expect((await sb(["secretary", "move", "EX-1", "Backlog", "--said", "EX-12 は保留"])).code).toBe(1);
+    expect((await sb(["secretary", "move", "EX-1", "Todo", "--said", "そのあと進めて"])).code).toBe(1);
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+  });
+
+  it("refuses a decision the human's message does not say", async () => {
+    const c = call("EX-1 どうなってる?");
+    const { store, org, sb } = await board(c.env);
+    await store.createTask(org.id, ready);
+    const r = await sb(["secretary", "move", "EX-1", "Todo", "--said", "進めて"]);
+    expect(r.code).toBe(1);
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
   });
 
   it("is refused where an agent runs", async () => {

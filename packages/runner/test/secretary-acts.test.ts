@@ -64,7 +64,7 @@ describe("secretary: acts on what the human says in the message", () => {
   it("moves Done back to Todo when the human says so", async () => {
     const w = await world();
     const t = await w.store.importTask(w.org.id, { title: "x", externalId: "x:1", state: "Done", definition: { outcome: "o", acceptance: ["a"], deliverableForm: "f" }, goal: "g", attachments: [{ url: "u", title: "u" }] });
-    replies(w, `${t.identifier} を Todo に戻しました。`, { run: `sb secretary move ${t.identifier} Todo --said 'Todo に戻して'` });
+    replies(w, `${t.identifier} を Todo に戻しました。`, { run: `sb secretary move ${t.identifier} Todo --said '${t.identifier} 終わってないから Todo に戻して'` });
 
     await says(w, `${t.identifier} 終わってないから Todo に戻して`);
 

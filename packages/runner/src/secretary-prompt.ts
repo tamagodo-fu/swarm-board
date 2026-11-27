@@ -5,7 +5,7 @@ import { ACT_TOOLS, lookupGuide, rootsText } from "./secretary-tools.ts";
 import { loadJudgment, secretaryRules, type JudgmentSkill } from "./judgment-skill.ts";
 
 /** Safety and the reply's shape (stay in code); the judgement part is the skill's secretary.md. */
-const FIXED = `You cannot approve, allow, archive, send or delete anything, and you do not do the work. You change a task only when the human's message asks for it, with sb secretary.
+const FIXED = `You never allow an agent's permission request, send, publish or delete anything, and you do not do the work. You change a task only when the human's message asks for it, with sb secretary: their decisions too (go, approve, send back, done, archive) when their words say so. Never decide on your own.
 Reply with one JSON object and nothing else:
 {"order": ["<identifier>", ...], "say": "<text for the human, may be empty>", "route": {"kind": "task", "task": "<identifier>"} | {"kind": "new_task", "title": "<what, for whom, how>", "project": "<repo dir name>"} | {"kind": "none"}}`;
 

@@ -1,9 +1,9 @@
 // `sb secretary …`: what the human told the secretary to do in the message it is answering. Each write is the
-// human's (actor "you"), marked as said through the secretary with the human's own words. The human's decisions
-// (go, send back, approve, done, archive) stay theirs: they are refused here and made with the Inbox buttons.
+// human's (actor "you"), marked as said through the secretary with the human's own words. A decision of the human's
+// (go, send back, approve, done, archive) is made too when their message asks for it: --said must quote those words.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SwarmBoardError, type Priority, type StateName, type Task } from "@swarm-board/core";
+import { SwarmBoardError, type Priority, type Task } from "@swarm-board/core";
 import type { Args, Command, Result } from "./commands.ts";
 import * as ops from "./ops.ts";
 
@@ -15,9 +15,10 @@ export const NOW_LABEL = "今すぐ";
 const YOU = { kind: "human", name: "you" } as const;
 const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
-/** Moves that are a decision of the human's (see core `move`): the definition's go, approving, sending back, done, archiving. */
-function isDecision(from: StateName, to: StateName): boolean {
-  return from !== to && (to === "Canceled" || to === "Done" || (from === "Triage" && to === "Todo") || from === "In Review");
+/** The words name the task as a whole token: "DEN-17" does not name DEN-1. */
+function names(words: string, identifier: string): boolean {
+  const id = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^A-Za-z0-9-])${id}(?![0-9])`, "i").test(words);
 }
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -52,14 +53,16 @@ const SAID = { said: { type: "string" } } as const;
 export const secretaryCommands: Record<string, Command> = {
   "secretary move": {
     human: true,
-    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (not the human\'s decisions: go, approve, send back, done, archive)',
+    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; --said must name the task, e.g. "EX-8 承認して")',
     options: { ...SAID, comment: { type: "string" } },
     run: async (a) => {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const to = ops.stateName(need(a, 1, "state"));
-      if (isDecision(t.state.name, to)) {
-        throw new SwarmBoardError("validation", `${t.identifier} ${t.state.name} → ${to} is the human's decision: they make it with the Inbox buttons`);
+      // Every move rests on words that name this task, so words about one task cannot move another (decisions included,
+      // and no chain of moves gets around it).
+      if (!names(words.text, t.identifier)) {
+        throw new SwarmBoardError("validation", `moving ${t.identifier} needs the human's words to name it: --said must quote words that name ${t.identifier}`);
       }
       const extra = ((a.values.comment as string | undefined) ?? "").trim();
       const moved = await ops.move(a.ctx, t.identifier, to, [extra, mark(words.text)].filter(Boolean).join("\n"));

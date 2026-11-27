@@ -26,8 +26,8 @@ export function lookupAccess(env: Env, gbrain: GbrainConfig | null = null, roots
   };
 }
 
-/** What the human may have the secretary do in a message (sb secretary …, see the cli). The human's decisions — go,
- * reject, approve, allow, archive, send, delete — are not among them: the human makes those with the Inbox buttons. */
+/** What the human may have the secretary do in a message (sb secretary …, see the cli), their decisions on tasks
+ * included (go, approve, send back, done, archive) when the message asks for them. Never: allow, send, delete. */
 export const ACT_SB = ["secretary move", "secretary comment", "secretary priority", "secretary now"];
 
 /** Lookups plus the acts the human may ask for in the message being answered. */
@@ -57,7 +57,7 @@ export function unattendedBash(command: string): boolean {
 
 /** The acts, when the human asks for one in their message. */
 export const ACT_TOOLS = `- Only when the human's message asks for it, and quoting their words in --said (refused otherwise):
-  sb secretary move <EX-8> <state> --said "<their words>" (any state, e.g. Done → Todo; not go, approve, send back, done or archive),
+  sb secretary move <EX-8> <state> --said "<their words>" (any state, when their words ask for it; a move needs their words to name the task, e.g. "DEN-8 承認して" — else ask which task: Triage → Todo is the go, In Review → Done approves, In Review → In Progress with --comment sends back, Done, Canceled archives),
   sb secretary comment <EX-8> --body "<text>" --said "...", sb secretary priority <EX-8> urgent|high|medium|low --said "...",
   sb secretary now <EX-8> --said "..." (今すぐ進めて: a Todo or sent-back task starts first on the runner's next tick).
   Go, reject, approve, allow, archive, send and delete stay the human's (the Inbox buttons): say so instead.`;

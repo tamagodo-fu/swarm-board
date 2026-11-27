@@ -65,7 +65,7 @@ describe("judgement skill: the wording of triage and the secretary lives in agen
   it("the secretary reads its file too", () => {
     const dir = copySkill();
     writeFileSync(join(dir, "secretary.md"), "---\nname: secretary\n---\n\nYou are the secretary of {org}. Be brief.\n");
-    expect(secretary(loadJudgment(dir), "Example")).toMatch(/^You are the secretary of Example\. Be brief\.\nYou cannot approve/);
+    expect(secretary(loadJudgment(dir), "Example")).toMatch(/^You are the secretary of Example\. Be brief\.\nYou never allow/);
   });
 
   it("does not take the folder's README.md (for people) for a judgement file", () => {
