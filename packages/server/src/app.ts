@@ -34,7 +34,6 @@ const STATUS: Record<ErrorCode, 400 | 404 | 409> = {
   validation: 400,
   missing_definition: 400,
   missing_goal: 400,
-  missing_attachment: 400,
   cross_org: 400,
   invalid_transition: 409,
   blocked: 409,
@@ -185,12 +184,19 @@ export function createApp(opts: AppOptions): App {
     return c.json(created, 201);
   });
 
+  /** Tells the sink to stop the run that held `t` (the lease is already released). */
+  const stopPane = (t: Task) =>
+    deliver(newMessage({ orgId: t.orgId, kind: "stop", to: { kind: "task", taskId: t.id, identifier: t.identifier, agent: t.lease!.agent }, body: "", model: null }));
+
   app.post("/api/tasks/:id/move", async (c) => {
     const t = await task(c);
     const b = await body(c);
     const to = optString(b.to, "to") ?? bad("to is required");
     const comment = optString(b.comment, "comment");
-    return c.json(await decided(await store.move(t.id, to as Task["state"]["name"], { comment }), comment));
+    const moved = await store.move(t.id, to as Task["state"]["name"], { comment });
+    // The move took the task from its agent: interrupt it in its pane, as 止める does.
+    if (t.lease && !moved.lease) await stopPane(t);
+    return c.json(await decided(moved, comment));
   });
 
   app.get("/api/orgs/:org/summary", async (c) => {
@@ -281,9 +287,8 @@ export function createApp(opts: AppOptions): App {
   app.post("/api/tasks/:id/stop", async (c) => {
     const t = await task(c);
     if (!t.lease) bad("the task is not running");
-    const agent = t.lease!.agent;
     const released = await store.stop(t.id);
-    await deliver(newMessage({ orgId: t.orgId, kind: "stop", to: { kind: "task", taskId: t.id, identifier: t.identifier, agent }, body: "", model: null }));
+    await stopPane(t);
     return c.json(released);
   });
 

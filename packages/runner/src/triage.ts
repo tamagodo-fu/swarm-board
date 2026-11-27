@@ -83,11 +83,15 @@ function parseVerdict(text: string, needsDefinition: boolean, keyResults: readon
 /** The gate's own Triage → Todo moves are logged with this opening (it also marks "already skipped once"). */
 const GATE = "関所: just-do と判断して承認を飛ばした。理由: ";
 
+/** The person moved it into Triage themselves: triage drafts and rates it, but does not move it on. */
+const putBackByPerson = (events: TaskEvent[]) => events.some((e) => e.actor.kind === "human" && e.data.from !== undefined && e.data.to === "Triage");
+
 /** Why a just-do task still waits for the person (null = it may skip). The person's moves win over the gate. */
 function heldBack(task: Task, events: TaskEvent[]): string | null {
   if (events.some((e) => e.type === "approved_definition" && e.actor.name === TRIAGE.name)) return "一度 just-do で進めたタスクを本人が Triage に戻したので define";
   if (events.some((e) => e.actor.kind === "human" && (e.type === "rejected" || e.type === "approved_definition"))) return "本人が定義に手を入れているので define";
-  if (!task.attachments.length) return "just-do だが根拠の添付が無いので define(Todo には添付が要る)";
+  if (putBackByPerson(events)) return "本人が Triage に戻したので define";
+  if (!task.attachments.length) return "just-do だが根拠の添付が無いので define(根拠の無いものは、自動では進めず本人に見せる)";
   // Mail can come from outside the company: its text must not start work without the person reading it first.
   if (/^🔍 検知元: Gmail/m.test(task.description) || task.attachments.some((a) => a.url.startsWith("https://mail.google.com/"))) {
     return "メールから来たタスクなので define(社外の文面で agent を動かさない)";
@@ -164,7 +168,8 @@ export function createTriage(opts: TriageOptions) {
       ...(shape.size === "split" ? [splitLines(shape.children)] : []),
     ];
     for (const line of paneLines(shape)) await store.comment(task.id, line, TRIAGE);
-    if (toBacklog && task.state.name !== "Backlog") await store.move(task.id, "Backlog", { comment: `${lines.join("\n")}\n(${toBacklog})`, actor: TRIAGE });
+    const park = !!toBacklog && task.state.name !== "Backlog" && !putBackByPerson(await store.listEvents(task.id));
+    if (park) await store.move(task.id, "Backlog", { comment: `${lines.join("\n")}\n(${toBacklog})`, actor: TRIAGE });
     else await store.comment(task.id, lines.join("\n"), TRIAGE);
     const plain = !toBacklog && !bundled && !candidate && shape.size === "single";
     if (plain && task.state.name === "Triage" && !redraft && v.route === "just-do") await gate(task, v.routeReason);

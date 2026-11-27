@@ -156,7 +156,7 @@ export function taskApi(ctx: Ctx) {
       const state = input.state ?? "Triage";
       if (!["Triage", "Backlog", "Todo"].includes(state)) fail("validation", `cannot create a task in ${state}`);
       if (!input.title?.trim()) fail("validation", "title is required");
-      if (state === "Todo") checkReadyForTodo({ definition: input.definition ?? null, goal: input.goal ?? null, attachments: input.attachments ?? [] });
+      if (state === "Todo" && actor.kind !== "human") checkReadyForTodo({ definition: input.definition ?? null });
       return db.transaction(async (tx) => {
         const now = ctx.now();
         const fields = await fieldColumns(ctx, tx, orgId, input);

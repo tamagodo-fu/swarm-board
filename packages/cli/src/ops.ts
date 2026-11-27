@@ -284,12 +284,14 @@ export interface CreateInput {
   parent?: string;
 }
 
-export async function createTask(ctx: OpsContext, input: CreateInput) {
+/** `byAgent`: an agent is filing it. Only the human may file a Todo without a definition. */
+export async function createTask(ctx: OpsContext, input: CreateInput, { byAgent = false } = {}) {
   const org = await resolveOrg(ctx);
   const { outcome, acceptance, deliverableForm, parent, ...rest } = input;
   const definition = outcome || acceptance?.length || deliverableForm
     ? { outcome: outcome ?? "", acceptance: acceptance ?? [], deliverableForm: deliverableForm ?? "" }
     : null;
+  if (byAgent && rest.state === "Todo" && !definition) throw new SwarmBoardError("missing_definition", "Todo needs a definition (--outcome --acceptance --form); file it in Triage instead");
   const parentId = parent ? (await getTask(ctx, parent)).id : undefined;
   return ctx.store.createTask(org.id, { ...rest, definition, ...(parentId ? { parentId } : {}) });
 }

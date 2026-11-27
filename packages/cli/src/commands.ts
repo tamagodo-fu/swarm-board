@@ -9,7 +9,7 @@ import * as judgment from "./judgment.ts";
 import { defaultStateDir } from "./artifacts.ts";
 import { resolve } from "node:path";
 import type { SubmitClaim } from "./claims.ts";
-import { secretaryCommands } from "./secretary-acts.ts";
+import { secretaryCommands, CALL_ENV } from "./secretary-acts.ts";
 
 export interface Args {
   values: Record<string, string | boolean | string[] | undefined>;
@@ -330,7 +330,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "tasks create": {
     usage:
-      "--title T [--state Triage|Backlog|Todo] [--description D] [--priority 0-4] [--due YYYY-MM-DD] [--project P] [--goal G] [--delegate A] [--label L]… [--outcome O --acceptance C… --form F] [--attachment URL|JSON]… [--premise P]… [--parent EX-x] [--json]   (Todo needs definition, goal and an attachment)",
+      "--title T [--state Triage|Backlog|Todo] [--description D] [--priority 0-4] [--due YYYY-MM-DD] [--project P] [--goal G] [--delegate A] [--label L]… [--outcome O --acceptance C… --form F] [--attachment URL|JSON]… [--premise P]… [--parent EX-x] [--json]   (an agent's Todo needs a definition; the human's does not)",
     options: {
       title: one, state: one, description: one, priority: one, due: one, project: one, goal: one, delegate: one,
       label: many, outcome: one, acceptance: many, form: one, premise: many, attachment: many, parent: one,
@@ -353,7 +353,7 @@ export const COMMANDS: Record<string, Command> = {
         premises: list(a, "premise"),
         attachments: list(a, "attachment")?.map(attachment),
         parent: str(a, "parent"),
-      });
+      }, { byAgent: !!(a.io.env.SWARM_BOARD_AGENT || a.io.env[CALL_ENV]) });
       return { value: t, text: taskLine(t) };
     },
   },

@@ -44,7 +44,10 @@ const agentOf = (t: Task) => t.delegate ?? t.lease?.agent ?? "agent";
 /** What the item waits on, in one line (the screen's intro). */
 function waitingFor(item: InboxItem): string {
   const t = item.task;
-  if (item.kind === "review") return `${agentOf(t)} の output ができました。${t.output?.to ? "外に出す前に見てください。" : "レビューしてください。"}`;
+  if (item.kind === "review") {
+    if (!t.output) return "レビュー待ちです(output はありません)。";
+    return `${agentOf(t)} の output ができました。${t.output.to ? "外に出す前に見てください。" : "レビューしてください。"}`;
+  }
   if (item.kind === "ask") return item.ask?.kind === "permission" ? `${agentOf(t)} が許可を待っています。` : `${agentOf(t)} が判断を 1 つ待っています。`;
   return "定義を下書きしました。この定義で進めてよいか見てください。";
 }
@@ -65,7 +68,7 @@ function bodyOf(item: InboxItem): { text: string; cut: boolean } {
     return { text: esc(body.text), cut: body.cut };
   }
   if (item.kind === "review") {
-    if (!t.output) return { text: "output ができました", cut: false };
+    if (!t.output) return { text: "output はありません", cut: false };
     const body = cut(t.output.body);
     return { text: `${t.output.to ? `*送り先:* ${esc(t.output.to)}\n` : ""}${esc(body.text)}`, cut: body.cut };
   }

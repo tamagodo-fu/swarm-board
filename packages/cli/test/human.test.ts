@@ -47,9 +47,27 @@ describe("sb tasks — human operations", () => {
     await store.createTask(org.id, { title: "t" });
     const r = await sb(["tasks", "move", "EX-1", "backlog", "--json"]);
     expect(r.json().state.name).toBe("Backlog");
-    const bad = await sb(["tasks", "move", "EX-1", "Done"]);
-    expect(bad.code).toBe(1);
-    expect(bad.stderr).toMatch(/invalid_transition/);
+  });
+
+  it("move goes off the usual route too: any state, and Todo without a definition", async () => {
+    const { store, org, sb } = await board();
+    const t = await store.createTask(org.id, { title: "t" });
+    for (const to of ["Done", "In Progress", "In Review", "Todo"]) {
+      const r = await sb(["tasks", "move", "EX-1", to, "--json"]);
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.json().state.name).toBe(to);
+    }
+    expect((await store.getTask(t.id))!.definition).toBeNull();
+  });
+
+  it("files a Todo without a definition for the human, not for an agent or the secretary", async () => {
+    const argv = ["tasks", "create", "--title", "t", "--state", "Todo"];
+    expect((await (await board()).sb(argv)).code).toBe(0);
+    for (const env of [{ SWARM_BOARD_AGENT: "codex" }, { SWARM_BOARD_SECRETARY_CALL: "/nowhere" }] as Record<string, string>[]) {
+      const r = await (await board(env)).sb(argv);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/missing_definition/);
+    }
   });
 
   it("snooze pushes the task to the end of the inbox until a time", async () => {

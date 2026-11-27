@@ -52,10 +52,16 @@ sb judgment scores                               # 判断の規則の点数と�
 | したいこと | コマンド |
 |---|---|
 | 後回しにする | `sb tasks snooze EX-8 --until 2026-12-01T09:00:00+09:00` |
-| 状態を変える | `sb tasks move EX-8 Backlog` |
+| 状態を変える(どの状態へも動かせる) | `sb tasks move EX-8 Backlog --comment "理由"` |
 | 直前の操作を取り消す | `sb tasks undo` |
 | 次の pane のモデル・effort | `sb tasks model EX-8 opus` / `sb tasks effort EX-8 high` |
 | 終わったことにする | `sb tasks done EX-8 --comment "..."` |
+
+`sb tasks move` は、ふつうのルート(README の図)に無い移動もできる。定義の無いタスクも Todo にできる。本人に伝える副作用は次のとおり。
+
+- 作業中のタスクを In Progress 以外へ動かすと、agent は止まる(確保と質問が取り消される)。Todo へ動かすと、起こし直される。
+- In Review 以外から In Progress へ動かすと、agent は起きない。起こすには Todo へ動かす。In Review からは差し戻しになる。
+- 手で In Review にしたタスクは output が無い。`sb tasks go` で Done、`--comment` を付けると差し戻しになる。
 
 ## 4. 機能を足す
 

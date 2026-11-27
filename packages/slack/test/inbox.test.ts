@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { SwarmBoardError } from "@swarm-board/core";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { actionIds, button, ME, setup, STRANGER, working } from "./support.ts";
@@ -117,6 +118,23 @@ describe("comments go through a modal", () => {
     expect(after!.state.name).toBe("In Progress");
     expect((await store.listEvents(t.id)).some((e) => e.body.includes("もっと短く"))).toBe(true);
     expect(slack.latest(msg.ts)!.text).toContain("済: コメントして進める");
+  });
+});
+
+describe("a task the human moved to In Review by hand", () => {
+  it("says there is no output, and 進める makes it Done", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await store.createTask(org.id, { title: "手で進めた", state: "Backlog" });
+    await store.move(t.id, "In Review");
+
+    await inbox.sync();
+    const msg = slack.posted[0]!;
+    expect(JSON.stringify(msg.blocks)).toContain("output はありません");
+    expect(JSON.stringify(msg.blocks)).not.toContain("output ができました");
+
+    await inbox.handleAction({ user: ME, ...button(msg.blocks, "sb_go") });
+
+    expect((await store.getTask(t.id))!.state.name).toBe("Done");
   });
 });
 
@@ -283,9 +301,10 @@ describe("what the DM says", () => {
 
   it("says so in the message when the ledger refuses, and keeps the item", async () => {
     const { inbox, slack, store, triage } = await setup();
-    await triage("根拠の無い件", { attachments: [] });
+    await triage("台帳が断る件");
     await inbox.sync();
     const msg = slack.posted[0]!;
+    vi.spyOn(store, "act").mockRejectedValueOnce(new SwarmBoardError("invalid_transition", "the task changed on the board"));
 
     await inbox.handleAction({ user: ME, ...button(msg.blocks, "sb_go") });
 

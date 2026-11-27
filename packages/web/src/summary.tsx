@@ -44,7 +44,7 @@ export function SummaryView() {
               columns={[
                 { key: "project", header: "Project" },
                 { key: "goals", header: "Goal", renderCell: (p) => (p.goals.length ? p.goals.map((g) => goalLabel(S.goals, g)).join("、") : "未設定") },
-                { key: "triage", header: "Triage", align: "end" },
+                { key: "triage", header: "Draft", align: "end" },
                 { key: "inProgress", header: "In Progress", align: "end" },
                 { key: "inReview", header: "In Review", align: "end" },
                 { key: "done", header: "Done", align: "end" },

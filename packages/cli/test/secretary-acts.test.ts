@@ -37,6 +37,24 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(c.acts()).toEqual([expect.objectContaining({ command: "move", task: "EX-1", to: "Todo" })]);
   });
 
+  it("moves off the usual route as the human said: a running task to In Progress → Backlog, and Backlog → In Progress", async () => {
+    const c = call("EX-1 は一旦置いて、あとで作業中に戻して");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { title: "t", state: "Todo", definition: DEF });
+    await store.claimTask(t.id, { agent: "codex" });
+
+    const put = await sb(["secretary", "move", "EX-1", "Backlog", "--said", "一旦置いて", "--json"]);
+    expect(put.code, put.stderr).toBe(0);
+    expect(put.json()).toMatchObject({ state: { name: "Backlog" }, lease: null });
+
+    const back = await sb(["secretary", "move", "EX-1", "In Progress", "--said", "作業中に戻して", "--json"]);
+    expect(back.json()).toMatchObject({ state: { name: "In Progress" }, heldByHand: true });
+
+    const now = await sb(["secretary", "now", "EX-1", "--said", "作業中に戻して"]);
+    expect(now.code).toBe(1);
+    expect(now.stderr).toMatch(/move it to Todo first/);
+  });
+
   it("comments on a task in the human's name", async () => {
     const c = call("EX-1 に「出力はスプシに」と書いておいて");
     const { store, org, sb } = await board(c.env);
@@ -121,7 +139,7 @@ describe("sb secretary — what the human told the secretary in this message", (
     await store.claimTask(review.id, { agent: "codex" });
     await store.submitForReview(review.id, "codex", { output: { body: "v1" } });
 
-    for (const [task, to] of [["EX-1", "Todo"], ["EX-1", "Canceled"], ["EX-2", "Done"], ["EX-2", "In Progress"]] as const) {
+    for (const [task, to] of [["EX-1", "Todo"], ["EX-1", "Canceled"], ["EX-1", "Done"], ["EX-2", "Done"], ["EX-2", "In Progress"], ["EX-2", "Backlog"]] as const) {
       const r = await sb(["secretary", "move", task, to, "--said", "全部やっておいて", "--comment", "x"]);
       expect(r.code, `${task} → ${to}`).toBe(1);
       expect(r.stderr).toMatch(/the human's decision/);

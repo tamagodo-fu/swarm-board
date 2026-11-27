@@ -188,8 +188,8 @@ describe("Board", () => {
   it("the state button on a card moves it, and z undoes the move", async () => {
     const page = await start();
     await go("board");
-    await card(s.def1).getByRole("button", { name: "Triage" }).click();
-    await page.getByRole("menuitem", { name: "Backlog" }).click();
+    await card(s.def1).getByRole("button", { name: "Draft" }).click();
+    await page.getByRole("menuitem", { name: "On Hold" }).click();
 
     await expect.poll(() => stateOf(s.def1)).toBe("Backlog");
     await expect.poll(() => lane("backlog").locator(`${tid("card")}[data-key="${s.def1}"]`).count()).toBe(1);
@@ -202,39 +202,70 @@ describe("Board", () => {
   it("the state button works from the keyboard", async () => {
     const page = await start();
     await go("board");
-    await card(s.def2).getByRole("button", { name: "Triage" }).focus();
+    await card(s.def2).getByRole("button", { name: "Draft" }).focus();
     await page.keyboard.press("Enter");
     // the menu moves focus to its first item a frame after it opens; a key pressed before that goes to the button
     const todo = page.getByRole("menuitem", { name: "Todo" });
     await expect.poll(() => todo.evaluate((el) => el === document.activeElement)).toBe(true);
-    await page.keyboard.press("End"); // Todo, Backlog, Archived: the last one
+    await page.keyboard.press("End"); // the usual three, then In Progress, In Review, Done: the last one
     await page.keyboard.press("Enter");
 
-    await expect.poll(() => stateOf(s.def2)).toBe("Canceled");
+    await expect.poll(() => stateOf(s.def2)).toBe("Done");
   });
 
-  it("a move a human may not make is explained, and the card stays in its lane", async () => {
+  it("the state menu lists the usual next states, a divider, then every other state", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def1).getByRole("button", { name: "Draft" }).click();
+    const menu = page.getByRole("menu");
+
+    await expect.poll(() => menu.getByRole("menuitem").allTextContents()).toEqual(["Todo", "On Hold", "Archived", "In Progress", "In Review", "Done"]);
+    expect(await menu.getByRole("separator").count()).toBe(1);
+  });
+
+  it("a drop off the usual route moves the card: In Progress placed by hand starts no agent", async () => {
     const page = await start();
     await go("board");
     await card(s.def1).dragTo(lane("doing"));
 
-    await expect.poll(() => page.getByText("Triage から In Progress へは動かせません").count()).toBe(1);
-    expect(await stateOf(s.def1)).toBe("Triage");
-    expect(await lane("define").locator(`${tid("card")}[data-key="${s.def1}"]`).count()).toBe(1);
+    await expect.poll(() => stateOf(s.def1)).toBe("In Progress");
+    await expect.poll(() => lane("doing").locator(`${tid("card")}[data-key="${s.def1}"]`).count()).toBe(1);
+    await expect.poll(() => page.getByText("agent は起こしません").count()).toBe(1);
+    expect((await h.store.listClaimable(s.orgId)).map((t) => t.identifier)).not.toContain(s.def1);
   });
 
-  it("the server's rule (Todo needs a definition) is shown, and the card stays", async () => {
+  it("a running card dragged away is taken from its agent", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.ask).dragTo(lane("backlog"));
+
+    await expect.poll(() => stateOf(s.ask)).toBe("Backlog");
+    expect((await h.store.getTask(s.ask))!.lease).toBeNull();
+    await expect.poll(() => page.getByText("agent は止めました").count()).toBe(1);
+  });
+
+  it("a card in review dragged to In Progress is sent back without asking for a comment", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.review).dragTo(lane("doing"));
+
+    await expect.poll(() => stateOf(s.review)).toBe("In Progress");
+    await expect.poll(() => page.getByText("差し戻しました").count()).toBe(1);
+  });
+
+  it("a task without a definition goes to Todo, and one put in review without an output says so", async () => {
     const page = await start();
     await go("board");
     const c = page.locator(tid("card"), { hasText: "顧客データの権限方針" }); // Triage, no definition yet
     const key = (await c.getAttribute("data-key"))!;
-    await c.getByRole("button", { name: "Triage" }).click();
+    await c.getByRole("button", { name: "Draft" }).click();
     await page.getByRole("menuitem", { name: "Todo" }).click();
+    await expect.poll(() => stateOf(key)).toBe("Todo");
 
-    await expect.poll(() => page.getByText("定義がまだありません").count()).toBe(1);
-    expect(await stateOf(key)).toBe("Triage");
-    // the refusal is the server's 400, which the browser logs: expected here
-    h.errors.splice(h.errors.indexOf("console: Failed to load resource: the server responded with a status of 400 (Bad Request)"), 1);
+    await card(key).dragTo(lane("review"));
+    await expect.poll(() => stateOf(key)).toBe("In Review");
+    await card(key).click();
+    await expect.poll(() => page.locator(tid("detail")).getByText("output はありません").count()).toBeGreaterThan(0);
   });
 
   it("a Done card dragged back to Todo is Todo again", async () => {
@@ -255,7 +286,7 @@ describe("Board", () => {
     await go("board");
     await card(s.def1).click();
     const detail = page.locator(tid("detail"));
-    await detail.getByRole("button", { name: "Triage" }).click();
+    await detail.getByRole("button", { name: "Draft" }).click();
     await page.getByRole("menuitem", { name: "Todo" }).click();
 
     await expect.poll(() => stateOf(s.def1)).toBe("Todo");
@@ -363,6 +394,49 @@ describe("task shaping on the board", () => {
 
     await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(s.def2))!.id)).at(-1)!.body).toBe("pane のモデル: opus");
     await expect.poll(() => page.getByRole("combobox", { name: "Model" }).textContent()).toContain("opus");
+  });
+
+  it("shows the effort beside the model and records your choice as a line in the history", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.def2).click();
+    const effort = page.getByRole("combobox", { name: "Effort" });
+    await effort.waitFor();
+    expect(await effort.textContent()).toContain("既定");
+
+    await effort.click();
+    expect(await page.getByRole("option").allTextContents()).toEqual(["low", "medium", "high", "xhigh"]);
+    await page.getByRole("option", { name: "high", exact: true }).click();
+
+    await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(s.def2))!.id)).at(-1)!.body).toBe("pane の effort: high");
+    await expect.poll(() => effort.textContent()).toContain("high");
+  });
+
+  it("shows triage's effort, and not an agent's line", async () => {
+    const page = await start();
+    const id = (await h.store.getTask(s.def2))!.id;
+    await h.store.comment(id, "pane の effort: medium — 実装", { kind: "system", name: "triage" });
+    await h.store.comment(id, "pane の effort: xhigh", { kind: "agent", name: "codex" });
+    await go("board");
+    await card(s.def2).click();
+
+    await expect.poll(() => page.getByRole("combobox", { name: "Effort" }).textContent()).toContain("medium");
+  });
+
+  it("while a pane runs, both can still be chosen for the next start, and the choice is not an answer to its question", async () => {
+    const page = await start();
+    await go("board");
+    await card(s.ask).click();
+    const detail = page.locator(tid("detail"));
+    await expect.poll(() => detail.textContent()).toContain("次に起こす時から反映");
+
+    await page.getByRole("combobox", { name: "Model" }).click();
+    await page.getByRole("option", { name: "opus" }).click();
+
+    await expect.poll(() => page.getByRole("combobox", { name: "Model" }).textContent()).toContain("opus");
+    const task = (await h.store.getTask(s.ask))!;
+    expect(task.asks[0]!.status).toBe("open");
+    expect((await h.store.listEvents(task.id)).at(-1)!.body).toBe("pane のモデル: opus");
   });
 
   it("marks a chore bundle on its card with the number of chores in it", async () => {

@@ -2,19 +2,21 @@
 import type { Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { contentHash } from "../hash.ts";
-import { HUMAN_MOVES } from "../states.ts";
+import { HUMAN_MOVES, STATE_NAMES } from "../states.ts";
 import type { ActOptions, Actor, Ask, EventType, HumanAction, StateName, Task } from "../types.ts";
 import { addMs, appendEvent, type Ctx, insert, newId, newTracker, SYSTEM, type Tracker, toJson, update, updateTaskRow, YOU } from "./context.ts";
 import { mustTask } from "./load.ts";
 import { checkReadyForTodo } from "./rules.ts";
+import { moveFreely } from "./free-move.ts";
 import { cancelLanding, closeOut, setState } from "./transition.ts";
 
-interface Outcome {
+export interface Outcome {
   type: EventType;
   body?: string;
   data?: Record<string, unknown>;
 }
-type Step = (tx: Sql, t: Task, tr: Tracker) => Promise<Outcome>;
+/** Null: nothing to change, so nothing is logged. */
+type Step = (tx: Sql, t: Task, tr: Tracker) => Promise<Outcome | null>;
 
 /** Runs a human action in one transaction and logs it with what it changed. Only the human's own actions are undoable, unless asked. */
 async function humanAction(ctx: Ctx, taskId: string, actor: Actor, step: Step, undoable = actor.kind === "human"): Promise<Task> {
@@ -22,6 +24,7 @@ async function humanAction(ctx: Ctx, taskId: string, actor: Actor, step: Step, u
     const t = await mustTask(ctx, tx, taskId);
     const tr = newTracker();
     const out = await step(tx, t, tr);
+    if (!out) return t;
     const after = await mustTask(ctx, tx, t.id);
     await appendEvent(ctx, tx, {
       orgId: t.orgId,
@@ -44,14 +47,14 @@ function openAsk(t: Task, askId?: string): Ask | undefined {
   return open.find((a) => a.id === askId) ?? fail("not_found", `open ask ${askId} on ${t.identifier}`);
 }
 
-async function approveDefinition(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
-  checkReadyForTodo(t);
+export async function approveDefinition(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string, actor: Actor): Promise<Outcome> {
+  if (actor.kind !== "human") checkReadyForTodo(t);
   await setState(ctx, tx, t, "Todo", tr);
   return { type: "approved_definition", body: c, data: { from: t.state.name } };
 }
 
 /** Approve the output: grant for its content; outside effects wait the undo window, then land. */
-async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Promise<Outcome> {
+export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Promise<Outcome> {
   if (t.landing) fail("invalid_transition", `${t.identifier} is already approved and sending`);
   const now = ctx.now();
   if (t.output) {
@@ -92,13 +95,13 @@ async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Promise<O
   return { type: "approved_output", data: { effects: effects.map((e) => e.id), landing: effects.length > 0 } };
 }
 
-async function sendBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, type: EventType, c: string): Promise<Outcome> {
+export async function sendBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, type: EventType, c: string): Promise<Outcome> {
   if (t.landing) await cancelLanding(ctx, tx, t, tr);
   await setState(ctx, tx, t, "In Progress", tr);
   return { type, body: c };
 }
 
-async function archive(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
+export async function archive(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
   if (t.state.name === "Canceled") fail("invalid_transition", `${t.identifier} is already archived`);
   await setState(ctx, tx, t, "Canceled", tr);
   return { type: "archived", body: c, data: { from: t.state.name } };
@@ -168,7 +171,7 @@ export function humanApi(ctx: Ctx) {
           return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr);
         }
         if (t.state.name === "Triage") {
-          if (action === "go") return approveDefinition(ctx, tx, t, tr, c);
+          if (action === "go") return approveDefinition(ctx, tx, t, tr, c, o.actor ?? YOU);
           await updateTaskRow(ctx, tx, t, { drafting: 1 }, tr);
           return { type: "rejected", body: c };
         }
@@ -176,14 +179,17 @@ export function humanApi(ctx: Ctx) {
       }, o.undoable || (o.actor ?? YOU).kind === "human");
     },
 
-    /** Board drag (mock `move`). */
+    /** Board drag (mock `move`). The human goes anywhere (free-move.ts); others follow HUMAN_MOVES. */
     move(taskId: string, to: StateName, o: { comment?: string; actor?: Actor } = {}): Promise<Task> {
-      return humanAction(ctx, taskId, o.actor ?? YOU, async (tx, t, tr) => {
+      const actor = o.actor ?? YOU;
+      return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
         const from = t.state.name;
         const c = (o.comment ?? "").trim();
-        if (!HUMAN_MOVES[from].includes(to)) fail("invalid_transition", `you cannot move ${t.identifier} from ${from} to ${to}`);
+        if (!STATE_NAMES.includes(to)) fail("validation", `unknown state ${String(to)}`);
+        if (actor.kind === "human") return moveFreely(ctx, tx, t, tr, to, c, actor);
+        if (!HUMAN_MOVES[from].includes(to)) fail("invalid_transition", `${actor.name} cannot move ${t.identifier} from ${from} to ${to}`);
         if (to === "Canceled") return archive(ctx, tx, t, tr, c);
-        if (to === "Todo" && from === "Triage") return approveDefinition(ctx, tx, t, tr, c);
+        if (to === "Todo" && from === "Triage") return approveDefinition(ctx, tx, t, tr, c, actor);
         if (from === "In Review" && to === "Done") return approveOutput(ctx, tx, t, tr);
         if (from === "In Review" && to === "In Progress") {
           if (!c) fail("validation", "write a comment to send it back for changes");

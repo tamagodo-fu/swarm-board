@@ -91,6 +91,11 @@ export function agentPrompt(input: {
       `Absorb it without asking again: if it changes the goal or the definition, rewrite it first (sb tasks redefine ${task.identifier} --outcome … --acceptance … --form … --reason …), then do the work. Ask only if the comment cannot be read either way.`,
     );
   }
+  if (!task.definition) {
+    lines.push(
+      "This task has no definition (the human moved it on without one). Work from its title, description and attachments: decide what finished looks like, say it in the --note of sb submit, and ask only if you cannot tell what is wanted.",
+    );
+  }
   if (input.comments?.length) lines.push(...input.comments);
   if (input.slackReplies?.length) {
     lines.push(

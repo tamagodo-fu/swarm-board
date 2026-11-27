@@ -14,18 +14,14 @@ async function setup(s: Store) {
 describe.each(backends)("state transitions ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
 
-  it_("refuses Triage → Todo until both definition and goal are set", async () => {
+  it_("refuses a system's Triage → Todo until there is a definition", async () => {
     const s = await b.open();
     const org = await setup(s);
     const t = await s.createTask(org.id, { title: "send the list" });
 
-    await expect(s.act(t.id, "go")).rejects.toMatchObject({ code: "missing_definition" });
+    await expect(s.act(t.id, "go", { actor: { kind: "system", name: "triage" } })).rejects.toMatchObject({ code: "missing_definition" });
     await s.updateTask(t.id, { definition: DEF });
-    // A Goal is optional: chores have none.
-    await expect(s.act(t.id, "go")).rejects.toMatchObject({ code: "missing_attachment" });
-    await expect(s.move(t.id, "Todo")).rejects.toMatchObject({ code: "missing_attachment" });
-    await s.updateTask(t.id, { attachments: ATT });
-
+    // A Goal and a source attachment are optional: the person's go is respected.
     const approved = await s.act(t.id, "go");
     expect(approved.state.name).toBe("Todo");
     const types = (await s.listEvents(t.id)).map((e) => e.type);
@@ -43,16 +39,12 @@ describe.each(backends)("state transitions ($name)", (b) => {
     expect(reopened.state.name).toBe("Todo");
   });
 
-  it_("refuses Backlog → Todo and creating in Todo without a source attachment", async () => {
+  it_("moves Backlog → Todo and creates in Todo without a source attachment", async () => {
     const s = await b.open();
     const org = await setup(s);
     const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: GOAL, state: "Backlog" });
-    await expect(s.move(t.id, "Todo")).rejects.toMatchObject({ code: "missing_attachment" });
-    await expect(s.createTask(org.id, { title: "y", definition: DEF, goal: GOAL, state: "Todo" })).rejects.toMatchObject({
-      code: "missing_attachment",
-    });
-    await s.updateTask(t.id, { attachments: ATT });
     expect((await s.move(t.id, "Todo")).state.name).toBe("Todo");
+    expect((await s.createTask(org.id, { title: "y", definition: DEF, goal: GOAL, state: "Todo" })).state.name).toBe("Todo");
   });
 
   it_("go with a comment on Triage still approves and keeps the comment as the instruction", async () => {
@@ -65,12 +57,10 @@ describe.each(backends)("state transitions ($name)", (b) => {
     expect(ev?.body).toBe("use the 11/22 chart");
   });
 
-  it_("only allows the human board moves", async () => {
+  it_("archives and restores, with the timestamps of each", async () => {
     const s = await b.open();
     const org = await setup(s);
     const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: GOAL, attachments: ATT });
-    await expect(s.move(t.id, "Done")).rejects.toMatchObject({ code: "invalid_transition" });
-    await expect(s.move(t.id, "In Progress")).rejects.toMatchObject({ code: "invalid_transition" });
     expect((await s.move(t.id, "Backlog")).state.name).toBe("Backlog");
     expect((await s.move(t.id, "Todo")).state.name).toBe("Todo");
     const canceled = await s.move(t.id, "Canceled");

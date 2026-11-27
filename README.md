@@ -63,6 +63,8 @@ flowchart LR
 
 ## タスクの一生: 人が入るのは 3 か所だけ
 
+下の図はふつうのルートです。人が入る必要があるのは ①〜③ だけで、例外の時は[状態を手でどこへでも動かせます](#例外-人はどの状態へも手で動かせる)。
+
 ```mermaid
 stateDiagram-v2
   direction LR
@@ -78,9 +80,27 @@ stateDiagram-v2
   Done --> [*]
 ```
 
+画面では、Triage を **Draft**(定義の承認待ち)、Backlog を **On Hold**(今はやらないと決めて置いてある。agent は動かず、Inbox にも出ない)と表示します。`sb` と台帳の状態名は図のとおりです。Todo に入ったタスクは、runner が空きを見て agent を起動します。
+
 - ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
 - ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
 - ③ **納品前レビュー**: output を見て、承認するか FB を返します。v0.1 の swarm-board は、承認しても外へは何も送りません。Slack への投稿などの外への書き込みは、agent が下書きに残して本人が送るか、`sb ask --kind permission` で許可を取ってから agent が自分で送ります。
+
+### 例外: 人はどの状態へも手で動かせる
+
+画面(状態のボタンかドラッグ)と `sb tasks move` では、どの状態からどの状態へも動かせます。状態のボタンは、ふつうの次の状態を区切りの上に、それ以外を下に並べます。定義が無いタスクも Todo にでき、agent は題と説明から始めます。台帳の整合のために、次のことが一緒に起きます。
+
+| 動かし方 | 起きること |
+|---|---|
+| 作業中のタスクを In Progress 以外へ | 確保を解き、開いている質問を取り消す。runner が agent の tab を閉じる(画面からなら、すぐに割り込む)。Todo へ動かした場合は、空きができ次第 agent を起こし直す |
+| レビュー以外から In Progress へ | 「人が作業中と決めた」として置く。runner は agent を起こさず、Todo にも戻さない。agent に任せるには Todo へ動かす |
+| In Review から In Progress へ | 差し戻し。runner が agent を起こす。コメントを付けると直し方が伝わる |
+| In Review 以外から In Review へ | output の無いレビュー待ちになる。進めると Done、コメントを付けて進めると差し戻し |
+| どこからでも Done・Canceled へ | 確保・質問・まだ送っていない外への送信を閉じる |
+
+理由はコメントで経緯に残せます(`--comment`)。直前の操作は `z`(`sb tasks undo`)で戻せます。ただし、止めた agent の tab を runner が閉じた後は、戻しても pane は復活しません。
+
+秘書に頼んで動かす場合(Slack の DM と Inbox のチャット)は、本人の判断にあたる操作(定義の承認、レビューの承認と差し戻し、完了、アーカイブ)だけは秘書が代わりにせず、ボタンか画面で本人が行います。agent と runner が行える移動は、図のルートのままです。
 
 ## パッケージ
 
@@ -169,11 +189,11 @@ node packages/runner/bin/sb-runner.ts --org ACME
 
 server・runner・CLI・guard・Slack の bot は、同じ規則で台帳を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。
 
-画面からタスクに送った指示と「止める」は、server が `herdr` で agent の pane に届けます。server も、`herdr` が見える `PATH` と runner と同じ `SWARM_BOARD_STATE_DIR` で起動してください。
+画面からタスクに送った指示と「止める」(作業中のタスクを別の状態へ動かした時を含む)は、server が `herdr` で agent の pane に届けます。server も、`herdr` が見える `PATH` と runner と同じ `SWARM_BOARD_STATE_DIR` で起動してください。
 
 ### 3. 仕事を足す
 
-Web UI でタスクを作るか、`sb tasks create` で起票します。定義を承認するには、根拠(元のメール・Issue・議事録などの URL)が 1 つ要ります。`--attachment` で付けてください。agent が着手するには、タスクの project と同じ名前のフォルダが `--project-root` の下に要ります。
+Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(元のメール・Issue・議事録などの URL)を `--attachment` で付けると、定義の下書きが正確になります。agent が着手するには、タスクの project と同じ名前のフォルダが `--project-root` の下に要ります。
 
 ### 機能を足す
 

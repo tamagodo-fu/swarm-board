@@ -1,7 +1,7 @@
 import type { StateName, Task } from "@swarm-board/core/types";
 import { describe, expect, it } from "vitest";
 import { boardLanes, checkMove, listGroups, movesFrom } from "../src/board-model.ts";
-import { ALLOWED, COL_OF, STATE_OF } from "../src/view.ts";
+import { COL_OF, STATE_OF, USUAL } from "../src/view.ts";
 
 const NOW = new Date("2026-11-26T12:00:00Z").getTime();
 const daysAgo = (d: number) => new Date(NOW - d * 86400000).toISOString();
@@ -13,7 +13,7 @@ describe("board lanes", () => {
   it("shows six lanes in Linear's order; Canceled is only a count", () => {
     const b = boardLanes([task("Triage"), task("Canceled"), task("Canceled"), task("In Review")], NOW, false);
 
-    expect(b.lanes.map((l) => l.title)).toEqual(["Triage", "Backlog", "Todo", "In Progress", "In Review", "Done"]);
+    expect(b.lanes.map((l) => l.title)).toEqual(["Draft", "On Hold", "Todo", "In Progress", "In Review", "Done"]);
     expect(b.canceled).toBe(2);
     expect(b.lanes.flatMap((l) => l.tasks).length).toBe(2);
   });
@@ -42,47 +42,39 @@ describe("list groups", () => {
     const c = task("Canceled");
     const b = task("Triage");
 
-    expect(listGroups([a, c, b], NOW, false).map((g) => [g.title, g.tasks])).toEqual([["Triage", [b]], ["Todo", [a]], ["Archived", [c]]]);
+    expect(listGroups([a, c, b], NOW, false).map((g) => [g.title, g.tasks])).toEqual([["Draft", [b]], ["Todo", [a]], ["Archived", [c]]]);
   });
 });
 
 describe("moving a card (drag or the state menu)", () => {
-  it("offers only the moves a human may make, Canceled shown as Archived", () => {
-    expect(movesFrom(task("Triage")).map((m) => m.title)).toEqual(["Todo", "Backlog", "Archived"]);
-    expect(movesFrom(task("In Progress")).map((m) => m.title)).toEqual(["Archived"]);
-    expect(movesFrom(task("Canceled")).map((m) => m.title)).toEqual(["Triage"]);
+  const titles = (t: Task) => {
+    const m = movesFrom(t);
+    return [m.usual.map((l) => l.title), m.others.map((l) => l.title)];
+  };
+
+  it("offers the usual next states first, then every other state, Canceled shown as Archived", () => {
+    expect(titles(task("Triage"))).toEqual([["Todo", "On Hold", "Archived"], ["In Progress", "In Review", "Done"]]);
+    expect(titles(task("In Progress"))).toEqual([["Archived"], ["Draft", "On Hold", "Todo", "In Review", "Done"]]);
+    expect(titles(task("Canceled"))).toEqual([["Draft"], ["On Hold", "Todo", "In Progress", "In Review", "Done"]]);
   });
 
-  it("a move a human may make goes to the ledger's state", () => {
+  it("every move goes to the ledger's state, on or off the usual route", () => {
     expect(checkMove(task("Triage"), "todo")).toEqual({ kind: "move", to: "Todo" });
-    expect(checkMove(task("Done"), "archive")).toEqual({ kind: "move", to: "Canceled" });
+    expect(checkMove(task("Todo"), "doing")).toEqual({ kind: "move", to: "In Progress" });
+    expect(checkMove(task("In Review"), "doing")).toEqual({ kind: "move", to: "In Progress" });
+    expect(checkMove(task("Canceled"), "done")).toEqual({ kind: "move", to: "Done" });
   });
 
   it("dropping on its own lane does nothing", () => {
     expect(checkMove(task("Backlog"), "backlog")).toEqual({ kind: "same" });
   });
-
-  it("a move a human may not make is refused with where it can go instead", () => {
-    const r = checkMove(task("Todo"), "doing");
-    expect(r.kind).toBe("refused");
-    expect(r.kind === "refused" && r.reason).toContain("Todo から In Progress へは動かせません");
-    expect(r.kind === "refused" && r.reason).toContain("Backlog・Archived");
-  });
-
-  it("sending back from review needs a comment first", () => {
-    expect(checkMove(task("In Review"), "doing")).toEqual({ kind: "needs-comment" });
-  });
 });
 
-describe("the screen's moves", () => {
-  it("are core's HUMAN_MOVES (the web cannot load core's runtime, so it keeps a copy)", async () => {
+describe("the screen's usual route", () => {
+  it("is core's HUMAN_MOVES (the web cannot load core's runtime, so it keeps a copy)", async () => {
     const { HUMAN_MOVES } = await import("@swarm-board/core");
     for (const [from, tos] of Object.entries(HUMAN_MOVES)) {
-      expect(ALLOWED[COL_OF[from as StateName]].map((c) => STATE_OF[c])).toEqual(tos);
+      expect(USUAL[COL_OF[from as StateName]].map((c) => STATE_OF[c])).toEqual(tos);
     }
-  });
-
-  it("a Done task can go back to Todo", () => {
-    expect(checkMove(task("Done"), "todo")).toEqual({ kind: "move", to: "Todo" });
   });
 });

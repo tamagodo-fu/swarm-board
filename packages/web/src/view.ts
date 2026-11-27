@@ -10,8 +10,8 @@ export const COL_OF: Record<StateName, Col> = {
 export const STATE_OF: Record<Col, StateName> = {
   define: "Triage", backlog: "Backlog", todo: "Todo", doing: "In Progress", review: "In Review", done: "Done", archive: "Canceled",
 };
-/** Moves a human may make (core HUMAN_MOVES, mock `allowed`). */
-export const ALLOWED: Record<Col, Col[]> = {
+/** The usual next states (core HUMAN_MOVES, mock `allowed`): listed first. A card can still be moved anywhere. */
+export const USUAL: Record<Col, Col[]> = {
   define: ["todo", "backlog", "archive"], backlog: ["todo", "archive"], todo: ["backlog", "archive"], doing: ["archive"],
   review: ["done", "doing", "archive"], done: ["todo", "archive"], archive: ["define"],
 };
@@ -56,7 +56,7 @@ export function attention(t: Task): Attention | null {
   if (t.landing) return "land";
   if (t.state.name === "In Review") return "rev";
   if ((t.state.name === "In Progress" && openAsk(t)) || (t.state.name === "Triage" && !t.drafting)) return "wait";
-  if (t.state.name === "In Progress" || (t.state.name === "Triage" && t.drafting)) return "work";
+  if ((t.state.name === "In Progress" && !t.heldByHand) || (t.state.name === "Triage" && t.drafting)) return "work";
   return null;
 }
 export function kindOf(t: Task): Kind | null {
@@ -133,7 +133,7 @@ const EVENT_LABEL: Partial<Record<TaskEvent["type"], string>> = {
   created: "作成", updated: "項目を更新", definition_set: "定義を下書きした", state_changed: "状態を変えた",
   approved_definition: "定義を承認", approved_output: "output を承認", feedback: "FB", rejected: "棄却", archived: "アーカイブ", completed_by_human: "完了済みにした",
   restored: "戻した", snoozed: "後回し", unsnoozed: "後回しを解除", claimed: "確保して作業開始", lease_renewed: "確保を延長",
-  lease_released: "確保を外した", lease_expired: "心拍が途切れ、確保が切れた", submitted: "output を提出", ask_opened: "あなたに聞いた",
+  lease_released: "確保を外した", stopped: "agent を止めた", lease_expired: "心拍が途切れ、確保が切れた", submitted: "output を提出", ask_opened: "あなたに聞いた",
   ask_answered: "答えた", effect_executed: "送信して完了", effect_failed: "送信に失敗", dependency_resolved: "待っていたタスクが終わった",
   handoffs_attached: "判断ルールを渡した", relation_added: "関係を足した", relation_removed: "関係を外した", undo: "元に戻した", imported: "取り込んだ",
 };
@@ -176,18 +176,27 @@ export function goalLabel(goals: Goal[], key: string): string {
   return goalTeam(key) === (root ? goalTeam(root.key) : "") ? goalId(key) : `${goalTeam(key)} / ${goalId(key)}`;
 }
 
-/** The model of the task's next Claude Code pane: the latest `pane のモデル: …` line not written by an agent (runner's pane-model.ts). */
-export function paneModelOf(events: TaskEvent[]): "sonnet" | "opus" {
+/** What a pane can be set to (runner's pane-model.ts, `sb tasks model` / `sb tasks effort`). */
+export const PANE_MODELS = ["sonnet", "opus"];
+export const PANE_EFFORTS = ["low", "medium", "high", "xhigh"];
+
+/** The latest `<prefix> <value>` line not written by an agent whose value is one of `values`. */
+function paneSettingOf(events: TaskEvent[], prefix: string, values: string[]): string | null {
+  const line = new RegExp(`^${prefix}[:：]\\s*([a-z]+)\\b`);
   for (const e of [...events].reverse()) {
     if (e.type !== "comment" || e.actor.kind === "agent") continue;
-    const m = /^pane のモデル[:：]\s*(sonnet|opus)\b/.exec(e.body.trim());
-    if (m) return m[1] as "sonnet" | "opus";
+    const value = line.exec(e.body.trim())?.[1];
+    if (value && values.includes(value)) return value;
   }
-  return "sonnet";
+  return null;
 }
 
+/** The model of the task's next Claude Code pane. */
+export const paneModelOf = (events: TaskEvent[]): string => paneSettingOf(events, "pane のモデル", PANE_MODELS) ?? "sonnet";
+/** Its effort; null: Claude Code's default. */
+export const paneEffortOf = (events: TaskEvent[]): string | null => paneSettingOf(events, "pane の effort", PANE_EFFORTS);
+
 export const PRIO = ["優先度なし", "緊急", "高", "中", "低"];
-export const PICON = ["–", "!!", "▮▮▮", "▮▮", "▮"];
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -217,4 +226,6 @@ export function stampJst(iso: string, now = new Date().toISOString()): string {
 }
 
 /** The ledger keeps Linear's state name "Canceled"; on screen it is what the action is called: Archived. */
-export const stateLabel = (name: string) => (name === "Canceled" ? "Archived" : name);
+const LABEL: Record<string, string> = { Triage: "Draft", Backlog: "On Hold", Canceled: "Archived" };
+/** The board shows Triage as Draft and Backlog as On Hold; the ledger and sb keep the state names. */
+export const stateLabel = (name: string) => LABEL[name] ?? name;

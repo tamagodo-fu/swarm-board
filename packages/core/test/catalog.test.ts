@@ -74,7 +74,7 @@ describe.each(backends)("catalog and task fields ($name)", (b) => {
     await expect(s.createTask(org.id, { title: "x", priority: 9 as 0 })).rejects.toMatchObject({ code: "validation" });
     await expect(s.createTask(org.id, { title: "x", dueDate: "30/11" })).rejects.toMatchObject({ code: "validation" });
     await expect(s.createTask(org.id, { title: " " })).rejects.toMatchObject({ code: "validation" });
-    await expect(s.createTask(org.id, { title: "x", state: "Todo" })).rejects.toMatchObject({ code: "missing_definition" });
+    await expect(s.createTask(org.id, { title: "x", state: "Todo" }, { kind: "agent", name: "codex" })).rejects.toMatchObject({ code: "missing_definition" });
   });
 
   it_("never relates tasks across orgs", async () => {

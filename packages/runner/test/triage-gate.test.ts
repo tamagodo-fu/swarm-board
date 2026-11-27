@@ -55,7 +55,7 @@ describe("triage gate: just-do or define", () => {
     expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
   });
 
-  it("keeps a just-do task without a source attachment in Triage (Todo needs one), and says so", async () => {
+  it("keeps a just-do task without a source attachment in Triage (no automatic go without a source), and says so", async () => {
     const w = await world();
     const t = await w.store.createTask(w.org.id, { title: "添付の無い雑務" });
     judges(w, "添付の無い", { route: "just-do", routeReason: "やるだけ" });

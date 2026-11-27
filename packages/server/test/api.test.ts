@@ -115,16 +115,18 @@ describe("board", () => {
     expect(res.body.state.name).toBe("Backlog");
   });
 
-  it("moves a card by drag, and refuses moves a human may not make", async () => {
+  it("moves a card by drag to any state, and refuses a state that does not exist", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1" });
 
     const ok = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Backlog" });
-    const no = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Done" });
+    const off = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Done" });
+    const no = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Doing" });
 
     expect(ok.status).toBe(200);
     expect(ok.body.state.name).toBe("Backlog");
-    expect(no.status).toBe(409);
+    expect(off.body.state.name).toBe("Done");
+    expect(no.status).toBe(400);
   });
 
   it("lists goals exactly as synced, and projects", async () => {
@@ -196,6 +198,23 @@ describe("messages (compose box)", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.state.name).toBe("Todo");
+    expect(sent.map((m) => m.kind)).toEqual(["stop"]);
+  });
+
+  it("a move that takes the task from its agent tells the sink to stop the pane; other moves do not", async () => {
+    await t.cleanup();
+    const sent: Array<{ kind: string }> = [];
+    t = await makeApp({ sink: { send: async (m) => void sent.push(m) } });
+    const ex = await t.store.createOrg({ key: "EX", name: "Example" });
+    const a = await t.store.createTask(ex.id, { title: "A", state: "Todo" });
+    await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Backlog" });
+    expect(sent).toEqual([]);
+    await t.store.move(a.id, "Todo");
+    await t.store.claimTask(a.id, { agent: "codex" });
+
+    const res = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Backlog", comment: "今は置く" });
+
+    expect(res.body).toMatchObject({ state: { name: "Backlog" }, lease: null });
     expect(sent.map((m) => m.kind)).toEqual(["stop"]);
   });
 

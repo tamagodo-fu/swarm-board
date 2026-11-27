@@ -16,6 +16,7 @@ function stateColumns(i: ImportTaskInput, now: string, prev: R | undefined): Rec
   const canceledAt = i.state === "Canceled" ? (keep(i.canceledAt, "canceled_at", now) ?? now) : null;
   const cols: Record<string, Param> = {
     external_id: i.externalId,
+    held_by_hand: 0,
     state_name: i.state,
     state_type: STATE_TYPES[i.state],
     state_changed_at: i.stateChangedAt ?? (prev && prev.state_name === i.state ? prev.state_changed_at : now),

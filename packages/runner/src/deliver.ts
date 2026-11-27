@@ -3,6 +3,7 @@ import type { Store, Task } from "@swarm-board/core";
 import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
+import { runningPane } from "./secretary-route.ts";
 import { createSecretary, type SecretaryOptions } from "./secretary.ts";
 
 export type MessageTo = { kind: "secretary" } | { kind: "task"; task: string };
@@ -34,11 +35,6 @@ export interface DeliveryOptions extends Omit<SecretaryOptions, "deliverToTask">
 }
 
 const HUMAN = { kind: "human", name: "you" } as const;
-
-function runningPane(task: Task): string | null {
-  const run = task.runs.find((r) => r.status === "running" && r.herdrPane && r.id === task.lease?.runId);
-  return run?.herdrPane ?? null;
-}
 
 export function createDelivery(opts: DeliveryOptions) {
   const { store } = opts;

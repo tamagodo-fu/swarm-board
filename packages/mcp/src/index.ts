@@ -24,6 +24,8 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   const claimed = new Map<string, string>();
   const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
+  /** This server acts for the human, not for an agent. */
+  const forHuman = env.SWARM_BOARD_MCP_HUMAN === "1" && !env.SWARM_BOARD_AGENT;
 
   function tool<S extends z.ZodRawShape>(name: string, description: string, shape: S, run: Handler<z.infer<z.ZodObject<S>>>, readOnly = false) {
     const annotations = readOnly ? { readOnlyHint: true } : { readOnlyHint: false, openWorldHint: false };
@@ -73,7 +75,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   // ---------- filing ----------
   tool(
     "tasks_create",
-    "File a task. Default state Triage. Todo needs outcome/acceptance/deliverableForm, a goal and at least one attachment.",
+    "File a task. Default state Triage. Todo needs outcome/acceptance/deliverableForm (not when filing for the human).",
     {
       org,
       title: z.string(),
@@ -92,7 +94,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       attachments: z.array(z.object({ url: z.string(), title: z.string(), quote: z.string().optional() })).optional(),
       parent: z.string().optional().describe("Parent task (identifier, e.g. EX-107): file this as one of its sub-tasks"),
     },
-    ({ org: o, priority, ...input }) => ops.createTask(ctx(o), { ...input, priority: priority as ops.CreateInput["priority"] }),
+    ({ org: o, priority, ...input }) => ops.createTask(ctx(o), { ...input, priority: priority as ops.CreateInput["priority"] }, { byAgent: !forHuman }),
   );
 
   // ---------- agent side ----------
@@ -159,7 +161,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   );
 
   // An agent must not approve its own work: never offer human operations to a server started for an agent.
-  if (env.SWARM_BOARD_MCP_HUMAN === "1" && !env.SWARM_BOARD_AGENT) registerHumanTools(tool, ctx);
+  if (forHuman) registerHumanTools(tool, ctx);
   return server;
 }
 
@@ -172,7 +174,7 @@ function registerHumanTools(tool: <S extends z.ZodRawShape>(n: string, d: string
   tool("tasks_reject", "Human: reject the task's current decision.", { task, comment, askId: z.string().optional() }, (a) => ops.act(ctx(), a.task, "reject", a));
   tool("tasks_done", "Human: mark the task as already finished (Done).", { task, comment }, (a) => ops.act(ctx(), a.task, "done", a));
   tool("tasks_archive", "Human: archive (cancel) the task.", { task, comment }, (a) => ops.act(ctx(), a.task, "archive", a));
-  tool("tasks_move", "Human: move the task to another column.", { task, state, comment }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment));
+  tool("tasks_move", "Human: move the task to any state.", { task, state, comment }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment));
   tool("tasks_snooze", "Human: snooze until an ISO time, or clear with null.", { task, until: z.string().nullable(), comment }, (a) => ops.snooze(ctx(), a.task, a.until, a.comment));
   tool("tasks_undo", "Human: undo the last human operation in the org.", { org }, (a) => ops.undo(ctx(a.org)));
 }

@@ -64,14 +64,14 @@ export type StartStatus =
   | { kind: "pending" }
   | { kind: "blocked"; by: string[] };
 
-/** Whether the task started, or where it waits to. Null: it is not one that waits to start (Triage, In Review, Done…). */
+/** Whether the task started, or where it waits to. Null: it is not one that waits to start (Triage, In Review, Done, held by hand…). */
 export function startStatus(task: Task, queue: StartQueue | null): StartStatus | null {
   if (task.lease) {
     const run = queue?.running.find((r) => r.taskId === task.id);
     const current = task.runs.find((r) => r.id === task.lease!.runId);
     return { kind: "started", agent: task.lease.agent, tab: run?.tab ?? null, workspace: run?.workspace ?? current?.herdrWorkspace ?? null };
   }
-  const waits = task.state.name === "Todo" || (task.state.name === "In Progress" && !task.landing);
+  const waits = task.state.name === "Todo" || (task.state.name === "In Progress" && !task.landing && !task.heldByHand);
   if (!waits) return null;
   if (task.blockedBy.length) return { kind: "blocked", by: task.blockedBy };
   if (!queue || queue.at < task.updatedAt) return { kind: "pending" };

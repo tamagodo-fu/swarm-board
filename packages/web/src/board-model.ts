@@ -1,6 +1,6 @@
 // What the Board and the List show: lanes / groups by state. Pure functions only.
 import type { StateName, Task } from "@swarm-board/core/types";
-import { ALLOWED, colOf, STATE_OF, type Col } from "./view.ts";
+import { colOf, STATE_OF, USUAL, type Col } from "./view.ts";
 
 export interface Lane {
   col: Col;
@@ -9,7 +9,7 @@ export interface Lane {
 }
 
 export const LANE_TITLE: Record<Col, string> = {
-  define: "Triage", backlog: "Backlog", todo: "Todo", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
+  define: "Draft", backlog: "On Hold", todo: "Todo", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
 };
 const OPEN_COLS: Col[] = ["define", "backlog", "todo", "doing", "review", "done"];
 const DONE_DAYS = 7;
@@ -38,20 +38,16 @@ export function boardLanes(tasks: Task[], now: number, showAllDone: boolean) {
 export const listGroups = (tasks: Task[], now: number, showAllDone: boolean): Lane[] =>
   lanesOf(tasks, [...OPEN_COLS, "archive"], now, showAllDone).filter((l) => l.tasks.length);
 
-/** Where a human may move the card (core HUMAN_MOVES), as lanes. */
-export const movesFrom = (t: Task): Lane[] => ALLOWED[colOf(t)].map((col) => ({ col, title: LANE_TITLE[col], tasks: [] }));
+const lane = (col: Col): Lane => ({ col, title: LANE_TITLE[col], tasks: [] });
 
-export type MoveCheck = { kind: "same" } | { kind: "move"; to: StateName } | { kind: "needs-comment" } | { kind: "refused"; reason: string };
-
-/** What a drop or a menu pick does: the same moves as the server allows; its own rules (definition, attachment) the server answers. */
-export function checkMove(t: Task, to: Col): MoveCheck {
+/** Where the card can go, as lanes: the usual next states, then every other state. */
+export function movesFrom(t: Task): { usual: Lane[]; others: Lane[] } {
   const from = colOf(t);
-  if (from === to) return { kind: "same" };
-  if (!ALLOWED[from].includes(to)) {
-    const can = movesFrom(t).map((m) => m.title).join("・");
-    const why = to === "doing" || to === "review" ? "(In Progress・In Review へは runner と agent が動かします)" : "";
-    return { kind: "refused", reason: `${LANE_TITLE[from]} から ${LANE_TITLE[to]} へは動かせません。動かせるのは ${can} だけです${why}` };
-  }
-  if (from === "review" && to === "doing") return { kind: "needs-comment" };
-  return { kind: "move", to: STATE_OF[to] };
+  const others = [...OPEN_COLS, "archive" as const].filter((c) => c !== from && !USUAL[from].includes(c));
+  return { usual: USUAL[from].map(lane), others: others.map(lane) };
 }
+
+export type MoveCheck = { kind: "same" } | { kind: "move"; to: StateName };
+
+/** What a drop or a menu pick does. */
+export const checkMove = (t: Task, to: Col): MoveCheck => (colOf(t) === to ? { kind: "same" } : { kind: "move", to: STATE_OF[to] });

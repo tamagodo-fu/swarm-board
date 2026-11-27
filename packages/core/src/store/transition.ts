@@ -14,7 +14,7 @@ export async function setState(
   extra: Record<string, Param> = {},
 ): Promise<number> {
   const now = ctx.now();
-  const cols: Record<string, Param> = { state_name: to, state_type: STATE_TYPES[to], state_changed_at: now, ...extra };
+  const cols: Record<string, Param> = { state_name: to, state_type: STATE_TYPES[to], state_changed_at: now, held_by_hand: 0, ...extra };
   if (to === "In Progress" && !t.startedAt) cols.started_at = now;
   if (to === "Done") cols.completed_at = now;
   if (t.state.name === "Done" && to !== "Done") cols.completed_at = null;

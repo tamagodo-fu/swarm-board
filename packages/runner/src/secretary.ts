@@ -1,19 +1,24 @@
 // The secretary (PRD §4.12): one per org. On each ledger event or message, one model call decides the
 // inbox order and where your message goes. It never approves, sends or archives: we apply only
 // `order` and `route`, and a route can only comment on a task or file a new Triage task.
+// While the secretary's herdr tab is open, your messages are typed into its chat instead and answered there
+// (secretary-window.ts); `claude -p` still orders the inbox, and answers when the tab cannot.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { InboxItem, Org, OrgMessage, Store } from "@swarm-board/core";
 import type { Env } from "./exec.ts";
+import { createHerdr, type Herdr } from "./herdr.ts";
 import { callModel, parseJsonReply, type ModelChoice, type Provider } from "./llm.ts";
 import { goalWorkFirst } from "./inbox-order.ts";
 import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./secretary-gbrain.ts";
-import { loadOrgJudgment } from "./judgment-skill.ts";
+import { loadOrgJudgment, secretaryRules } from "./judgment-skill.ts";
 import { logDecision } from "./secretary-cases.ts";
-import { inboxView, secretaryPrompt } from "./secretary-prompt.ts";
-import { actAccess, lookupAccess, startFacts } from "./secretary-tools.ts";
+import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./secretary-pane.ts";
+import { inboxView, paneBrief, secretaryPrompt } from "./secretary-prompt.ts";
+import { applyRoute, parseRoute, type Route } from "./secretary-route.ts";
+import { actAccess, lookupAccess, rootsText, startFacts } from "./secretary-tools.ts";
 import { noteUnbacked, openCall, unbackedClaims, type Act } from "./secretary-claims.ts";
 import { takeSaidInWindow } from "./window-said.ts";
 
@@ -22,10 +27,7 @@ export type Trigger =
   /** `model`: the secretary model picked in the compose box. `seq`: the message's place in the conversation. */
   | { kind: "message"; text: string; model?: string | null; seq?: number };
 
-export type Route =
-  | { kind: "task"; task: string }
-  | { kind: "new_task"; title: string; project?: string }
-  | { kind: "none" };
+export { parseRoute, type Route };
 
 export interface SecretaryResult {
   /** Inbox identifiers, in the order to show them (one at a time). */
@@ -65,10 +67,23 @@ export interface SecretaryOptions {
   deliverToTask?: (taskId: string, text: string) => Promise<void>;
   /** tools.json `projectRoots`: the folders it may read. */
   projectRoots?: readonly string[];
+  /** Where the secretary's chat tab lives. */
+  herdr?: Herdr;
   now?: () => Date;
 }
 
-const HUMAN = { kind: "human", name: "you" } as const;
+/** A typed line the chat has not reported after this long did not arrive (a dialog, a stuck pane). */
+const ARRIVE_MS = 60_000;
+/** An Inbox turn whose pane is idle or gone this long ended without its answer (Esc, a failed hook, a closed tab). */
+const ABANDON_MS = 60_000;
+/** Said once when the answer takes long: the screen gives up after 5 minutes. */
+const SLOW_MS = 4 * 60_000;
+const WAITS = {
+  working: "秘書の tab が作業中なので、終わってから答えます。",
+  blocked: "秘書の tab が許可待ちなので、tab で許可か拒否を選んだ後に答えます。",
+};
+const SLOW = "秘書の tab で処理中です。終わり次第ここに答えます。";
+const LOST = (text: string) => `秘書の tab で答えが出ないまま終わりました。もう一度送ってください: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`;
 /** The secretary thinks on Fable 5.2; the latest Opus takes over when Fable is busy or at its limit. */
 export const SECRETARY_MODEL = "claude-fable-5-2";
 const OPUS: ModelChoice = { provider: "claude", model: "opus" };
@@ -79,6 +94,10 @@ export { READ_ONLY_SB } from "./secretary-tools.ts";
 export function createSecretary(opts: SecretaryOptions) {
   const { store, env } = opts;
   const now = opts.now ?? (() => new Date());
+  const herdr = opts.herdr ?? createHerdr(env);
+  /** In memory only: a restarted runner may say "処理中" again or wait a minute longer. */
+  const idleSince = new Map<number, number>();
+  const slowSaid = new Set<number>();
 
   async function org(): Promise<Org> {
     const o = await store.getOrg(opts.org);
@@ -124,30 +143,15 @@ export function createSecretary(opts: SecretaryOptions) {
     }
   }
 
-  async function applyRoute(o: Org, route: Route, trigger: Trigger): Promise<string | null> {
-    if (trigger.kind !== "message") return null;
-    if (route.kind === "task") {
-      const task = await store.getTask(route.task);
-      if (!task || task.orgId !== o.id) return null;
-      await store.comment(task.id, trigger.text, HUMAN);
-      await opts.deliverToTask?.(task.id, trigger.text);
-      return task.identifier;
-    }
-    if (route.kind === "new_task") {
-      const task = await store.createTask(o.id, { title: route.title, description: trigger.text, project: route.project ?? null }, HUMAN);
-      return task.identifier;
-    }
-    return null;
-  }
-
-  async function run(trigger: Trigger): Promise<SecretaryResult> {
+  /** `holdBack`: the first message the chat still has to answer — this call sees nothing from there on. */
+  async function run(trigger: Trigger, holdBack = Infinity): Promise<SecretaryResult> {
     const o = await org();
     const inbox = await store.inboxQueue(o.id);
     const state = load(o);
     const today = now().toISOString().slice(0, 10);
     const continuing = state?.date === today;
     // A new session (each day) starts from the recent conversation instead of yesterday's session.
-    const before = trigger.kind === "message" && trigger.seq !== undefined ? trigger.seq : Infinity;
+    const before = Math.min(trigger.kind === "message" && trigger.seq !== undefined ? trigger.seq : Infinity, holdBack);
     // A continuing session gets what was said since its last turn in the other windows (the herdr chat).
     const after = continuing ? state?.seenSeq ?? Infinity : -Infinity;
     const recent = (await store.listOrgMessages(o.id)).filter((m) => m.seq > after && m.seq < before);
@@ -169,7 +173,7 @@ export function createSecretary(opts: SecretaryOptions) {
     const parsed = parseSecretaryReply(reply.text);
     const order = keepCurrentFirst(goalWorkFirst(reconcileOrder(inbox, parsed.order), inbox), state?.order[0]);
     const route = parseRoute(parsed.route);
-    const routedTo = await applyRoute(o, route, trigger);
+    const routedTo = trigger.kind === "message" ? await applyRoute(store, o, route, trigger.text, opts.deliverToTask) : null;
     const said = typeof parsed.say === "string" ? parsed.say.trim() : "";
     const unbacked = trigger.kind === "message" ? unbackedClaims(said, acts, routedTo) : [];
     const say = noteUnbacked(said, unbacked);
@@ -191,7 +195,7 @@ export function createSecretary(opts: SecretaryOptions) {
       fingerprint: fingerprint(await store.inboxQueue(o.id)),
       order,
       updatedAt: now().toISOString(),
-      seenSeq: await store.latestSeq(o.id),
+      seenSeq: Math.min(await store.latestSeq(o.id), holdBack - 1),
     });
     return { order, say, route, routedTo, acts, unbacked };
   }
@@ -220,17 +224,91 @@ export function createSecretary(opts: SecretaryOptions) {
     return true;
   }
 
-  /** Answers your messages in the org conversation that came after the last look, oldest first. */
+  const say = (o: Org, body: string) => store.addOrgMessage(o.id, { author: "secretary", body });
+
+  /** Types the oldest waiting message into the free chat. False when herdr refused. */
+  async function typeInto(o: Org, pane: string, item: PaneItem): Promise<boolean> {
+    const chat = paneState(opts.stateDir, o.key);
+    const inbox = await store.inboxQueue(o.id);
+    const views = inbox.map(inboxView);
+    const order = reconcileOrder(inbox, load(o)?.order);
+    const rules = secretaryRules(loadOrgJudgment(env, o.key)).replace("{org}", o.name).replace("{roots}", rootsText(opts.projectRoots));
+    const brief = paneBrief(rules, views, await startFacts(store, o, opts.stateDir));
+    if (!chat.send({ ...item, sentAt: now().toISOString(), received: false, brief, views, order })) return true;
+    chat.dequeue(item.seq);
+    try {
+      await herdr.prompt(pane, paneLine(item.text));
+      return true;
+    } catch {
+      chat.clearInflight();
+      chat.enqueue(item);
+      return false;
+    }
+  }
+
+  /** The message in the chat: still on its way, being answered, or lost. False when the chat does not take it. */
+  async function lookAfter(o: Org, i: Inflight, target: LivePane | null): Promise<boolean> {
+    const chat = paneState(opts.stateDir, o.key);
+    const age = now().getTime() - Date.parse(i.sentAt);
+    const free = target?.status === "idle" || target?.status === "done";
+    if (!i.received) {
+      if (target && (target.status === "working" || age < ARRIVE_MS)) return true;
+      chat.clearInflight();
+      chat.enqueue(i);
+      return false;
+    }
+    const stopped = !target || free;
+    if (!stopped) idleSince.delete(i.seq);
+    else if (!idleSince.has(i.seq)) idleSince.set(i.seq, now().getTime());
+    if (stopped && now().getTime() - idleSince.get(i.seq)! >= ABANDON_MS) {
+      // Not answered again: it may already have written something.
+      chat.clearInflight();
+      await say(o, LOST(i.text));
+    } else if (age >= SLOW_MS && !slowSaid.has(i.seq)) {
+      slowSaid.add(i.seq);
+      await say(o, SLOW);
+    }
+    return target !== null;
+  }
+
+  /** Hands the waiting messages to the chat one at a time, or answers them with `claude -p` when it cannot. */
+  async function hand(o: Org): Promise<SecretaryResult[]> {
+    const chat = paneState(opts.stateDir, o.key);
+    const inflight = chat.inflight();
+    if (!inflight && !chat.queued().length) return [];
+    let target = await livePane(herdr, opts.stateDir, o.key);
+    if (inflight && !(await lookAfter(o, inflight, target))) target = null;
+    if (target && !chat.inflight()) {
+      const next = chat.queued()[0];
+      if (next && (target.status === "idle" || target.status === "done") && !(await typeInto(o, target.pane, next))) target = null;
+    }
+    if (target) {
+      const waiting = chat.queued().filter((q) => !q.noticed);
+      if (waiting.length) {
+        await say(o, WAITS[target.status === "blocked" ? "blocked" : "working"]);
+        for (const q of waiting) chat.enqueue({ ...q, noticed: true });
+      }
+      return [];
+    }
+    const results: SecretaryResult[] = [];
+    for (const q of chat.queued()) {
+      chat.dequeue(q.seq);
+      results.push(await run({ kind: "message", text: q.text, model: q.model, seq: q.seq }));
+    }
+    return results;
+  }
+
+  /** Takes your messages in the org conversation that came after the last look, oldest first, and answers them
+   * (returned: those `claude -p` answered now). */
   async function catchUp(pick: { model?: string | null } = {}): Promise<SecretaryResult[]> {
     const o = await org();
     const after = await lookedUpTo(o);
-    const results: SecretaryResult[] = [];
     for (const m of await store.listOrgMessages(o.id, { afterSeq: after })) {
       // A line typed in the herdr chat was answered there.
       if (m.author !== "you" || !claim(o, m) || takeSaidInWindow(opts.stateDir, o.key, m.body)) continue;
-      results.push(await run({ kind: "message", text: m.body, model: pick.model, seq: m.seq }));
+      paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false });
     }
-    return results;
+    return hand(o);
   }
 
   /** Call on any ledger change: answers new messages, else runs only when what waits on you changed. */
@@ -239,7 +317,7 @@ export function createSecretary(opts: SecretaryOptions) {
     if (answered.length) return answered.at(-1)!;
     const o = await org();
     if (load(o)?.fingerprint === fingerprint(await store.inboxQueue(o.id))) return null;
-    return run({ kind: "event" });
+    return run({ kind: "event" }, paneState(opts.stateDir, o.key).pendingSeqs()[0]);
   }
 
   return { run, catchUp, onLedgerChange, state: async () => load(await org()) };
@@ -265,15 +343,6 @@ function parseSecretaryReply(text: string): Record<string, unknown> {
     throw new Error("secretary reply was a tool call written as text (the tool was not available), not the JSON reply");
   }
   return parseJsonReply(text);
-}
-
-export function parseRoute(r: unknown): Route {
-  const x = (r ?? {}) as Record<string, unknown>;
-  if (x.kind === "task" && typeof x.task === "string") return { kind: "task", task: x.task };
-  if (x.kind === "new_task" && typeof x.title === "string" && x.title.trim()) {
-    return { kind: "new_task", title: x.title, ...(typeof x.project === "string" ? { project: x.project } : {}) };
-  }
-  return { kind: "none" };
 }
 
 function fingerprint(inbox: InboxItem[]): string {

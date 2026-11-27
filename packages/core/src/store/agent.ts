@@ -51,7 +51,7 @@ async function handoffsFor(tx: Sql, orgId: string, project: string | null, inclu
 }
 
 const isClaimable = (t: Task) =>
-  t.blockedBy.length === 0 && !t.lease && (t.state.name === "Todo" || (t.state.name === "In Progress" && !t.landing));
+  t.blockedBy.length === 0 && !t.lease && (t.state.name === "Todo" || (t.state.name === "In Progress" && !t.landing && !t.heldByHand));
 
 export function agentApi(ctx: Ctx) {
   const { db } = ctx;
@@ -102,7 +102,7 @@ export function agentApi(ctx: Ctx) {
           release_reason: null,
         });
         if (t.state.name === "Todo") await setState(ctx, tx, t, "In Progress", undefined, { delegate: t.delegate ?? o.agent });
-        else await updateTaskRow(ctx, tx, t, {});
+        else await updateTaskRow(ctx, tx, t, { held_by_hand: 0 });
         const actor = agentActor(o.agent);
         await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "claimed", actor, data: { runId, leaseId } });
         const handoffs = await handoffsFor(tx, t.orgId, t.project);

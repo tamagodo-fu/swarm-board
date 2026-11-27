@@ -118,7 +118,7 @@ export interface Lease {
   acquiredAt: string;
   expiresAt: string;
   releasedAt: string | null;
-  releaseReason: "released" | "expired" | "submitted" | "archived" | null;
+  releaseReason: "released" | "expired" | "submitted" | "archived" | "stopped" | null;
 }
 
 export type RunStatus = "running" | "ended" | "expired";
@@ -249,6 +249,8 @@ export interface Task {
   drafting: boolean;
   /** When the task entered its current state. */
   stateChangedAt: string;
+  /** The human put it in In Progress by hand: the runner does not start an agent on it. */
+  heldByHand: boolean;
   /** Identifiers of `blocks` predecessors that are not Done/Canceled yet. Empty = unblocked. */
   blockedBy: string[];
   /** Active (unreleased, unexpired) lease, if any. */
@@ -280,7 +282,7 @@ export interface TaskInput {
   attachments?: Attachment[];
   definition?: Definition | null;
   premises?: string[];
-  /** Default "Triage". Only Triage/Backlog/Todo are accepted at creation (Todo still needs definition + goal). */
+  /** Default "Triage". Only Triage/Backlog/Todo are accepted at creation (an agent or the system needs a definition for Todo). */
   state?: Extract<StateName, "Triage" | "Backlog" | "Todo">;
 }
 /**
@@ -504,7 +506,6 @@ export type ErrorCode =
   | "invalid_transition"
   | "missing_definition"
   | "missing_goal"
-  | "missing_attachment"
   | "blocked"
   | "lease_held"
   | "lease_not_held"
@@ -572,7 +573,10 @@ export interface Store {
   // human operations (all undoable)
   /** go / reject / archive on the task's current decision: open ask > In Review > Triage. */
   act(taskId: string, action: HumanAction, opts?: ActOptions): Promise<Task>;
-  /** Board drag. Only human-allowed moves (see `HUMAN_MOVES`). In Review → In Progress needs a comment. */
+  /**
+   * Board drag. The human (the default actor) may move from any state to any other; moving to the current state
+   * changes nothing. An agent or the system only follows `HUMAN_MOVES`.
+   */
   move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
   /** 止める: take the task back from its agent (lease released, run ended, open asks canceled) to Todo. */
   stop(taskId: string, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
@@ -583,7 +587,7 @@ export interface Store {
   undo(orgId: string, actor?: Actor): Promise<UndoResult>;
 
   // leases / runs (agent side)
-  /** Tasks the runner may start: Todo (or In Progress without an active lease), unblocked, oldest first. */
+  /** Tasks the runner may start: Todo (or In Progress without an active lease, unless held by hand), unblocked, oldest first. */
   listClaimable(orgId: string): Promise<Task[]>;
   claimTask(taskId: string, opts: ClaimOptions): Promise<ClaimResult>;
   renewLease(taskId: string, agent: string, ttlMs?: number, from?: RunRef): Promise<Lease>;

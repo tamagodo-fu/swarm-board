@@ -90,6 +90,13 @@ describe("swarm-board MCP — human operations", () => {
     expect(agentToo).not.toContain("tasks_go");
   });
 
+  it("files a Todo without a definition for the human's client only", async () => {
+    const agent = await connect({ SWARM_BOARD_AGENT: "codex" });
+    await expect(agent.call("tasks_create", { title: "t", state: "Todo" })).rejects.toThrow(/^missing_definition/);
+    const human = await connect({ SWARM_BOARD_MCP_HUMAN: "1" });
+    expect(await human.call("tasks_create", { title: "t", state: "Todo" })).toMatchObject({ state: { name: "Todo" } });
+  });
+
   it("go approves a review, move/snooze/undo work like the board", async () => {
     const { store, org, call } = await connect({ SWARM_BOARD_MCP_HUMAN: "1" });
     const t = await store.createTask(org.id, { title: "t", state: "Todo", ...READY });

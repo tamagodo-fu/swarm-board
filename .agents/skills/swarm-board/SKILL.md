@@ -43,6 +43,7 @@ sb tasks get EX-8 --json
 ```
 
 - `definition.outcome`, `definition.acceptance[]`, `definition.deliverableForm`: what "done" means and the form the output arrives in. Do not change them.
+- `definition` may be null: the human moved the task on without one. Work from the title, description and attachments, say in `--note` of your submission what you took "done" to mean, and ask only if you cannot tell what is wanted.
 - Each acceptance line says who checks it:
   - `始められる条件: …` — what must be there before you can start (someone's reply, a file). If it is not there yet, do not work around it: ask the human (see 4) and wait.
   - `agent が確かめる: …` — you check it yourself (a file exists, tests pass, counts match). Before you submit, check every one of these lines and fix the output until each holds. Say in `--note` how you checked them.

@@ -23,6 +23,8 @@ export interface PaneInfo {
 export interface Herdr {
   /** Null when the pane does not exist. */
   getPane(pane: string): Promise<PaneInfo | null>;
+  /** The argv of each process in the pane's foreground. */
+  paneProcesses(pane: string): Promise<string[][]>;
   /** The last `lines` lines of the pane's terminal, as plain text. */
   readPane(pane: string, lines: number): Promise<string>;
   listWorkspaces(): Promise<Array<{ workspace: string; label: string }>>;
@@ -68,6 +70,10 @@ export function createHerdr(env: Env, bin = "herdr"): Herdr {
         if (err instanceof CommandError && err.stderr.includes("pane_not_found")) return null;
         throw err;
       }
+    },
+    async paneProcesses(pane) {
+      const { result } = await call(["pane", "process-info", "--pane", pane]);
+      return (result.process_info.foreground_processes as Array<{ argv?: string[] }>).map((p) => p.argv ?? []);
     },
     async readPane(pane, lines) {
       // Unlike the other commands, `pane read` prints the terminal text itself, not JSON.

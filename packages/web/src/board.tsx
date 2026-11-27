@@ -21,8 +21,9 @@ import { boardLanes, LANE_TITLE, listGroups, type Lane } from "./board-model.ts"
 import { BoardCard, CardBody } from "./card.tsx";
 import { Detail } from "./detail.tsx";
 import { useDrag } from "./drag.ts";
+import { PriorityIcon, StatusIcon } from "./icons.tsx";
 import { loadEvents, moveTo, S, set, taskById } from "./store.ts";
-import { agentOf, ALLOWED, colOf, goalLabel, PICON, type Col } from "./view.ts";
+import { agentOf, colOf, goalLabel, type Col } from "./view.ts";
 
 const LANE_WIDTH = "15rem";
 const PEEK_WIDTH = "36rem";
@@ -47,10 +48,9 @@ async function drop(id: string, to: Col): Promise<void> {
   if (t) await moveTo(t, to);
 }
 
-/** A lane's colour while a card is carried: blue where it may land, red where it may not. */
+/** A lane's colour while a card is carried: blue under the card. */
 function laneVariant(col: Col, from: Col | null, over: Col | null) {
   if (!from || from === col) return "muted" as const;
-  if (!ALLOWED[from].includes(col)) return over === col ? ("red" as const) : ("muted" as const);
   return over === col ? ("blue" as const) : ("muted" as const);
 }
 
@@ -58,6 +58,7 @@ function LaneHeader({ lane, onAdd }: { lane: Lane; onAdd?: () => void }) {
   return (
     <HStack gap={2} vAlign="center" hAlign="between">
       <HStack gap={2} vAlign="center">
+        <StatusIcon col={lane.col} />
         <Text weight="semibold">{lane.title}</Text>
         <Text type="supporting" color="secondary" hasTabularNumbers>{lane.tasks.length}</Text>
       </HStack>
@@ -95,6 +96,7 @@ function Kanban({ tasks }: { tasks: Task[] }) {
       ))}
       <Card variant={laneVariant("archive", from, drag.state?.over as Col | null)} padding={2} xstyle={styles.folded} ref={drag.laneRef("archive")} {...tid("lane", { "data-col": "archive" })}>
         <VStack gap={1} hAlign="center">
+          <StatusIcon col="archive" />
           <Text weight="semibold">{LANE_TITLE.archive}</Text>
           <Text type="supporting" color="secondary" hasTabularNumbers {...tid("canceled-count")}>{b.canceled}</Text>
         </VStack>
@@ -119,7 +121,7 @@ function Rows({ tasks }: { tasks: Task[] }) {
           key={g.col}
           density="compact"
           hasDividers
-          header={<HStack gap={2} vAlign="center"><Text weight="semibold">{g.title}</Text><Text type="supporting" color="secondary">{g.tasks.length}</Text></HStack>}
+          header={<HStack gap={2} vAlign="center"><StatusIcon col={g.col} /><Text weight="semibold">{g.title}</Text><Text type="supporting" color="secondary">{g.tasks.length}</Text></HStack>}
           {...tid("group", { "data-col": g.col })}
         >
           {g.tasks.map((t) => (
@@ -128,7 +130,7 @@ function Rows({ tasks }: { tasks: Task[] }) {
               itemKey={t.id}
               isSelected={S.cur === t.id}
               onClick={() => void openPeek(t.id)}
-              startContent={<HStack gap={2} vAlign="center"><Text type="supporting" color="secondary">{PICON[t.priority]}</Text><Text type="supporting" color="secondary" hasTabularNumbers>{t.identifier}</Text></HStack>}
+              startContent={<HStack gap={2} vAlign="center"><PriorityIcon priority={t.priority} /><StatusIcon col={g.col} /><Text type="supporting" color="secondary" hasTabularNumbers>{t.identifier}</Text></HStack>}
               label={<Text maxLines={1}>{t.title}</Text>}
               endContent={
                 <HStack gap={1} vAlign="center">

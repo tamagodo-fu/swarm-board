@@ -107,6 +107,7 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       output: fromJson(r.output, null),
       drafting: Number(r.drafting) === 1,
       stateChangedAt: r.state_changed_at,
+      heldByHand: Number(r.held_by_hand) === 1,
       blockedBy,
       lease: leaseBy.get(r.id) ?? null,
       runs: runsBy.get(r.id) ?? [],

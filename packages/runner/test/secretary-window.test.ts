@@ -113,7 +113,7 @@ describe("the secretary's tab runs a Claude Code chat", () => {
     expect(rules).toContain("sb tasks get");
     expect(rules).toContain("sb tasks create");
     const settings = JSON.parse(readFileSync(valuesOf(args, "--settings")[0]!, "utf8"));
-    expect(Object.keys(settings.hooks)).toEqual(["UserPromptSubmit", "Stop"]);
+    expect(Object.keys(settings.hooks)).toEqual(["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Stop", "SessionEnd"]);
     expect(env.SWARM_BOARD_ORG).toBe("EX");
     expect(env.SWARM_BOARD_TASK).toBeUndefined();
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
@@ -170,7 +170,7 @@ describe("one secretary, one conversation through the Inbox, Slack and the herdr
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "Slack から" });
     const second = await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: "herdr から 2" });
 
-    const ctx = (o: typeof first) => o!.hookSpecificOutput.additionalContext;
+    const ctx = (o: typeof first) => (o as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
     expect(ctx(first)).toContain("Inbox からの質問");
     expect(ctx(first)).toContain("Inbox での答え");
     expect(ctx(second)).toContain("Slack から");

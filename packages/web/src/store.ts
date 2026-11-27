@@ -103,9 +103,7 @@ export const toast = (m: string) => toastListeners.forEach((l) => l(m));
 
 const MESSAGES: Record<string, string> = {
   missing_goal: "Goal が未設定です。タスクを開いて Goal を 1 つ選んでください",
-  missing_definition: "定義がまだありません。agent の下書きを待つか、コメントで指示してください",
-  missing_attachment: "根拠の URL がありません。根拠を付けてから進めてください",
-  invalid_transition: "その移動はできません。人ができるのは、進める・棄却・アーカイブだけです",
+  invalid_transition: "今の状態では、その操作はできません",
   blocked: "待っているタスクが終わっていません",
   nothing_to_undo: "元に戻せる操作はありません",
   cannot_undo: "元に戻せません(agent がすでに動かしたか、送信が始まっています)",
@@ -179,28 +177,33 @@ export async function act(t: Task, action: HumanAction, comment = "", option?: n
   if (ok) logLine("done", `${t.identifier} ${t.title} — ${msg.replace(/。.*$/, "")}${c ? `(「${c}」)` : ""}`, { task: t.id, haste: action === "go" && HASTE.test(c) });
 }
 
-export async function move(t: Task, to: StateName, comment?: string): Promise<void> {
-  const msg: Partial<Record<StateName, string>> = {
-    Todo: t.state.name === "Done" ? "完了を取り消して Todo に戻しました" : "定義を承認 → Todo に入りました。空き枠ができ次第 runner が起動します",
+/** What a move did, in the words of the toast. `t` is the task before it. */
+function moveDone(t: Task, to: StateName): string {
+  const from = t.state.name;
+  const msg: Record<StateName, string> = {
+    Todo:
+      from === "Done" ? "完了を取り消して Todo に戻しました"
+      : from === "Triage" && t.definition ? "定義を承認 → Todo に入りました。空き枠ができ次第 runner が起動します"
+      : "Todo に入りました。空き枠ができ次第 runner が起動します",
     Backlog: "Backlog に置きました(今は動かさない)",
-    Done: "output を承認しました",
-    "In Progress": "FB を送りました → agent が直します",
+    Done: from === "In Review" && t.output ? "output を承認しました" : "完了にしました",
+    "In Progress": from === "In Review" ? "差し戻しました → agent が直します" : "In Progress に置きました。agent は起こしません(起こすには Todo へ)",
+    "In Review": "In Review に置きました",
     Canceled: "アーカイブしました",
     Triage: "戻しました",
   };
-  const ok = await write(() => api.move(t.id, to, comment), `${msg[to] ?? "動かしました"} · z で元に戻す`);
-  if (ok && (to === "Todo" || to === "In Progress")) logLine("done", `${t.identifier} ${t.title} — ${(msg[to] ?? "動かしました").replace(/。.*$/, "")}`, { task: t.id });
+  return t.lease && to !== "In Progress" ? `${msg[to]}。agent は止めました` : msg[to];
 }
 
-/** A drop on a lane or a pick in the state menu. A refused move is explained; the card stays where the ledger has it. */
+export async function move(t: Task, to: StateName, comment?: string): Promise<void> {
+  const msg = moveDone(t, to);
+  const ok = await write(() => api.move(t.id, to, comment), `${msg} · z で元に戻す`);
+  if (ok && (to === "Todo" || to === "In Progress")) logLine("done", `${t.identifier} ${t.title} — ${msg.replace(/。.*$/, "")}`, { task: t.id });
+}
+
+/** A drop on a lane or a pick in the state menu. */
 export async function moveTo(t: Task, to: Col): Promise<void> {
   const m = checkMove(t, to);
-  if (m.kind === "refused") return toast(m.reason);
-  if (m.kind === "needs-comment") {
-    await loadEvents(t.id);
-    set({ cur: t.id });
-    return toast("コメントを書いて進めると、直させられます");
-  }
   if (m.kind === "move") await move(t, m.to);
 }
 
@@ -218,10 +221,12 @@ export async function later(t: Task, comment = ""): Promise<void> {
 /** 今すぐ進める: 「今すぐ」 and Urgent, so the runner starts it first on its next tick. */
 export const startNow = (t: Task) => write(() => api.now(t.id), "今すぐ進めます。次の確認で最初に起動します");
 export const stop = (t: Task) => write(() => api.stop(t.id), "止めました。Todo に戻しました");
-/** The person's choice of model for the task's next Claude Code pane, as a line in its history. */
-export async function setModel(t: Task, model: string): Promise<boolean> {
+/** The person's choice of model or effort for the task's next Claude Code pane, as a line in its history
+ * (a running pane is not told: typing `/model` or `/effort` there would change your own default). */
+export async function setPane(t: Task, setting: "model" | "effort", value: string): Promise<boolean> {
   if (!S.org) return false;
-  return write(() => api.send(S.org!.key, t.id, `pane のモデル: ${model}`), `次の pane を ${model} で起こします`);
+  const line = setting === "model" ? `pane のモデル: ${value}` : `pane の effort: ${value}`;
+  return write(() => api.send(S.org!.key, t.id, line), `次の pane を ${setting === "model" ? value : `effort ${value}`} で起こします`);
 }
 export const setGoal = (t: Task, goal: string) => write(() => api.setGoal(t.id, goal), "Goal を設定しました");
 

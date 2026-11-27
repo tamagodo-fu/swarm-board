@@ -30,6 +30,8 @@ export interface Fakes {
   seedHerdr(world: HerdrWorld): void;
   /** What herdr detects in `pane`: an agent ("claude", "codex") and its status, or no agent (null). */
   setAgent(pane: string, agent: string | null, status?: AgentStatus): void;
+  /** The argv of the process in the foreground of `pane` (what `herdr pane process-info` reports). */
+  setProcess(pane: string, argv: string[]): void;
   /** The text at the bottom of `pane` (what `herdr pane read` prints). */
   setTail(pane: string, text: string): void;
   /** The human closes the tab of `pane` (outside the runner). */
@@ -49,6 +51,7 @@ export interface HerdrWorld {
     agent?: string | null;
     agent_status?: AgentStatus;
     tail?: string;
+    argv?: string[];
     /** Panes split off the tab's first pane (`herdr pane split`). */
     splits?: Array<{ direction?: string; ratio?: string; cwd?: string }>;
   }>;
@@ -98,6 +101,12 @@ function herdrWorld(dir, args) {
     if (!tab) return { error: { code: "pane_not_found", message: "pane " + args[2] + " not found" } };
     const agent = tab.agent || null;
     result = { type: "pane_info", pane: { pane_id: args[2], tab_id: tab.tab_id, workspace_id: tab.workspace_id, agent, agent_status: agent ? tab.agent_status : "unknown" } };
+  } else if (group === "pane" && verb === "process-info") {
+    const pane = opt("pane")[0];
+    const tab = w.tabs.find((t) => t.tab_id === tabOfPane(pane));
+    if (!tab) return { error: { code: "pane_not_found", message: "pane " + pane + " not found" } };
+    const argv = tab.argv || ["-zsh"];
+    result = { type: "pane_process_info", process_info: { pane_id: pane, foreground_processes: [{ argv, pid: 100 }] } };
   } else if (group === "pane" && verb === "read") {
     // Like the real herdr: the pane's recent terminal text, printed as is (not JSON).
     const tab = w.tabs.find((t) => t.tab_id === args[2].replace(":p", ":t"));
@@ -232,6 +241,12 @@ export function makeFakes(): Fakes {
       const w = readWorld();
       const tabId = pane.replace(":p", ":t");
       const tabs = w.tabs.map((t: HerdrWorld["tabs"][number]) => (t.tab_id === tabId ? { ...t, agent, agent_status: status } : t));
+      writeFileSync(worldPath, JSON.stringify({ ...w, tabs }));
+    },
+    setProcess(pane, argv) {
+      const w = readWorld();
+      const tabId = pane.replace(":p", ":t");
+      const tabs = w.tabs.map((t: HerdrWorld["tabs"][number]) => (t.tab_id === tabId ? { ...t, argv } : t));
       writeFileSync(worldPath, JSON.stringify({ ...w, tabs }));
     },
     setTail(pane, text) {

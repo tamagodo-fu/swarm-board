@@ -31,7 +31,7 @@ const tid = (id: string) => ({ "data-testid": id }) as object;
 function sub(t: Task): string {
   const a = attention(t);
   const ask = openAsk(t);
-  if (a === "rev") return t.output?.to ? "送る文面ができました。レビューしてください" : "output ができました。レビューしてください";
+  if (a === "rev") return !t.output ? "レビュー待ち(output はありません)" : t.output.to ? "送る文面ができました。レビューしてください" : "output ができました。レビューしてください";
   if (a === "wait" && ask) return ask.kind === "question" ? questionOf(ask).q : `${permissionOf(ask).what}の許可: ${permissionOf(ask).cmd.split(" ").slice(0, 3).join(" ")} …`;
   if (a === "wait") return "定義を下書きしました。この定義で進めてよいか";
   if (a === "land") return "承認済み。送信中";
@@ -81,7 +81,7 @@ function Queue() {
 function intro(i: InboxItem): ReactNode {
   const t = i.task;
   const ag = agentOf(t);
-  if (i.kind === "review") return `${ag} の output ができました。${t.output?.to ? "外に出す前に見てください。" : ""}`;
+  if (i.kind === "review") return !t.output ? "レビュー待ちです。" : `${ag} の output ができました。${t.output.to ? "外に出す前に見てください。" : ""}`;
   if (i.kind === "ask") {
     const doing = (i.ask && (i.ask.kind === "question" ? questionOf(i.ask).doing : permissionOf(i.ask).doing)) || "";
     return `${ag} が作業の途中で、あなたの判断を 1 つ待っています${doing ? `(${doing})` : ""}。`;
@@ -117,7 +117,7 @@ function Background({ t }: { t: Task }) {
 
 function CurrentItem({ i }: { i: InboxItem }) {
   const t = i.task;
-  const body = openAsk(t) ? <AskBody t={t} /> : i.kind === "definition" ? (t.definition ? <DefinitionList t={t} /> : <Text>定義の案はまだありません</Text>) : t.output ? <OutputCard t={t} /> : <Text>output ができました</Text>;
+  const body = openAsk(t) ? <AskBody t={t} /> : i.kind === "definition" ? (t.definition ? <DefinitionList t={t} /> : <Text>定義の案はまだありません</Text>) : t.output ? <OutputCard t={t} /> : <Text>output はありません</Text>;
   return (
     <Card padding={4} elevation="low" {...tid("current")}>
       <VStack gap={3}>
@@ -184,13 +184,15 @@ function Note({ children, testid }: { children: ReactNode; testid: string }) {
 }
 
 const STATUS = { sending: "sending", failed: "error" } as const;
+/** Your bubbles stand apart from the secretary's (gray), as in a messenger. */
+const MINE = { background: "#0a7cff", color: "#ffffff" } as const;
 
 /** Yours and the secretary's replies are bubbles; a report of a ledger change is a notice in between. */
 function Line({ e, now }: { e: FeedLine; now: string }) {
   if (e.kind === "you")
     return (
       <ChatMessage sender="user" {...tid("you-line")}>
-        <ChatMessageBubble>{e.h}</ChatMessageBubble>
+        <ChatMessageBubble style={MINE}>{e.h}</ChatMessageBubble>
         <ChatMessageMetadata timestamp={stampJst(e.at)} status={e.sending ? STATUS[e.sending] : undefined} />
         {e.sending === "failed" ? <Note testid="send-failed">送れませんでした。もう一度送ってください</Note> : null}
         {timedOut(e as ChatLine, now) ? <Note testid="sec-failed">秘書から 5 分たっても返事がありません。返事を書けなかったようです。もう一度送ってください</Note> : null}

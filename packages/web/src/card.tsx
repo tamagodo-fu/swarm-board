@@ -7,9 +7,10 @@ import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import * as stylex from "@stylexjs/stylex";
 import type { MouseEvent, PointerEvent, ReactNode } from "react";
+import { PriorityIcon } from "./icons.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { S } from "./store.ts";
-import { agentOf, colOf, goalLabel, openAsk, PICON, PRIO } from "./view.ts";
+import { agentOf, colOf, goalLabel, openAsk } from "./view.ts";
 
 const AGENT_COLOR: Record<string, "orange" | "teal" | "purple"> = { "claude-code": "orange", claude: "orange", codex: "teal", grok: "purple" };
 
@@ -37,7 +38,7 @@ export function CardBody({ t, menu }: { t: Task; menu?: ReactNode }) {
         <Signal t={t} />
         <StackItem size="fill" />
         {t.dueDate ? <Text type="supporting" color="secondary" hasTabularNumbers>{t.dueDate.slice(5).replace("-", "/")}</Text> : null}
-        <Text type="supporting" color={t.priority === 1 ? "accent" : "secondary"} {...({ title: `優先度: ${PRIO[t.priority]}` } as object)}>{PICON[t.priority]}</Text>
+        <PriorityIcon priority={t.priority} />
       </HStack>
       <Text weight="medium" maxLines={2} hasTruncateTooltip={false} {...({ "data-testid": "card-title" } as object)}>{t.title}</Text>
       <HStack gap={1} wrap="wrap">

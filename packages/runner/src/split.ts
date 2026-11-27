@@ -67,7 +67,8 @@ export function createSplits(opts: SplitOptions) {
       if (!org) throw new Error(`org not found: ${opts.org}`);
       const went = await store.listTasks(org.id, { states: ["Todo", "In Progress"] });
       const out: Filed[] = [];
-      for (const t of went.filter((x) => x.labels.includes(LABELS.splitProposed))) {
+      // In Progress placed by hand is not a go: the person says it is being worked on as it is.
+      for (const t of went.filter((x) => x.labels.includes(LABELS.splitProposed) && !x.heldByHand)) {
         const filed = await file(t);
         if (filed) out.push(filed);
       }

@@ -1,6 +1,6 @@
 // `sb secretary …`: what the human told the secretary to do in the message it is answering. Each write is the
 // human's (actor "you"), marked as said through the secretary with the human's own words. The human's decisions
-// (go, send back, approve, archive) stay theirs: they are refused here and made with the Inbox buttons.
+// (go, send back, approve, done, archive) stay theirs: they are refused here and made with the Inbox buttons.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SwarmBoardError, type Priority, type StateName, type Task } from "@swarm-board/core";
@@ -15,9 +15,9 @@ export const NOW_LABEL = "今すぐ";
 const YOU = { kind: "human", name: "you" } as const;
 const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
-/** Moves that are a decision of the human's (see core `move`): the definition's go, approving, sending back, archiving. */
+/** Moves that are a decision of the human's (see core `move`): the definition's go, approving, sending back, done, archiving. */
 function isDecision(from: StateName, to: StateName): boolean {
-  return to === "Canceled" || (from === "Triage" && to === "Todo") || from === "In Review";
+  return from !== to && (to === "Canceled" || to === "Done" || (from === "Triage" && to === "Todo") || from === "In Review");
 }
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -52,7 +52,7 @@ const SAID = { said: { type: "string" } } as const;
 export const secretaryCommands: Record<string, Command> = {
   "secretary move": {
     human: true,
-    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (not the human\'s decisions: go, approve, send back, archive)',
+    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (not the human\'s decisions: go, approve, send back, done, archive)',
     options: { ...SAID, comment: { type: "string" } },
     run: async (a) => {
       const words = said(a);
@@ -114,7 +114,7 @@ export const secretaryCommands: Record<string, Command> = {
 
 /** 今すぐ進める: a Todo or sent-back task that waits to start gets 「今すぐ」 and Urgent (refused for any other). */
 export function nowPatch(t: Task): { priority: Priority; labels: string[] } {
-  const waits = t.state.name === "Todo" || (t.state.name === "In Progress" && !t.lease);
+  const waits = t.state.name === "Todo" || (t.state.name === "In Progress" && !t.lease && !t.heldByHand);
   if (!waits) throw new SwarmBoardError("invalid_transition", notWaiting(t));
   return { priority: 1, labels: t.labels.includes(NOW_LABEL) ? t.labels : [...t.labels, NOW_LABEL] };
 }

@@ -21,16 +21,17 @@ import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useState, type ReactNode } from "react";
 import { ActionBar } from "./actions.tsx";
 import { Artifacts } from "./artifacts.tsx";
+import { PriorityIcon } from "./icons.tsx";
 import { LinkedText } from "./linked-text.tsx";
 import { StartNote } from "./start.tsx";
 import { StateMenu } from "./state-menu.tsx";
-import { act, S, send, setGoal, setModel, stop, taskById, toast } from "./store.ts";
+import { act, S, send, setGoal, setPane, stop, taskById, toast } from "./store.ts";
 import {
-  agentOf, colOf, goalLabel, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, paneModelOf, permissionOf, PICON, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
+  agentOf, colOf, goalLabel, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, PANE_EFFORTS, PANE_MODELS, paneEffortOf, paneModelOf, permissionOf, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
 
 const KIND: Record<Kind, [string, "warning" | "info" | "purple"]> = { ask: ["作業中の質問", "warning"], rev: ["納品前レビュー", "info"], def: ["定義", "purple"] };
 const HEAD: Record<string, string> = {
-  define: "agent が定義を下書き中", backlog: "Backlog(今は動かさない)", todo: "Todo(実行待ち)", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
+  define: "agent が定義を下書き中", backlog: "On Hold(今は動かさない)", todo: "Todo(実行待ち)", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
 };
 
 export const KindBadge = ({ k }: { k: Kind }) => <Badge variant={KIND[k][1]} label={KIND[k][0]} />;
@@ -61,10 +62,25 @@ function GoalCell({ t }: { t: Task }) {
   );
 }
 
+/** Model and effort of the task's next Claude Code pane. A running pane keeps what it was started with. */
+function PaneSettings({ t }: { t: Task }) {
+  const events = S.events.get(t.id) ?? [];
+  const model = paneModelOf(events);
+  const effort = paneEffortOf(events);
+  return (
+    <VStack gap={1}>
+      <HStack gap={2} wrap="wrap">
+        <Selector label="Model" isLabelHidden size="sm" width="8rem" value={model} onChange={(v) => v && v !== model && void setPane(t, "model", v)} options={PANE_MODELS} />
+        <Selector label="Effort" isLabelHidden size="sm" width="8rem" placeholder="effort: 既定" value={effort ?? undefined} onChange={(v) => v && v !== effort && void setPane(t, "effort", v)} options={PANE_EFFORTS} />
+      </HStack>
+      {t.lease ? <Text type="supporting" color="secondary">作業中の pane は変わりません。次に起こす時から反映</Text> : null}
+    </VStack>
+  );
+}
+
 function Props({ t }: { t: Task }) {
   const g = (label: string, v: ReactNode) => (v ? <MetadataListItem label={label}>{v}</MetadataListItem> : null);
   const run = t.runs.find((r) => r.status === "running");
-  const model = paneModelOf(S.events.get(t.id) ?? []);
   const parent = t.parentId ? taskById(t.parentId) : undefined;
   const kids = t.children.map((id) => taskById(id)).filter((x): x is Task => !!x);
   const open = t.state.type !== "completed" && t.state.type !== "canceled";
@@ -73,24 +89,14 @@ function Props({ t }: { t: Task }) {
     <MetadataList label={{ position: "start", width: "7rem" }}>
       {g("ID", <Text type="code">{t.identifier}</Text>)}
       {g("Status", <StateMenu t={t} />)}
-      {g("Priority", `${PICON[t.priority]} ${PRIO[t.priority]}`)}
+      {g("Priority", <HStack gap={1.5} vAlign="center"><PriorityIcon priority={t.priority} /><Text>{PRIO[t.priority]}</Text></HStack>)}
       {g("Due", t.dueDate)}
       {g("Assignee", "あなた")}
       {g("Delegate", t.delegate || t.lease ? <Token size="sm" label={agentOf(t)} /> : null)}
       {g("Goal", <GoalCell t={t} />)}
       {g("Project", t.project ? <Text type="code">{t.project}</Text> : null)}
-      {open
-        ? g(
-            "Model",
-            // While a pane runs, a message to the task is typed into it: the choice is made only between runs.
-            t.lease ? (
-              <Text><Text type="code">{model}</Text> <Text color="secondary">次に起こす時から変えられる</Text></Text>
-            ) : (
-              <Selector label="Model" isLabelHidden size="sm" width="10rem" value={model} onChange={(v) => v && v !== model && void setModel(t, v)} options={["sonnet", "opus"]} />
-            ),
-          )
-        : null}
-      {g("起動", S.starts[t.id] ? <StartNote id={t.id} offer="always" /> : null)}
+      {open ? g("Model・Effort", <PaneSettings t={t} />) : null}
+      {g("Run", S.starts[t.id] ? <StartNote id={t.id} offer="always" /> : null)}
       {g("Workspace", run?.herdrWorkspace ? <Text type="code">herdr {run.herdrWorkspace}{run.herdrPane ? ` · pane ${run.herdrPane}` : ""}</Text> : <Text color="secondary">起動した時に決まる</Text>)}
       {g("Labels", t.labels.length ? <HStack gap={1} wrap="wrap">{t.labels.map((l) => <Token key={l} size="sm" label={l} />)}</HStack> : null)}
       {g("Parent", parent ? <TaskLink id={parent.id}>{parent.identifier}</TaskLink> : null)}
@@ -220,8 +226,8 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
   const a = openAsk(t);
   const src = t.attachments[0];
   const head = k
-    ? { ask: a?.kind === "permission" ? "このコマンドを実行してよいか" : "agent の質問に答える", rev: "この output を外に出してよいか", def: "この output の定義で進めてよいか" }[k]
-    : t.landing ? "承認済み。送信中" : HEAD[colOf(t)]!;
+    ? { ask: a?.kind === "permission" ? "このコマンドを実行してよいか" : "agent の質問に答える", rev: t.output ? "この output を外に出してよいか" : "output はありません。このまま完了にしてよいか", def: "この output の定義で進めてよいか" }[k]
+    : t.landing ? "承認済み。送信中" : t.heldByHand ? "In Progress(手で置いた。agent は起こさない)" : HEAD[colOf(t)]!;
   const dock = k ? (
     <ActionBar key={t.id} t={t} withLater={withLater} />
   ) : ["doing", "todo", "backlog", "define"].includes(colOf(t)) ? (

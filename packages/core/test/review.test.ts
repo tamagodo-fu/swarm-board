@@ -60,14 +60,14 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
     const fb = (await s.listEvents(t.id)).find((e) => e.type === "feedback");
     expect(fb?.body).toBe("legal owner changed");
     expect((await s.listClaimable(org.id)).map((x) => x.id)).toEqual([t.id]);
-    await expect(s.move(t.id, "In Review")).rejects.toMatchObject({ code: "invalid_transition" });
   });
 
-  it_("dragging In Review → In Progress needs a comment", async () => {
+  it_("a system sending In Review → In Progress needs a comment; dragging it there by hand does not", async () => {
     const s = await b.open();
     const { t } = await inReview(s);
-    await expect(s.move(t.id, "In Progress")).rejects.toMatchObject({ code: "validation" });
+    await expect(s.move(t.id, "In Progress", { actor: { kind: "system", name: "slack-replies" } })).rejects.toMatchObject({ code: "validation" });
     expect((await s.move(t.id, "In Progress", { comment: "redo" })).state.name).toBe("In Progress");
+    expect((await s.listEvents(t.id)).at(-1)).toMatchObject({ type: "feedback", body: "redo" });
   });
 
   it_("an outside effect lands only after approval and the undo window, then the task is Done", async () => {

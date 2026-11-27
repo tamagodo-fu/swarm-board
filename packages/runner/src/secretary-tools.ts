@@ -36,9 +36,28 @@ export function actAccess(env: Env, gbrain: GbrainConfig | null = null, roots?: 
   return { ...read, allow: [...read.allow, ...ACT_SB.map((c) => `Bash(sb ${c} *)`)] };
 }
 
+/** Whether `claude -p` would run this command without a permission: one `sb` read or `sb secretary` act, with no
+ * second command, redirect or expansion. Used for the Inbox turns of the chat in the herdr tab. */
+export function unattendedBash(command: string): boolean {
+  if (![...READ_ONLY_SB, ...ACT_SB].some((c) => command === `sb ${c}` || command.startsWith(`sb ${c} `))) return false;
+  let quote = "";
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (quote === "'") {
+      if (c === "'") quote = "";
+    } else if (c === "\\") i++;
+    else if (quote === '"') {
+      if (c === '"') quote = "";
+      else if (c === "`" || c === "$") return false;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (";|&<>()`$\n\r".includes(c)) return false;
+  }
+  return quote === "";
+}
+
 /** The acts, when the human asks for one in their message. */
 export const ACT_TOOLS = `- Only when the human's message asks for it, and quoting their words in --said (refused otherwise):
-  sb secretary move <EX-8> <state> --said "<their words>" (e.g. Done → Todo; not go, approve, send back or archive),
+  sb secretary move <EX-8> <state> --said "<their words>" (any state, e.g. Done → Todo; not go, approve, send back, done or archive),
   sb secretary comment <EX-8> --body "<text>" --said "...", sb secretary priority <EX-8> urgent|high|medium|low --said "...",
   sb secretary now <EX-8> --said "..." (今すぐ進めて: a Todo or sent-back task starts first on the runner's next tick).
   Go, reject, approve, allow, archive, send and delete stay the human's (the Inbox buttons): say so instead.`;

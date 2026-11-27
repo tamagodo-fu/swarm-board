@@ -4,16 +4,23 @@
 // - UserPromptSubmit: what the human typed here goes into the org conversation (marked, so the Inbox secretary
 //   does not answer it again), and the lines said in the other windows since the last turn come back as context.
 // - Stop: the chat's answer goes into the org conversation, so the Inbox and Slack show it too.
+// While the tab is open the runner also types Inbox and Slack messages into it (secretary-pane.ts). Such a turn is
+// not added to the conversation again, gets only what `claude -p` would get without asking (PreToolUse and
+// PermissionRequest), and ends with the route and the decision log, as a `claude -p` answer does.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Org, OrgMessage, Store } from "@swarm-board/core";
 import { shq, type Env } from "./exec.ts";
-import type { Herdr } from "./herdr.ts";
+import { createHerdr, type Herdr } from "./herdr.ts";
 import { NO_KEY } from "./profiles.ts";
 import { CALL_ENV } from "@swarm-board/cli";
-import { ACT_TOOLS, actAccess, lookupTools, rootsText } from "./secretary-tools.ts";
+import { logDecision } from "./secretary-cases.ts";
+import { noteUnbacked, readActs, unbackedClaims } from "./secretary-claims.ts";
+import { chatSettingsPath, chatTabPath, PANE_MARK, paneLine, paneState, type Inflight } from "./secretary-pane.ts";
+import { applyRoute, parseRoute, runningPane, type Route } from "./secretary-route.ts";
+import { ACT_TOOLS, actAccess, lookupTools, rootsText, unattendedBash } from "./secretary-tools.ts";
 import { markSaidInWindow } from "./window-said.ts";
 
 export const SECRETARY_TAB = "秘書";
@@ -54,7 +61,7 @@ export function chatRules(org: Org, roots?: readonly string[]): string {
     .replaceAll("<org key>", org.key);
 }
 
-export type WindowHookEvent = "user-prompt" | "stop";
+export type WindowHookEvent = "user-prompt" | "stop" | "tool" | "permission" | "session-start" | "session-end";
 
 /** argv of the hook command (node, the hook script, the event). */
 export function secretaryHookCommand(event: WindowHookEvent, nodeBin = process.execPath): string[] {
@@ -67,7 +74,16 @@ const callDir = (stateDir: string, orgKey: string) => join(chatDir(stateDir), `$
 
 function hookSettings() {
   const hook = (event: WindowHookEvent) => [{ hooks: [{ type: "command", command: secretaryHookCommand(event).map(shq).join(" "), timeout: 15 }] }];
-  return { hooks: { UserPromptSubmit: hook("user-prompt"), Stop: hook("stop") } };
+  return {
+    hooks: {
+      SessionStart: hook("session-start"),
+      UserPromptSubmit: hook("user-prompt"),
+      PreToolUse: hook("tool"),
+      PermissionRequest: hook("permission"),
+      Stop: hook("stop"),
+      SessionEnd: hook("session-end"),
+    },
+  };
 }
 
 /** The command line typed into the secretary's tab, and the session it starts. */
@@ -75,7 +91,7 @@ export function secretaryChatLaunch(o: { org: Org; stateDir: string; env: Env; p
   const dir = chatDir(o.stateDir);
   mkdirSync(dir, { recursive: true });
   const rules = join(dir, `${o.org.key}-rules.md`);
-  const settings = join(dir, `${o.org.key}-settings.json`);
+  const settings = chatSettingsPath(o.stateDir, o.org.key);
   writeFileSync(rules, chatRules(o.org, o.projectRoots));
   writeFileSync(settings, JSON.stringify(hookSettings(), null, 2));
   const access = actAccess(o.env, null, o.projectRoots);
@@ -129,7 +145,7 @@ function saveSeen(stateDir: string, orgKey: string, seen: Seen): void {
 const WHO: Record<OrgMessage["author"], string> = { you: "human", secretary: "secretary" };
 
 /** The newest lines that fit in a hook's context. */
-function contextOf(lines: OrgMessage[]): string {
+function contextOf(lines: OrgMessage[], max = MAX_CONTEXT): string {
   if (!lines.length) return "Nothing was said in the Inbox or on Slack since your last turn.";
   const head = "Said in the Inbox or on Slack since your last turn (oldest first):";
   const out: string[] = [];
@@ -137,45 +153,166 @@ function contextOf(lines: OrgMessage[]): string {
   for (const m of [...lines].reverse()) {
     const body = m.body.length > MAX_LINE ? `${m.body.slice(0, MAX_LINE)}…` : m.body;
     const line = `- ${WHO[m.author]}: ${body.replace(/\n/g, "\n  ")}`;
-    if (size + line.length > MAX_CONTEXT) break;
+    if (size + line.length > max) break;
     out.unshift(line);
     size += line.length + 1;
   }
   return [head, ...out].join("\n");
 }
 
-export interface PromptHookOutput {
-  hookSpecificOutput: { hookEventName: "UserPromptSubmit"; additionalContext: string };
-}
+export type PromptHookOutput =
+  | { hookSpecificOutput: { hookEventName: "UserPromptSubmit"; additionalContext: string } }
+  | { decision: "block"; reason: string };
+
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+const context = (additionalContext: string): PromptHookOutput => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } });
 
 /** UserPromptSubmit. Null when the org is unknown. */
 export async function onWindowPrompt(store: Store, stateDir: string, orgKey: string, input: { prompt?: string }): Promise<PromptHookOutput | null> {
   const org = await store.getOrg(orgKey);
   if (!org) return null;
+  const chat = paneState(stateDir, org.key);
+  const inflight = chat.inflight();
+  const text = (input.prompt ?? "").trim();
+  const sent = inflight && !inflight.received ? squash(paneLine(inflight.text)) : null;
+  const fromInbox = sent !== null && squash(text) === sent;
+  if (!fromInbox && sent !== null && squash(text).includes(sent)) {
+    // The line landed on a draft of yours: neither goes in; the message is typed again.
+    chat.clearInflight();
+    chat.enqueue(inflight!);
+    return { decision: "block", reason: `Inbox / Slack のメッセージが書きかけの入力に重なったので送りませんでした(メッセージは後で入れ直します)。入力していた内容:\n${text}` };
+  }
+  if (!fromInbox && text.startsWith(PANE_MARK.trim())) {
+    return { decision: "block", reason: "この Inbox / Slack のメッセージは別の経路で答え済みなので、ここでは処理しません。" };
+  }
   const seen = loadSeen(stateDir, org.key);
   const since = await store.listOrgMessages(org.id, seen ? { afterSeq: seen.seq } : {});
-  const others = seen ? since.filter((m) => !seen.own.includes(m.seq)) : since.slice(-RECENT);
+  const waiting = chat.pendingSeqs();
+  const others = (seen ? since.filter((m) => !seen.own.includes(m.seq)) : since.slice(-RECENT)).filter((m) => !waiting.includes(m.seq));
   let seq = since.at(-1)?.seq ?? seen?.seq ?? 0;
-  const text = (input.prompt ?? "").trim();
-  // A slash command (/clear, /model…) talks to Claude Code, not to the secretary.
-  if (text && !text.startsWith("/")) {
+  const say = (said: string) => {
     mkdirSync(callDir(stateDir, org.key), { recursive: true });
-    writeFileSync(join(callDir(stateDir, org.key), "said.txt"), text);
+    writeFileSync(join(callDir(stateDir, org.key), "said.txt"), said);
+    rmSync(join(callDir(stateDir, org.key), "acts.jsonl"), { force: true });
+  };
+  // A slash command (/clear, /model…) talks to Claude Code, not to the secretary.
+  if (fromInbox) {
+    // Already in the conversation; `sb secretary` checks its --said against these words.
+    say(inflight!.text);
+    chat.received(inflight!);
+    chat.startInboxTurn();
+    saveSeen(stateDir, org.key, { seq, own: [] });
+    return context(`${inflight!.brief}\n\n${contextOf(others, MAX_CONTEXT - inflight!.brief.length)}`);
+  }
+  if (text && !text.startsWith("/")) {
+    // Your own line while an Inbox turn had not ended: it was interrupted (Esc fires no Stop).
+    if (inflight?.received) {
+      chat.clearInflight();
+      await store.addOrgMessage(org.id, { author: "secretary", body: `秘書の tab で中断したので、このメッセージには答えていません: ${inflight.text}` });
+    }
+    chat.endInboxTurn();
+    say(text);
     markSaidInWindow(stateDir, org.key, text);
     seq = (await store.addOrgMessage(org.id, { author: "you", body: text })).seq;
   }
   saveSeen(stateDir, org.key, { seq, own: [] });
-  return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: contextOf(others) } };
+  return context(contextOf(others));
+}
+
+/** The chat's `ROUTE: {…}` lines taken out of its answer; the last one counts. */
+function splitRoute(text: string): { say: string; route: Route } {
+  let route: Route = { kind: "none" };
+  const say = text.replace(/^[ \t`]*ROUTE:[ \t]*(\{.*\})[ \t`]*$/gm, (_, json: string) => {
+    try {
+      route = parseRoute(JSON.parse(json));
+    } catch {
+      // not JSON: nothing is routed, and the claim check notes a "渡しました"
+    }
+    return "";
+  });
+  return { say: say.trim(), route };
+}
+
+export interface StopOptions {
+  herdr?: Herdr;
+  env?: Env;
+  now?: () => Date;
+}
+
+/** The end of an Inbox turn: route, claim check, answer and decision log, as `claude -p`'s answer gets them. */
+async function finishInboxTurn(store: Store, stateDir: string, org: Org, i: Inflight, text: string, opts: StopOptions): Promise<number | null> {
+  const chat = paneState(stateDir, org.key);
+  const { say, route } = splitRoute(text);
+  const herdr = opts.herdr ?? createHerdr(opts.env ?? process.env);
+  let routedTo: string | null = null;
+  let failed = "";
+  try {
+    routedTo = await applyRoute(store, org, route, i.text, async (taskId, words) => {
+      const task = await store.getTask(taskId);
+      const pane = task && runningPane(task);
+      if (pane) await herdr.prompt(pane, words);
+    });
+  } catch (err) {
+    failed = `\n\n(注: 振り分けに失敗しました: ${err instanceof Error ? err.message : String(err)})`;
+  }
+  const acts = readActs(callDir(stateDir, org.key));
+  const unbacked = unbackedClaims(say, acts, routedTo);
+  const body = `${noteUnbacked(say, unbacked)}${failed}`.trim();
+  const said = body ? await store.addOrgMessage(org.id, { author: "secretary", body, refs: routedTo ? [routedTo] : [] }) : null;
+  logDecision(stateDir, org.key, {
+    at: (opts.now?.() ?? new Date()).toISOString(),
+    trigger: { kind: "message", seq: i.seq },
+    views: i.views,
+    order: i.order,
+    route: route.kind === "task" ? { kind: "task", task: route.task } : { kind: route.kind },
+    routedTo,
+    ...(acts.length ? { acts } : {}),
+    ...(unbacked.length ? { unbacked } : {}),
+  });
+  chat.clearInflight();
+  return said?.seq ?? null;
 }
 
 /** Stop: the chat's answer joins the org conversation. */
-export async function onWindowStop(store: Store, stateDir: string, orgKey: string, input: { last_assistant_message?: string }): Promise<void> {
+export async function onWindowStop(store: Store, stateDir: string, orgKey: string, input: { last_assistant_message?: string }, opts: StopOptions = {}): Promise<void> {
   const text = (input.last_assistant_message ?? "").trim();
   const org = await store.getOrg(orgKey);
-  if (!text || !org) return;
-  const said = await store.addOrgMessage(org.id, { author: "secretary", body: text });
-  const seen = loadSeen(stateDir, org.key) ?? { seq: said.seq, own: [] };
-  saveSeen(stateDir, org.key, { ...seen, own: [...seen.own, said.seq] });
+  if (!org) return;
+  paneState(stateDir, org.key).endInboxTurn();
+  if (!text) return;
+  const inflight = paneState(stateDir, org.key).inflight();
+  const seq = inflight?.received
+    ? await finishInboxTurn(store, stateDir, org, inflight, text, opts)
+    : (await store.addOrgMessage(org.id, { author: "secretary", body: text })).seq;
+  if (seq === null) return;
+  const seen = loadSeen(stateDir, org.key) ?? { seq, own: [] };
+  saveSeen(stateDir, org.key, { ...seen, own: [...seen.own, seq] });
+}
+
+const inboxTurn = (stateDir: string, orgKey: string) => paneState(stateDir, orgKey).inInboxTurn();
+const REFUSED = "Inbox / Slack からの依頼の間は、本人に許可を聞けないので実行できません(読み取りの sb と sb secretary だけ)。起票や振り分けは返事の最後の ROUTE 行で指定してください。";
+
+/** PreToolUse: during an Inbox turn only what `claude -p` is allowed, whatever was allowed in this tab before. */
+export function onWindowTool(stateDir: string, orgKey: string, input: { tool_name?: string; tool_input?: { command?: unknown } }) {
+  if (input.tool_name !== "Bash" || !inboxTurn(stateDir, orgKey)) return null;
+  const command = input.tool_input?.command;
+  if (typeof command === "string" && unattendedBash(command.trim())) return null;
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: REFUSED } };
+}
+
+/** PermissionRequest: an Inbox turn is refused at once instead of waiting on a prompt nobody sees. */
+export function onWindowPermission(stateDir: string, orgKey: string) {
+  if (!inboxTurn(stateDir, orgKey)) return null;
+  return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: REFUSED } } };
+}
+
+/** SessionStart / SessionEnd: which session is in the pane. /clear and /resume start another one at once. */
+export function onWindowSession(stateDir: string, orgKey: string, event: "start" | "end", input: { session_id?: string; reason?: string }): void {
+  const chat = paneState(stateDir, orgKey);
+  // SessionStart also fires in the middle of a turn (compaction), so only the end closes an Inbox turn.
+  if (event === "start") return chat.setSession(input.session_id ?? "");
+  chat.endInboxTurn();
+  if (input.reason !== "clear" && input.reason !== "resume") chat.endSession();
 }
 
 // ---------- the tab ----------
@@ -188,7 +325,6 @@ interface ChatTab {
   pane: string;
   sessionId: string;
 }
-const tabPath = (stateDir: string, orgKey: string) => join(chatDir(stateDir), `${orgKey}-tab.json`);
 
 /** Opens the secretary's tab in `workspace` unless the one opened before is still there. Returns the new tab, or null. */
 export async function ensureSecretaryTab(
@@ -197,7 +333,7 @@ export async function ensureSecretaryTab(
 ): Promise<ChatTab | null> {
   let before: ChatTab | null = null;
   try {
-    before = JSON.parse(readFileSync(tabPath(o.stateDir, o.org.key), "utf8")) as ChatTab;
+    before = JSON.parse(readFileSync(chatTabPath(o.stateDir, o.org.key), "utf8")) as ChatTab;
   } catch {
     // never opened
   }
@@ -205,7 +341,9 @@ export async function ensureSecretaryTab(
   const place = await herdr.createTab({ workspace: o.workspace, cwd: o.stateDir, label: SECRETARY_TAB, env: o.vars });
   const launch = secretaryChatLaunch(o);
   const opened = { tab: place.tab, pane: place.pane, sessionId: launch.sessionId };
-  writeFileSync(tabPath(o.stateDir, o.org.key), JSON.stringify(opened));
+  writeFileSync(chatTabPath(o.stateDir, o.org.key), JSON.stringify(opened));
+  // Messages go to the new chat only once its SessionStart hook reports.
+  paneState(o.stateDir, o.org.key).endSession();
   // A long command typed into a pane gets cut, so the pane only runs a short `sh <file>`.
   const script = join(chatDir(o.stateDir), `${o.org.key}-launch.sh`);
   writeFileSync(script, `${launch.command}\n`, { mode: 0o700 });
