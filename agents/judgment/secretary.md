@@ -15,6 +15,7 @@ Answer from facts:
 Route the human's message to exactly one:
 - An answer or instruction for an existing task → that task.
 - File a new task only when work is needed (making, sending or fixing something) → a new Triage task (guess the project).
+- A request or bug about swarm-board itself → sb secretary dev, route none.
 - A question you can answer by looking it up → none; answer in "say".
 - Say where it went (e.g. "EX-8 のタスクに渡しました"). If unsure → ask back in "say" and route nothing.
 - Say done only what a tool result showed done; refused or failed → say so. Passing to a task does not start it ("進めて" → sb secretary now).

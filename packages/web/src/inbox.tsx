@@ -1,4 +1,5 @@
-// Inbox (table-inbox): the list of what waits on you on the left, the reading pane on the right.
+// Inbox (table-inbox): the conversation on the left, the list of what waits on you on the right.
+// A task picked in the list puts its card into the conversation.
 // The secretary shows one item at a time (the current one), with the conversation and the compose box under it.
 import type { InboxItem, Task } from "@swarm-board/core/types";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -6,7 +7,7 @@ import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent, LayoutFooter, LayoutPanel } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
@@ -15,16 +16,17 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage } from "@astryxdesign/core/Chat";
 import { Spinner } from "@astryxdesign/core/Spinner";
-import { ArrowLeftIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { chatLines, REPLY_TIMEOUT_MS, timedOut, waitingSince, type ChatLine } from "./chat-model.ts";
 import { ActionBar } from "./actions.tsx";
+import { cardsByLine } from "./chat-cards.ts";
 import { Compose } from "./compose.tsx";
-import { AskBody, DefinitionList, Detail, KindBadge, OutputCard } from "./detail.tsx";
-import { currentItem, loadEvents, S, set, type LogEntry } from "./store.ts";
+import { AskBody, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
+import { currentItem, loadEvents, S, set, showCard, type LogEntry } from "./store.ts";
 import { LinkedText } from "./linked-text.tsx";
 import { StartNote } from "./start.tsx";
-import { age, agentOf, attention, clipText, kindOf, openAsk, permissionOf, questionOf, safeUrl, splitHistory, stampJst } from "./view.ts";
+import { age, agentOf, attention, clipText, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, safeUrl, splitHistory, stampJst, stateLabel, who } from "./view.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
 
@@ -39,9 +41,10 @@ function sub(t: Task): string {
   return t.lease ? `${agentOf(t)} が作業中` : t.state.name;
 }
 
-async function openSide(id: string | null): Promise<void> {
-  if (id) await loadEvents(id);
-  set({ tpOpen: id });
+/** The whole of a task (properties, full text, history) is the board's peek. */
+async function openInBoard(id: string): Promise<void> {
+  await loadEvents(id);
+  set({ view: "board", boardProj: "", cur: id });
 }
 
 // ---- the list on the left ----
@@ -50,8 +53,8 @@ function Row({ t, testid, isCurrent, snoozed }: { t: Task; testid: string; isCur
   return (
     <ListItem
       itemKey={t.id}
-      isSelected={isCurrent || S.tpOpen === t.id}
-      onClick={() => void openSide(isCurrent ? null : t.id)}
+      isSelected={isCurrent}
+      onClick={() => void showCard(t.id)}
       startContent={k ? <KindBadge k={k} /> : <StatusDot variant={attention(t) === "land" ? "success" : "accent"} label={attention(t) === "land" ? "送信中" : "作業中"} />}
       label={<Text maxLines={1}><Text type="supporting" color="secondary">{t.identifier}</Text> {t.title}</Text>}
       description={`${snoozed ? "後回し · " : ""}${sub(t)}`}
@@ -95,16 +98,17 @@ function Background({ t }: { t: Task }) {
   const text = (t.description || parent?.description || "").trim();
   const sources = t.attachments.length ? t.attachments : parent?.attachments ?? [];
   const short = clipText(text, 280);
+  const [all, setAll] = useState(false);
   return (
     <VStack gap={1} {...tid("background")}>
       <Text type="supporting" color="secondary">起票の背景</Text>
       {parent ? (
         <Text>
-          <Link onClick={() => void openSide(parent.id)}>{`${parent.identifier} ${parent.title}`}</Link> を分けた 1 つです。
+          <Link onClick={() => void showCard(parent.id)}>{`${parent.identifier} ${parent.title}`}</Link> を分けた 1 つです。
         </Text>
       ) : null}
-      {short ? <Text textWrap="pretty" color="secondary"><LinkedText text={short} /></Text> : !parent ? <Text color="secondary">起票の時に背景が書かれていません。</Text> : null}
-      {short !== text ? <Link onClick={() => void openSide(parent && !t.description ? parent.id : t.id)}>全文を開く</Link> : null}
+      {short ? <Text textWrap="pretty" color="secondary"><LinkedText text={all ? text : short} /></Text> : !parent ? <Text color="secondary">起票の時に背景が書かれていません。</Text> : null}
+      {short !== text && !all ? <Link onClick={() => setAll(true)}>全文を開く</Link> : null}
       {sources.length ? (
         <HStack gap={2} wrap="wrap">
           <Text type="supporting" color="secondary">出典</Text>
@@ -115,23 +119,73 @@ function Background({ t }: { t: Task }) {
   );
 }
 
-function CurrentItem({ i }: { i: InboxItem }) {
+/** The decision on one item: in the one-at-a-time flow, and under the secretary's line that talks about it. */
+function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean }) {
   const t = i.task;
   const body = openAsk(t) ? <AskBody t={t} /> : i.kind === "definition" ? (t.definition ? <DefinitionList t={t} /> : <Text>定義の案はまだありません</Text>) : t.output ? <OutputCard t={t} /> : <Text>output はありません</Text>;
   return (
-    <Card padding={4} elevation="low" {...tid("current")}>
+    <Card padding={4} elevation="low" {...tid(inChat ? "chat-card" : "current")}>
       <VStack gap={3}>
         <HStack hAlign="between" vAlign="center">
-          <Text type="supporting" color="secondary" {...tid("remaining")}>秘書 · あと {S.inbox.length} 件</Text>
+          <Text type="supporting" color="secondary" {...(inChat ? {} : tid("remaining"))}>{inChat ? "秘書 · あなたの判断待ち" : `秘書 · あと ${S.inbox.length} 件`}</Text>
           {kindOf(t) ? <KindBadge k={kindOf(t)!} /> : null}
         </HStack>
-        <Link onClick={() => void openSide(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""} · ${t.title}`}</Link>
+        <Link onClick={() => void openInBoard(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""} · ${t.title}`}</Link>
         <Background t={t} />
         <Text>{intro(i)}</Text>
         {body}
-        <ActionBar key={`${t.id}-${i.kind}`} t={t} withLater />
-        <HStack hAlign="end"><Button variant="ghost" size="sm" label="経緯を開く" onClick={() => void openSide(t.id)} /></HStack>
+        <ActionBar key={`${t.id}-${i.kind}`} t={t} withLater keys={i === currentItem()} />
+        <HStack hAlign="end"><Button variant="ghost" size="sm" label="経緯を開く" onClick={() => void openInBoard(t.id)} /></HStack>
       </VStack>
+    </Card>
+  );
+}
+
+/** A task you opened that waits on nothing: where it is, who has it and what happened last. */
+function SummaryCard({ t }: { t: Task }) {
+  const events = S.events.get(t.id) ?? [];
+  const worker = t.lease?.agent ?? t.delegate;
+  return (
+    <Card padding={4} elevation="low" {...tid("chat-summary")}>
+      <VStack gap={2}>
+        <Link onClick={() => void openInBoard(t.id)}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""} · ${t.title}`}</Link>
+        <Text>{`状態: ${t.landing ? "承認済み。送信中" : stateLabel(t.state.name)} · 担当: ${worker ?? "なし"}${t.lease ? "(作業中)" : ""}`}</Text>
+        <StartNote id={t.id} offer="always" />
+        {historyLines(events).slice(-3).map(({ e, text }) => (
+          <VStack key={e.id} gap={0.5} {...tid("history-line")}>
+            <Text type="supporting" color="secondary">{mdhm(e.createdAt)} · {who(e)}</Text>
+            <Text maxLines={3}>{text}</Text>
+          </VStack>
+        ))}
+        <HStack hAlign="end"><Button variant="ghost" size="sm" label="経緯を開く" onClick={() => void openInBoard(t.id)} /></HStack>
+      </VStack>
+    </Card>
+  );
+}
+
+type CardState = { t: Task; item?: InboxItem; result?: string };
+
+/** The card of a task under a line: what you did with it since that line, the decision it waits for, or (for
+ * one you opened from the list) its summary. */
+function cardOf(ref: string, line: FeedLine): CardState | null {
+  const t = S.tasks.find((x) => x.identifier === ref);
+  if (!t) return null;
+  // lines of this session carry no seq: a result after one came later on this screen
+  const result = S.log.findLast((e) => e.task === t.id && e.result && (line.seq === undefined ? e.at >= line.at : e.seq >= line.seq))?.result;
+  if (result) return { t, result };
+  const item = S.inbox.find((i) => i.task.id === t.id);
+  return item || line.kind === "card" ? { t, item } : null;
+}
+
+function ChatCard({ c }: { c: CardState }) {
+  if (c.item) return <ItemCard i={c.item} inChat />;
+  if (!c.result) return <SummaryCard t={c.t} />;
+  return (
+    <Card variant="muted" padding={3} {...tid("chat-result")}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text>✓ {c.result}</Text>
+        <Link onClick={() => void showCard(c.t.id)}>{`${c.t.identifier} ${c.t.title}`}</Link>
+      </HStack>
     </Card>
   );
 }
@@ -139,9 +193,9 @@ function CurrentItem({ i }: { i: InboxItem }) {
 /** Lines of the conversation kept open above the current item. */
 const RECENT = 4;
 
-type FeedLine = Omit<ChatLine, "kind"> & { kind: ChatLine["kind"] | "done"; seq?: number; task?: string; haste?: boolean };
+type FeedLine = Omit<ChatLine, "kind"> & { kind: ChatLine["kind"] | "done" | "card"; seq?: number; task?: string; haste?: boolean };
 
-const SESSION_KIND: Record<LogEntry["w"], FeedLine["kind"]> = { you: "you", sec: "reply", done: "done" };
+const SESSION_KIND: Record<LogEntry["w"], FeedLine["kind"]> = { you: "you", sec: "reply", done: "done", card: "card" };
 
 /**
  * The saved conversation and this session's lines in the order they happened, split where the chat starts:
@@ -153,7 +207,8 @@ function feed() {
   const n = S.conversation.length;
   const saved: FeedLine[] = all.slice(0, n).map((l, i) => ({ ...l, seq: S.conversation[i]!.seq }));
   // this session's lines answer what you did on screen, so nothing waits on them
-  const session: FeedLine[] = S.log.map((e) => ({ kind: SESSION_KIND[e.w], h: e.h, at: e.at, refs: [], answered: true, task: e.task, haste: e.haste }));
+  const refsOf = (e: LogEntry) => (e.w === "card" ? S.tasks.filter((t) => t.id === e.task).map((t) => t.identifier) : []);
+  const session: FeedLine[] = S.log.map((e) => ({ kind: SESSION_KIND[e.w], h: e.h, at: e.at, refs: refsOf(e), answered: true, task: e.task, haste: e.haste }));
   const now = new Date().toISOString();
   const since = waitingSince(all, now);
   const open = saved.find((l) => l.kind === "you" && !l.answered && l.at === since);
@@ -168,7 +223,7 @@ function Refs({ refs }: { refs: string[] }) {
     <HStack gap={2} wrap="wrap">
       {refs.map((r) => {
         const t = S.tasks.find((x) => x.identifier === r);
-        return t ? <Link key={r} onClick={() => void openSide(t.id)} {...tid("task-ref")}>{`${r} ${t.title}`}</Link> : <Text key={r} type="code">{r}</Text>;
+        return t ? <Link key={r} onClick={() => void showCard(t.id)} {...tid("task-ref")}>{`${r} ${t.title}`}</Link> : <Text key={r} type="code">{r}</Text>;
       })}
     </HStack>
   );
@@ -189,6 +244,7 @@ const MINE = { background: "#0a7cff", color: "#ffffff" } as const;
 
 /** Yours and the secretary's replies are bubbles; a report of a ledger change is a notice in between. */
 function Line({ e, now }: { e: FeedLine; now: string }) {
+  if (e.kind === "card") return null; // the card under it says it all
   if (e.kind === "you")
     return (
       <ChatMessage sender="user" {...tid("you-line")}>
@@ -258,9 +314,12 @@ function Conversation() {
   useTimeout(since);
   // Focus: the last few lines stay open; the rest fold up by day, to open when needed.
   const history = splitHistory(before, RECENT);
+  const cards = cardsByLine<FeedLine>(chat, (r, l) => !!cardOf(r, l)).map((refs, n) => refs.map((r) => cardOf(r, chat[n]!)!));
+  // The head of the flow already has its card in the conversation: it is not shown twice.
+  const inTalk = cards.flat().some((c) => c.item && c.item === cur);
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [before.length, chat.length, since, cur?.task.id]);
+  }, [before.length, chat.length, since, cur?.task.id, S.log.at(-1)?.at]);
   return (
     <Layout
       height="fill"
@@ -274,10 +333,15 @@ function Conversation() {
               </Collapsible>
             ))}
             {history.recent.map((e, n) => <Line key={`r${n}`} e={e} now={now} />)}
-            {cur ? <CurrentItem i={cur} /> : <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text>}
+            {!cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard i={cur} />}
             {chat.length ? (
               <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="秘書との会話" {...tid("chat")}>
-                {chat.map((e, n) => <Line key={`c${n}`} e={e} now={now} />)}
+                {chat.map((e, n) => (
+                  <Fragment key={`c${n}`}>
+                    <Line e={e} now={now} />
+                    {cards[n]!.map((c) => <ChatCard key={c.t.id} c={c} />)}
+                  </Fragment>
+                ))}
                 {since ? <Waiting /> : null}
               </ChatMessageList>
             ) : null}
@@ -285,19 +349,6 @@ function Conversation() {
         </LayoutContent>
       }
       footer={<LayoutFooter hasDivider><Compose /></LayoutFooter>}
-    />
-  );
-}
-
-/** The right panel: the queue of tasks, or the one opened from it. */
-function SidePane() {
-  const open = S.tpOpen ? S.tasks.find((t) => t.id === S.tpOpen) : undefined;
-  if (!open) return <Layout height="fill" content={<LayoutContent padding={2}><Queue /></LayoutContent>} />;
-  return (
-    <Layout
-      height="fill"
-      header={<LayoutHeader padding={2}><Button variant="ghost" size="sm" label="一覧に戻る" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => void openSide(null)} /></LayoutHeader>}
-      content={<Detail t={open} onGoto={(id) => void openSide(id)} />}
     />
   );
 }
@@ -313,7 +364,7 @@ export function InboxView() {
         <>
           <ResizeHandle direction="horizontal" isReversed hasDivider pillPlacement="end" resizable={pane.props} label="タスク一覧の幅" />
           <LayoutPanel resizable={pane.props} padding={0} isScrollable={false} role="complementary" label="タスク">
-            <SidePane />
+            <Layout height="fill" content={<LayoutContent padding={2}><Queue /></LayoutContent>} />
           </LayoutPanel>
         </>
       }

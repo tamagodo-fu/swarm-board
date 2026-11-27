@@ -15,9 +15,10 @@ import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./secretary-gbrain.ts";
 import { loadOrgJudgment, secretaryRules } from "./judgment-skill.ts";
 import { logDecision } from "./secretary-cases.ts";
+import { replyRefs } from "./secretary-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./secretary-pane.ts";
 import { inboxView, paneBrief, secretaryPrompt } from "./secretary-prompt.ts";
-import { applyRoute, parseRoute, type Route } from "./secretary-route.ts";
+import { afterActs, applyRoute, parseRoute, type Route } from "./secretary-route.ts";
 import { actAccess, lookupAccess, rootsText, startFacts } from "./secretary-tools.ts";
 import { noteUnbacked, openCall, unbackedClaims, type Act } from "./secretary-claims.ts";
 import { takeSaidInWindow } from "./window-said.ts";
@@ -172,12 +173,12 @@ export function createSecretary(opts: SecretaryOptions) {
     }
     const parsed = parseSecretaryReply(reply.text);
     const order = keepCurrentFirst(goalWorkFirst(reconcileOrder(inbox, parsed.order), inbox), state?.order[0]);
-    const route = parseRoute(parsed.route);
-    const routedTo = trigger.kind === "message" ? await applyRoute(store, o, route, trigger.text, opts.deliverToTask) : null;
+    const { route, filed } = afterActs(parseRoute(parsed.route), acts);
+    const routedTo = trigger.kind === "message" ? ((await applyRoute(store, o, route, trigger.text, opts.deliverToTask)) ?? filed) : null;
     const said = typeof parsed.say === "string" ? parsed.say.trim() : "";
     const unbacked = trigger.kind === "message" ? unbackedClaims(said, acts, routedTo) : [];
     const say = noteUnbacked(said, unbacked);
-    if (say) await store.addOrgMessage(o.id, { author: "secretary", body: say, refs: routedTo ? [routedTo] : [] });
+    if (say) await store.addOrgMessage(o.id, { author: "secretary", body: say, refs: trigger.kind === "message" ? replyRefs(said, acts, routedTo, inbox.map((i) => i.task.identifier)) : [] });
     logDecision(opts.stateDir, o.key, {
       at: now().toISOString(),
       trigger: trigger.kind === "message" ? { kind: "message", ...(trigger.seq !== undefined ? { seq: trigger.seq } : {}) } : { kind: "event" },

@@ -3,12 +3,14 @@ import type { Goal, HumanAction, InboxItem, OrgMessage, Project, StateName, Task
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type OrgRow, type StartRow, type Summary } from "./api.ts";
 import { checkMove } from "./board-model.ts";
+import { pushedIn } from "./chat-cards.ts";
 import type { Outgoing } from "./chat-model.ts";
 import { kindOf, openAsk, type Col } from "./view.ts";
 
 export type View = "queue" | "board" | "goals" | "summary";
 export interface LogEntry {
-  w: "you" | "sec" | "done";
+  /** "card": you opened a task from the Inbox (its card goes into the conversation). */
+  w: "you" | "sec" | "done" | "card";
   h: string;
   /** When it happened (ISO), to place it among the saved conversation lines. */
   at: string;
@@ -16,6 +18,10 @@ export interface LogEntry {
   task?: string;
   /** Your go comment asked for haste: the line offers 「今すぐ」 (one click, never on its own). */
   haste?: boolean;
+  /** What became of the task (a card in the conversation turns into this). */
+  result?: string;
+  /** The conversation as far as it went then: the result belongs to the cards of the lines before it. */
+  seq: number;
 }
 
 /** Words in a comment that ask for haste. */
@@ -40,12 +46,12 @@ export const S = {
   conversation: [] as OrgMessage[],
   /** Inbox: your lines to the secretary on their way to the server (or refused by it). */
   outgoing: [] as Outgoing[],
+  /** Inbox: the last conversation line already looked at for tasks you cut in with (null: not loaded yet). */
+  seenSeq: null as number | null,
   /** Inbox: where this session's chat with the secretary starts (conversation seq / time), shown under the current item. */
   chatFrom: null as { seq: number; at: string } | null,
   /** The task open in the board's peek panel. */
   cur: null as string | null,
-  /** The task open in the Inbox reading pane instead of the current item. */
-  tpOpen: null as string | null,
   boardProj: "",
   boardLayout: "board" as "board" | "list",
   target: "sec",
@@ -91,8 +97,8 @@ export function set(patch: Partial<typeof S>): void {
   changed();
 }
 /** Adds a line that lives only in this session (your decisions, lines sent straight to a task). */
-export function logLine(w: LogEntry["w"], h: string, about: Pick<LogEntry, "task" | "haste"> = {}): void {
-  S.log = [...S.log, { w, h, at: new Date().toISOString(), ...about }];
+export function logLine(w: LogEntry["w"], h: string, about: Pick<LogEntry, "task" | "haste" | "result"> = {}): void {
+  S.log = [...S.log, { w, h, at: new Date().toISOString(), seq: S.conversation.at(-1)?.seq ?? 0, ...about }];
   changed();
 }
 
@@ -126,6 +132,12 @@ function keepCurrent(prev: InboxItem | undefined, next: InboxItem[]): InboxItem[
   return i <= 0 ? next : [next[i]!, ...next.slice(0, i), ...next.slice(i + 1)];
 }
 
+/** The first of these tasks that waits on you goes to the head of the flow. */
+function toHead(ids: string[], inbox: InboxItem[]): InboxItem[] {
+  const i = ids.map((id) => inbox.findIndex((x) => x.task.identifier === id && !x.snoozed)).find((n) => n >= 0) ?? 0;
+  return i <= 0 ? inbox : [inbox[i]!, ...inbox.slice(0, i), ...inbox.slice(i + 1)];
+}
+
 /** Off while undoing: what z brings back is the item you just decided, so it takes its place again. */
 let pinCurrent = true;
 
@@ -136,8 +148,10 @@ export async function refresh(): Promise<void> {
     api.orgs(), api.tasks(org.key), api.inbox(org.key), api.goals(org.key), api.projects(org.key), api.summary(org.key), api.conversation(org.key), api.starts(org.key),
   ]);
   if (S.org?.id !== org.id) return; // switched meanwhile
-  Object.assign(S, { orgs, tasks, inbox: pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox, goals, projects, summary, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
-  const open = [S.cur, S.tpOpen].filter((x): x is string => !!x && !!taskById(x));
+  const cutIn = S.seenSeq === null ? [] : pushedIn(conversation, S.seenSeq);
+  S.seenSeq = conversation.at(-1)?.seq ?? 0;
+  Object.assign(S, { orgs, tasks, inbox: toHead(cutIn, pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox), goals, projects, summary, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
+  const open = [S.cur, ...S.log.filter((e) => e.w === "card").map((e) => e.task!)].filter((x): x is string => !!x && !!taskById(x));
   await Promise.all(open.map(async (id) => S.events.set(id, (await api.task(id)).events)));
   changed();
 }
@@ -146,6 +160,14 @@ export async function refresh(): Promise<void> {
 export async function loadEvents(id: string): Promise<void> {
   S.events.set(id, (await api.task(id)).events);
   changed();
+}
+
+/** A task picked in the Inbox: its card goes to the end of the conversation (once, however often you pick it). */
+export async function showCard(id: string): Promise<void> {
+  await loadEvents(id);
+  const at = new Date().toISOString();
+  const seq = S.conversation.at(-1)?.seq ?? 0;
+  set({ chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
 }
 
 /** `done` is the toast; a function reads it after `run`, when the server's answer says what happened. */
@@ -174,7 +196,8 @@ export async function act(t: Task, action: HumanAction, comment = "", option?: n
   const msg =
     action === "archive" ? "アーカイブしました" : action === "done" ? "完了済みにしました" : action === "reject" ? "棄却しました。次の手は agent が考えます" : GO_DONE[k ?? "def"]!(!!c, t);
   const ok = await write(() => api.act(t.id, action, { comment: c || undefined, option }), `${msg} · z で元に戻す`);
-  if (ok) logLine("done", `${t.identifier} ${t.title} — ${msg.replace(/。.*$/, "")}${c ? `(「${c}」)` : ""}`, { task: t.id, haste: action === "go" && HASTE.test(c) });
+  const result = msg.replace(/。.*$/, "");
+  if (ok) logLine("done", `${t.identifier} ${t.title} — ${result}${c ? `(「${c}」)` : ""}`, { task: t.id, haste: action === "go" && HASTE.test(c), result });
 }
 
 /** What a move did, in the words of the toast. `t` is the task before it. */
@@ -198,7 +221,8 @@ function moveDone(t: Task, to: StateName): string {
 export async function move(t: Task, to: StateName, comment?: string): Promise<void> {
   const msg = moveDone(t, to);
   const ok = await write(() => api.move(t.id, to, comment), `${msg} · z で元に戻す`);
-  if (ok && (to === "Todo" || to === "In Progress")) logLine("done", `${t.identifier} ${t.title} — ${msg.replace(/。.*$/, "")}`, { task: t.id });
+  const result = msg.replace(/。.*$/, "");
+  if (ok && (to === "Todo" || to === "In Progress")) logLine("done", `${t.identifier} ${t.title} — ${result}`, { task: t.id, result });
 }
 
 /** A drop on a lane or a pick in the state menu. */
@@ -211,11 +235,12 @@ export async function undo(): Promise<void> {
   if (!S.org) return;
   pinCurrent = false;
   const ok = await write(() => api.undo(S.org!.key), "元に戻しました").finally(() => (pinCurrent = true));
-  if (ok && S.log.at(-1)?.w === "done") set({ log: S.log.slice(0, -1) });
+  const i = S.log.findLastIndex((e) => e.w !== "card");
+  if (ok && (S.log[i]?.w === "done" || S.log[i]?.result)) set({ log: S.log.filter((_, n) => n !== i) });
 }
 
 export async function later(t: Task, comment = ""): Promise<void> {
-  if (await write(() => api.later(t.id, comment.trim() || undefined))) logLine("sec", `「${t.title}」は後回しにし、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`);
+  if (await write(() => api.later(t.id, comment.trim() || undefined))) logLine("sec", `「${t.title}」は後回しにし、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
 }
 
 /** 今すぐ進める: 「今すぐ」 and Urgent, so the runner starts it first on its next tick. */
@@ -262,7 +287,7 @@ export async function createTask(input: { title: string; url: string; project: s
 export async function switchOrg(id: string): Promise<void> {
   const o = S.orgs.find((x) => x.id === id);
   if (!o) return;
-  Object.assign(S, { org: o, boardProj: "", tpOpen: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null });
+  Object.assign(S, { org: o, boardProj: "", cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, seenSeq: null });
   await refresh();
   toast(`${o.name} に切り替えました`);
 }

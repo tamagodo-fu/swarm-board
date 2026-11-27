@@ -37,7 +37,7 @@ describe("secretary: looks things up, and writes only what the human's message a
     expect(valuesOf(call.args, "--tools")).toEqual(["Bash,Read,Grep,Glob"]);
     const allowed = valuesOf(call.args, "--allowedTools");
     expect(allowed.length).toBeGreaterThan(0);
-    for (const rule of allowed) expect(rule).toMatch(/^Bash\(sb (tasks list|tasks get|rules search|goals list|goals get|orgs list|handoffs|inbox next|secretary (move|comment|priority|now)) \*\)$/);
+    for (const rule of allowed) expect(rule).toMatch(/^Bash\(sb (tasks list|tasks get|rules search|goals list|goals get|orgs list|handoffs|inbox next|secretary (move|comment|priority|now|dev)) \*\)$/);
     expect(allowed).toEqual(expect.arrayContaining(["Bash(sb tasks list *)", "Bash(sb tasks get *)", "Bash(sb rules search *)", "Bash(sb goals list *)"]));
     expect(allDirs(call.args).sort()).toEqual([join(w.home, "src")]);
     // What is not allowed is refused at once (no one answers a prompt in -p), and user settings' allow rules do not apply.

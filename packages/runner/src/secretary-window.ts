@@ -19,7 +19,8 @@ import { CALL_ENV } from "@swarm-board/cli";
 import { logDecision } from "./secretary-cases.ts";
 import { noteUnbacked, readActs, unbackedClaims } from "./secretary-claims.ts";
 import { chatSettingsPath, chatTabPath, PANE_MARK, paneLine, paneState, type Inflight } from "./secretary-pane.ts";
-import { applyRoute, parseRoute, runningPane, type Route } from "./secretary-route.ts";
+import { replyRefs } from "./secretary-refs.ts";
+import { afterActs, applyRoute, parseRoute, runningPane, type Route } from "./secretary-route.ts";
 import { ACT_TOOLS, actAccess, lookupTools, rootsText, unattendedBash } from "./secretary-tools.ts";
 import { markSaidInWindow } from "./window-said.ts";
 
@@ -43,7 +44,7 @@ Answer from facts. When the human asks about a task, a project or what is going 
 Put the task identifier (e.g. EX-8) next to every task you mention.
 A question you can answer by looking things up is answered on the spot, not filed as a task. Keep answers short.
 The human is here, so you may also write to the ledger when the human asks for it. Each write asks the human for permission first; say what you are about to do in one line before it:
-- a new request: sb tasks create --title "<what, for whom, how>" --project <repo dir name> --description "<the human's words>" (a new Triage task)
+- a new request: sb tasks create --title "<what, for whom, how>" --project <repo dir name> --description "<the human's words>" (a new Triage task; a request about swarm-board itself goes through sb secretary dev below instead)
 - a decision the human makes: sb tasks go <EX-8> [--comment C], sb tasks reject <EX-8> [--comment C], sb tasks archive <EX-8> [--comment C], sb tasks done <EX-8>, sb tasks snooze <EX-8> --until ISO, sb tasks move <EX-8> <state>
 You do not do the task's work yourself, and you never send, publish, deploy or delete anything.
 Say only what the tool results showed was done; a refused or failed command → say it failed.
@@ -115,7 +116,9 @@ export function secretaryChatLaunch(o: { org: Org; stateDir: string; env: Env; p
     "--disallowedTools", ...DENY,
     ...(access.dirs.length ? ["--add-dir", ...access.dirs] : []),
   ];
-  return { command: `${NO_KEY} ${CALL_ENV}=${shq(call)} claude ${args.map(shq).join(" ")}`, sessionId };
+  // `sb secretary dev` reads the system project from the org's tools.json; the pane does not inherit this by itself.
+  const orgs = o.env.SWARM_BOARD_ORGS_DIR ? ` SWARM_BOARD_ORGS_DIR=${shq(o.env.SWARM_BOARD_ORGS_DIR)}` : "";
+  return { command: `${NO_KEY} ${CALL_ENV}=${shq(call)}${orgs} claude ${args.map(shq).join(" ")}`, sessionId };
 }
 
 // ---------- the hooks ----------
@@ -242,7 +245,9 @@ export interface StopOptions {
 /** The end of an Inbox turn: route, claim check, answer and decision log, as `claude -p`'s answer gets them. */
 async function finishInboxTurn(store: Store, stateDir: string, org: Org, i: Inflight, text: string, opts: StopOptions): Promise<number | null> {
   const chat = paneState(stateDir, org.key);
-  const { say, route } = splitRoute(text);
+  const { say, route: asked } = splitRoute(text);
+  const acts = readActs(callDir(stateDir, org.key));
+  const { route, filed } = afterActs(asked, acts);
   const herdr = opts.herdr ?? createHerdr(opts.env ?? process.env);
   let routedTo: string | null = null;
   let failed = "";
@@ -252,13 +257,13 @@ async function finishInboxTurn(store: Store, stateDir: string, org: Org, i: Infl
       const pane = task && runningPane(task);
       if (pane) await herdr.prompt(pane, words);
     });
+    routedTo ??= filed;
   } catch (err) {
     failed = `\n\n(注: 振り分けに失敗しました: ${err instanceof Error ? err.message : String(err)})`;
   }
-  const acts = readActs(callDir(stateDir, org.key));
   const unbacked = unbackedClaims(say, acts, routedTo);
   const body = `${noteUnbacked(say, unbacked)}${failed}`.trim();
-  const said = body ? await store.addOrgMessage(org.id, { author: "secretary", body, refs: routedTo ? [routedTo] : [] }) : null;
+  const said = body ? await store.addOrgMessage(org.id, { author: "secretary", body, refs: replyRefs(say, acts, routedTo, i.views.map((v) => v.identifier)) }) : null;
   logDecision(stateDir, org.key, {
     at: (opts.now?.() ?? new Date()).toISOString(),
     trigger: { kind: "message", seq: i.seq },

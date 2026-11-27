@@ -151,6 +151,7 @@ async function main() {
       internalDomains: cfg.internalDomains,
       person: cfg.intake?.person,
       decisionsProposal: jobs.decisionsProposal !== null,
+      systemProject: cfg.systemProject,
       store,
       org: key,
       env,

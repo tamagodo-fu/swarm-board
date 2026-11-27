@@ -6,11 +6,14 @@ import { join } from "node:path";
 import { SwarmBoardError, type Priority, type Task } from "@swarm-board/core";
 import type { Args, Command, Result } from "./commands.ts";
 import * as ops from "./ops.ts";
+import { systemProjectOf } from "./system-project.ts";
 
 /** The runner's call dir: `said.txt` (the human's message being answered) and `acts.jsonl` (what was written). */
 export const CALL_ENV = "SWARM_BOARD_SECRETARY_CALL";
 /** The label that puts a task at the head of the runner's line (see the runner's `byUrgency`). */
 export const NOW_LABEL = "今すぐ";
+/** A task the secretary filed from a request about swarm-board itself (`sb secretary dev`). */
+export const FROM_SECRETARY_LABEL = "from-secretary";
 
 const YOU = { kind: "human", name: "you" } as const;
 const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
@@ -24,7 +27,7 @@ function names(words: string, identifier: string): boolean {
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** The human's words this write rests on; they must be in the message of this call. */
-function said(a: Args): { text: string; log: (entry: Record<string, unknown>) => void } {
+function said(a: Args): { text: string; message: string; log: (entry: Record<string, unknown>) => void } {
   const dir = a.io.env[CALL_ENV];
   if (!dir) throw new SwarmBoardError("validation", "sb secretary runs only inside a secretary call (no message from the human to act on)");
   let message: string;
@@ -36,7 +39,7 @@ function said(a: Args): { text: string; log: (entry: Record<string, unknown>) =>
   const text = squash((a.values.said as string | undefined) ?? "");
   if (text.length < 2) throw new SwarmBoardError("validation", "--said: quote the human's words that ask for this");
   if (!squash(message).includes(text)) throw new SwarmBoardError("validation", `--said "${text}" is not in the human's message`);
-  return { text, log: (entry) => appendFileSync(join(dir, "acts.jsonl"), JSON.stringify({ ...entry, said: text }) + "\n") };
+  return { text, message: message.trim(), log: (entry) => appendFileSync(join(dir, "acts.jsonl"), JSON.stringify({ ...entry, said: text }) + "\n") };
 }
 
 const mark = (words: string) => `(秘書経由: 本人「${words}」)`;
@@ -50,7 +53,59 @@ function need(a: Args, i: number, what: string): string {
 
 const SAID = { said: { type: "string" } } as const;
 
+const CLOSED = ["Done", "Canceled"];
+
 export const secretaryCommands: Record<string, Command> = {
+  "secretary dev": {
+    human: true,
+    usage: '--title TEXT --said "<the human\'s words>" [--body TEXT] [--triage] [--json]   (a feature request or bug about swarm-board itself: a Todo task of the system project that starts first; --triage: unclear, wait in Triage)',
+    options: { ...SAID, title: { type: "string" }, body: { type: "string" }, triage: { type: "boolean" } },
+    run: async (a) => {
+      const words = said(a);
+      const title = squash((a.values.title as string | undefined) ?? "");
+      if (!title) throw new SwarmBoardError("validation", "--title is empty");
+      const org = await ops.resolveOrg(a.ctx);
+      const project = systemProjectOf(a.io.env, org.key);
+      const summary = ((a.values.body as string | undefined) ?? "").trim();
+      // The human's whole message first; the secretary's summary is marked as its own.
+      const asked = `本人の発言:\n「${words.message}」`;
+      const description = summary ? `${asked}\n\n秘書のまとめ:\n${summary}` : asked;
+      // The same message sent again (an answer that got lost) does not file the request twice.
+      const before = (await a.ctx.store.listTasks(org.id, { project })).find(
+        (t) => t.title === title && t.description?.startsWith(asked) && t.labels.includes(FROM_SECRETARY_LABEL) && !CLOSED.includes(t.state.name),
+      );
+      if (before) {
+        words.log({ command: "dev", task: before.identifier });
+        return { value: before, text: `${before.identifier}\talready filed (${before.state.name})\n` };
+      }
+      const triage = a.values.triage === true;
+      const made = await a.ctx.store.createTask(
+        org.id,
+        {
+          title,
+          description,
+          project,
+          labels: ["system-feedback", FROM_SECRETARY_LABEL, ...(triage ? [] : [NOW_LABEL])],
+          ...(triage
+            ? {}
+            : {
+                state: "Todo" as const,
+                priority: 1 as const,
+                definition: {
+                  outcome: title,
+                  acceptance: ["agent が確かめる: 本人の要望のとおりに直り、型検査と試験が通る", "人が判断する: 要望の受け取り方が本人の意図に合っているか"],
+                  deliverableForm: "swarm-board の変更(commit)と、何をどう変えたか・反映に要る操作の報告",
+                },
+              }),
+        },
+        YOU,
+      );
+      await a.ctx.store.comment(made.id, `${triage ? "要望を Triage に置く" : "要望を受けて、定義の承認を待たずに Todo にし、今すぐ起こす"} ${mark(words.text)}`, YOU);
+      words.log({ command: "dev", task: made.identifier });
+      const next = triage ? "Triage に置いた(起動しない)" : `runner の次の確認で、空きがあれば herdr の workspace swarm-board の tab「${made.identifier}」に dev が起きる`;
+      return { value: made, text: `${made.identifier}\t${made.state.name}\t${next}\n` };
+    },
+  },
   "secretary move": {
     human: true,
     usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; --said must name the task, e.g. "EX-8 承認して")',

@@ -1,11 +1,8 @@
 import { existsSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
-import { DEFAULT_PROJECT_ROOTS } from "@swarm-board/cli";
+import { isAbsolute, join } from "node:path";
+import { DEFAULT_PROJECT_ROOTS, REPO_NAME } from "@swarm-board/cli";
 
-export { DEFAULT_PROJECT_ROOTS };
-
-/** The folder name of the repository the runner runs from: the default `systemProject`. */
-export const REPO_NAME = basename(resolve(import.meta.dirname, "../../.."));
+export { DEFAULT_PROJECT_ROOTS, REPO_NAME };
 
 /** A project is a repository directory name: one path segment, no `.` / `..`. */
 const PROJECT_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/;

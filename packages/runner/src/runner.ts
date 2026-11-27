@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
-import { NOW_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import { FROM_SECRETARY_LABEL, NOW_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
@@ -19,7 +19,7 @@ import { handoverLines } from "./handover-prompt.ts";
 import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
 import { ensureSecretaryTab } from "./secretary-window.ts";
 import { closeEarlierTabs, closeFinishedTabs, forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
-import { DEFAULT_PROJECT_ROOTS, projectDir } from "./workdir.ts";
+import { DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdir.ts";
 
 export interface RunnerOptions {
   /** Keep the secretary's chat tab in the swarm-board workspace (the resident runner turns it on). */
@@ -49,6 +49,8 @@ export interface RunnerOptions {
   internalDomains?: readonly string[];
   /** tools.json `decisionsProposal.enabled`: the agent of that task gets the gbrain writing rules. */
   decisionsProposal?: boolean;
+  /** tools.json `systemProject`: its agents get the rules for changing swarm-board itself. Default: this repository's folder name. */
+  systemProject?: string;
   /** Default assignment order when a task has no delegate. */
   agents?: readonly string[];
   /** Max tasks running at once in this org. Default 4. */
@@ -194,6 +196,14 @@ export function createRunner(opts: RunnerOptions) {
     return place;
   }
 
+  /** The human asked the secretary for it: say in the conversation where its dev started. */
+  async function sayWhereDevIs(org: Org, task: Task, s: Started): Promise<void> {
+    const body = `${task.identifier} の dev を起こしました(herdr の workspace ${WORKSPACE} の tab「${task.identifier}」、${s.tab})。直し終わると Inbox にレビュー待ちで届きます。`;
+    await store.addOrgMessage(org.id, { author: "secretary", body, refs: [task.identifier] }).catch((err: unknown) => {
+      alert(`${task.identifier}: could not say where its agent started: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
   async function start(org: Org, task: Task, agent: string, cwd: string, model: PaneModelChoice | null): Promise<Started> {
     const claim: ClaimResult = await store.claimTask(task.id, { agent });
     let place: HerdrPlace | null = null;
@@ -217,6 +227,7 @@ export function createRunner(opts: RunnerOptions) {
           internalDomains: opts.internalDomains,
           person: opts.person,
           decisionsProposal: opts.decisionsProposal,
+          systemProject: opts.systemProject ?? REPO_NAME,
           feedback: feedbackSinceSubmission(events),
           comments: handoverLines(events),
           goComment: goCommentOf(events),
@@ -294,7 +305,10 @@ export function createRunner(opts: RunnerOptions) {
         continue;
       }
       try {
-        report.started.push(await start(org, task, agent, cwd, model));
+        const started = await start(org, task, agent, cwd, model);
+        report.started.push(started);
+        // 「今すぐ」 is still on it only at its first start (used up below).
+        if (task.labels.includes(FROM_SECRETARY_LABEL) && task.labels.includes(NOW_LABEL)) await sayWhereDevIs(org, task, started);
         // The mark is used up: a later send-back does not jump the line again.
         if (task.labels.includes(NOW_LABEL)) await store.updateTask(task.id, { labels: task.labels.filter((l) => l !== NOW_LABEL) }, RUNNER);
         counts.set(agent, (counts.get(agent) ?? 0) + 1);

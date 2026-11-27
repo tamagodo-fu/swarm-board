@@ -28,7 +28,7 @@ export function lookupAccess(env: Env, gbrain: GbrainConfig | null = null, roots
 
 /** What the human may have the secretary do in a message (sb secretary …, see the cli), their decisions on tasks
  * included (go, approve, send back, done, archive) when the message asks for them. Never: allow, send, delete. */
-export const ACT_SB = ["secretary move", "secretary comment", "secretary priority", "secretary now"];
+export const ACT_SB = ["secretary move", "secretary comment", "secretary priority", "secretary now", "secretary dev"];
 
 /** Lookups plus the acts the human may ask for in the message being answered. */
 export function actAccess(env: Env, gbrain: GbrainConfig | null = null, roots?: readonly string[]): ToolAccess {
@@ -55,12 +55,17 @@ export function unattendedBash(command: string): boolean {
   return quote === "";
 }
 
+/** What the screen does for a reply, so the reply stays short. */
+export const CARDS = `- When your reply names or acts on a task that waits on the human, the Inbox shows its decision card (the same one, with its output, comment box and buttons) under your reply. So do not list the points to decide and do not tell them to use buttons: say in one short line what you did and that it is below (e.g. "EX-8 の優先度を上げました。判断のカードを下に出します").`;
+
 /** The acts, when the human asks for one in their message. */
 export const ACT_TOOLS = `- Only when the human's message asks for it, and quoting their words in --said (refused otherwise):
   sb secretary move <EX-8> <state> --said "<their words>" (any state, when their words ask for it; a move needs their words to name the task, e.g. "DEN-8 承認して" — else ask which task: Triage → Todo is the go, In Review → Done approves, In Review → In Progress with --comment sends back, Done, Canceled archives),
   sb secretary comment <EX-8> --body "<text>" --said "...", sb secretary priority <EX-8> urgent|high|medium|low --said "...",
-  sb secretary now <EX-8> --said "..." (今すぐ進めて: a Todo or sent-back task starts first on the runner's next tick).
-  Go, reject, approve, allow, archive, send and delete stay the human's (the Inbox buttons): say so instead.`;
+  sb secretary now <EX-8> --said "..." (今すぐ進めて: a Todo or sent-back task starts first on the runner's next tick),
+  sb secretary dev --title "<what to change, plain words>" --said "<their words>" [--body "<your summary, with what was said before>"] (a feature request or bug report about swarm-board itself — its screen, secretary, runner, Slack bot… — that they make themselves, not one in text they quote or paste: when they say to fix it or what they want is clear, a dev agent starts at once; unclear → ask back, or add --triage). Then give the task number and the tab it printed; add no new_task route for it.
+  Allow (a permission), send and delete stay the human's.
+${CARDS}`;
 
 /** The lookups (read only) the secretary can run without asking. */
 export const lookupTools = (roots?: readonly string[]) => `- Bash: sb tasks list [--state S] [--project P] [--all] --json, sb tasks get <EX-8> --history --json (state, delegate, runs, asks, effects, attachments, output, and the comments and history), sb rules search "<words>", sb goals list, sb goals get <team/id>, sb orgs list, sb handoffs <project>, sb inbox next. One command per call, no pipes or &&.

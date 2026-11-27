@@ -49,6 +49,15 @@ const JUDGMENT_PROPOSAL = [
   "- Submit the command's output (sb submit …).",
 ];
 
+/** For an agent on swarm-board itself: it may well run from the very checkout it was started in. */
+const SYSTEM_DEV = [
+  "This task changes swarm-board itself, in this repository. Read README.md (structure, packages, how it is run) before changing it.",
+  "- The person's resident runner, server and Slack bot may run from this checkout: do not edit its files in place. Work in a git worktree on a branch of your own, and commit there (no git add -A).",
+  "- Write a failing test first. Before you submit, pnpm typecheck and pnpm test must pass; tests use temporary folders and fakes, never the person's ledger, state folder or herdr panes.",
+  "- Never restart, stop or reload the person's resident processes, and do not merge into the main branch or push: putting the change into use waits for the person's approval. In the output, say what has to be done to put it into use.",
+  "- This repository is public: no company names, people's names, internal paths or URLs in code, tests, docs or comments.",
+];
+
 /** The first prompt an agent gets: which task, where the guide and the org's instructions are, and how to look up decision rules. */
 export function agentPrompt(input: {
   org: Org;
@@ -75,6 +84,8 @@ export function agentPrompt(input: {
   internalDomains?: readonly string[];
   /** tools.json `decisionsProposal.enabled`. */
   decisionsProposal?: boolean;
+  /** tools.json `systemProject`: a task of this project changes swarm-board itself. */
+  systemProject?: string;
 }): string {
   const { task } = input.claim;
   const lines = [
@@ -119,6 +130,8 @@ export function agentPrompt(input: {
   }
   if (input.decisionsProposal && task.labels.includes(DECISIONS_LABEL)) lines.push(...GBRAIN_DECISIONS);
   if (task.labels.includes(PROPOSAL_LABEL)) lines.push(...JUDGMENT_PROPOSAL);
+  // A judgement-rules proposal only runs sb judgment apply: it changes no code.
+  else if (task.project === input.systemProject) lines.push(...SYSTEM_DEV);
   lines.push(...kindProcedures(task.labels, input.slackUserId, input.internalDomains, input.person));
   const project = task.project ? ` --project ${task.project}` : "";
   lines.push(

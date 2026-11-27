@@ -148,7 +148,7 @@ describe("Inbox", () => {
     await reply.waitFor();
     expect(await page.locator(tid("you-line"), { hasText: `${s.def2} どうなってる?` }).count()).toBe(1);
     await reply.locator(tid("task-ref"), { hasText: s.def2 }).click();
-    await expect.poll(() => page.locator(tid("detail")).textContent()).toContain(s.def2);
+    await expect.poll(() => page.locator(tid("chat-card")).textContent()).toContain(s.def2);
   });
 
   it("↵ allows a permission ask (it has no options)", async () => {

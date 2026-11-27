@@ -18,6 +18,12 @@ export function parseRoute(r: unknown): Route {
   return { kind: "none" };
 }
 
+/** A request `sb secretary dev` filed in this message is that message's task: a new_task route would file it twice. */
+export function afterActs(route: Route, acts: readonly { command: string; task: string }[]): { route: Route; filed: string | null } {
+  const filed = acts.find((a) => a.command === "dev")?.task ?? null;
+  return { route: filed && route.kind === "new_task" ? { kind: "none" } : route, filed };
+}
+
 /** The pane of the task's running agent. */
 export function runningPane(task: Task): string | null {
   const run = task.runs.find((r) => r.status === "running" && r.herdrPane && r.id === task.lease?.runId);
