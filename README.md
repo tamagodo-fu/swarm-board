@@ -27,33 +27,33 @@ flowchart TB
   human(("人"))
 
   subgraph ui["人の入口"]
-    web["Web UI<br/>Inbox / Board / Goals"]
+    web["Web UI<br/>Inbox・Board<br/>Goals"]
     slack["Slack bot<br/>(任意)"]
   end
 
   subgraph local["手元の Mac"]
-    server["server<br/>(HTTP API・変化の配信)"]
-    store[("台帳<br/>SQLite / Postgres")]
-    runner["runner(常駐)<br/>起動・確保の回収・秘書・取り込み"]
+    server["server<br/>API・配信"]
+    store[("台帳<br/>SQLite<br/>Postgres")]
+    runner["runner<br/>(常駐)"]
     subgraph herdr["herdr"]
       cc["Claude Code"]
-      cx["Codex(任意)"]
-      gk["Grok(任意)"]
+      cx["Codex<br/>(任意)"]
+      gk["Grok<br/>(任意)"]
     end
-    orgs["orgs/&lt;org&gt;/<br/>指示・コンテキスト・tools.json"]
+    orgs["orgs/KEY/<br/>tools.json"]
   end
 
-  sources["取り込み元(任意)<br/>Gmail・GitHub・Calendar など"]
+  sources["取り込み元<br/>(任意)"]
 
   human --> web & slack
   web <--> server
   slack <--> store
   server <--> store
   runner <--> store
-  runner -- "タスクごとに tab を開いて起動" --> herdr
-  orgs -. "Org の作業環境を渡す" .-> runner
-  cc & cx & gk -- "sb CLI / MCP<br/>claim・heartbeat・ask・submit" --> store
-  sources -. "claude -p で読んで起票" .-> runner
+  runner -- "tab で起動" --> herdr
+  orgs -. "設定" .-> runner
+  cc & cx & gk -- "sb / MCP" --> store
+  sources -. "起票" .-> runner
 ```
 
 - **台帳(store)** が唯一の正本です。タスク・経緯・質問・承認・判断ルールを全部ここに持ちます。
@@ -68,15 +68,15 @@ flowchart TB
 ```mermaid
 stateDiagram-v2
   direction TB
-  [*] --> Triage: 起票(人・秘書・取り込み)
+  [*] --> Triage: 起票
   Triage --> Todo: ① 定義を承認
   Triage --> Backlog: 後回し
   Backlog --> Todo
-  Todo --> InProgress: runner が起動(同時実行の空き枠を見て)
-  InProgress --> InProgress: ② 質問に答える(ask)
-  InProgress --> InReview: agent が output を submit
-  InReview --> InProgress: FB つきで差し戻し
-  InReview --> Done: ③ output を承認
+  Todo --> InProgress: runner が起動
+  InProgress --> InProgress: ② 質問に答える
+  InProgress --> InReview: output を提出
+  InReview --> InProgress: FB で差し戻し
+  InReview --> Done: ③ 承認
   Done --> [*]
 ```
 
