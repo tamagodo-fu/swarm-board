@@ -23,7 +23,7 @@ Claude Code の作者の Boris Cherny は、手元の 5 セッションに web �
 ## 全体の構成
 
 ```mermaid
-flowchart LR
+flowchart TB
   human(("人"))
 
   subgraph ui["人の入口"]
@@ -67,7 +67,7 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-  direction LR
+  direction TB
   [*] --> Triage: 起票(人・秘書・取り込み)
   Triage --> Todo: ① 定義を承認
   Triage --> Backlog: 後回し
