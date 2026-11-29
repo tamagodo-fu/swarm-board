@@ -25,7 +25,7 @@ describe("a text in the DM becomes a comment on the item shown", () => {
 
   it("このコメントで進める moves the task on and leaves the comment on it", async () => {
     const { inbox, slack, store, triage } = await setup();
-    await triage("Aさんへの返信", { goal: "kr/1" });
+    await triage("Aさんへの返信", { initiative: "kr/1" });
     await triage("Bさんへの返信");
     await inbox.sync();
     const item = slack.posted[0]!;
@@ -222,7 +222,7 @@ describe("texts that are not the owner's", () => {
 describe("logs", () => {
   it("logs the text received and the choice made", async () => {
     const { inbox, slack, logs, triage } = await setup();
-    await triage("Aさんへの返信", { goal: "kr/1" });
+    await triage("Aさんへの返信", { initiative: "kr/1" });
     await inbox.sync();
     await inbox.handleMessage(said("進めて"));
     await inbox.handleAction({ user: ME, ...button(lastPost(slack).blocks, "sb_cgo") });

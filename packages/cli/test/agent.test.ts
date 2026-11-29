@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ATT, board, DEF } from "./support.ts";
 
 async function todo(b: Awaited<ReturnType<typeof board>>, extra: { delegate?: string; project?: string } = {}) {
-  return b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo", ...extra });
+  return b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo", ...extra });
 }
 
 describe("sb — agent side", () => {

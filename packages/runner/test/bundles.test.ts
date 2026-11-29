@@ -45,7 +45,7 @@ describe("chore bundles: chores of a kind are shown once a day, together", () =>
     const bundle = (await w.store.listTasks(w.org.id, { states: ["Triage"] }))[0]!;
     expect(bundle.project).toBe("hub");
     expect(bundle.attachments.map((x) => x.url)).toEqual(["https://x/1", "https://x/2"]);
-    expect(a.goal).toBeNull();
+    expect(a.initiative).toBeNull();
     await w.store.act(bundle.id, "go", { actor: { kind: "human", name: "you" } });
     expect((await w.store.getTask(bundle.id))!.state.name).toBe("Todo");
   });

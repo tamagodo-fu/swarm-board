@@ -7,7 +7,7 @@ const SLACK = { kind: "slack.post", target: "C001/p3", payload: { text: "updated
 
 async function inReview(s: Store, input: Parameters<Store["submitForReview"]>[2] = { output: { body: "v1" } }) {
   const org = await s.createOrg({ key: "EX", name: "Example" });
-  const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+  const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
   await s.claimTask(t.id, { agent: "claude-code" });
   await s.submitForReview(t.id, "claude-code", input);
   return { org, t };
@@ -125,7 +125,7 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
   it_("submitting cancels the asks left open, so a review go approves the output (not an old ask)", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
     await s.claimTask(t.id, { agent: "codex" });
     const ask = await s.openAsk(t.id, { agent: "codex", kind: "permission", payload: { command: "git push" } });
     await s.submitForReview(t.id, "codex", { output: { body: "v1" } });
@@ -164,7 +164,7 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
   it_("allowing a permission ask grants exactly that request", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
     await s.claimTask(t.id, { agent: "claude-code" });
     const payload = { tool_name: "Bash", tool_input: { command: "gh pr create" } };
     const ask = await s.openAsk(t.id, { agent: "claude-code", kind: "permission", payload });

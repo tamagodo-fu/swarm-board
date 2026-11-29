@@ -23,8 +23,8 @@ export interface OneOnOneJob {
   /** Hour (Japan time) after which the next business day's task is filed. Default 18. */
   hour?: number;
   model?: string;
-  /** With a Goal key the task goes straight to Todo; without one it waits in Triage. */
-  goal?: string;
+  /** The initiative the brief task is filed under. */
+  initiative?: string;
   project?: string;
   /** Mail domains of your organisation (set from the top-level `internalDomains`). */
   internalDomains?: string[];
@@ -41,6 +41,9 @@ export interface OrgConfig {
   internalDomains?: string[];
   /** Weekly (Monday 09:00 Japan time): file the week's important decisions as candidates for gbrain `decisions/`. Off by default; needs the gbrain MCP server. */
   decisionsProposal?: { enabled?: boolean; model?: string };
+  /** `import.command` prints initiatives as JSON (run at start, then hourly, in the org folder). `updates`: the weekly
+   * draft of each Active initiative's update, for the person to approve (on unless `enabled: false`). */
+  initiatives?: { import?: { command: string }; updates?: { enabled?: boolean; model?: string; hour?: number } };
   autoClose?: { enabled?: boolean; hours?: number[]; limit?: number; model?: string };
   slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
   /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: Slack stops at a draft the person sends. */
@@ -99,6 +102,7 @@ export function jobsFor(cfg: OrgConfig) {
     oneonone,
     shapingReview: cfg.shapingReview?.enabled ? { model: cfg.shapingReview.model, hour: cfg.shapingReview.hour, ...(cfg.systemProject ? { project: cfg.systemProject } : {}) } : null,
     commentOrders: cfg.commentOrders?.enabled === false ? null : { systemProject: cfg.systemProject, model: cfg.commentOrders?.model },
+    initiativeDrafts: cfg.initiatives?.updates?.enabled === false ? null : { model: cfg.initiatives?.updates?.model, hour: cfg.initiatives?.updates?.hour },
     decisionsProposal: cfg.decisionsProposal?.enabled ? { model: cfg.decisionsProposal.model } : null,
     problems,
   };

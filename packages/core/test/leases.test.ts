@@ -6,7 +6,7 @@ const DEF = { outcome: "done", acceptance: ["ok"], deliverableForm: "doc" };
 const GOAL = "room/KR1-1";
 
 async function todo(s: Store, orgId: string, title = "x", project = "example-hub") {
-  return s.createTask(orgId, { title, definition: DEF, goal: GOAL, attachments: ATT, project, state: "Todo" });
+  return s.createTask(orgId, { title, definition: DEF, initiative: GOAL, attachments: ATT, project, state: "Todo" });
 }
 
 describe.each(backends)("leases and dependencies ($name)", (b) => {

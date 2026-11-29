@@ -5,7 +5,7 @@ import { evaluate, nearness, type Ask } from "../src/judgment-eval.ts";
 import { loadJudgment } from "../src/judgment-skill.ts";
 
 const DEF = { outcome: "比較表が共有されている", acceptance: ["agent が確かめる: 表に 3 社が並ぶ"], deliverableForm: "Google Sheets" };
-const task = (identifier: string) => ({ identifier, title: identifier, description: "", dueDate: null, goal: null, project: null, labels: [], attachments: [], definition: null, drafting: true }) as unknown as Task;
+const task = (identifier: string) => ({ identifier, title: identifier, description: "", dueDate: null, initiative: null, project: null, labels: [], attachments: [], definition: null, drafting: true }) as unknown as Task;
 
 function kase(identifier: string, gold: JudgmentCase["gold"]): JudgmentCase {
   return {
@@ -13,13 +13,13 @@ function kase(identifier: string, gold: JudgmentCase["gold"]): JudgmentCase {
     taskId: identifier,
     judgedAt: "2026-11-24T00:00:00.000Z",
     input: { task: task(identifier), events: [] },
-    triage: { priority: 3, goal: null, size: "single", route: "define", model: null, effort: null },
+    triage: { priority: 3, initiative: null, size: "single", route: "define", model: null, effort: null },
     gold,
     notes: [],
   };
 }
 
-const reply = (x: Record<string, unknown>) => JSON.stringify({ size: "single", goal: null, priority: 3, work: "other", route: "define", reason: "r", definition: { outcome: DEF.outcome, agentChecks: ["表に 3 社が並ぶ"], humanChecks: [], deliverableForm: DEF.deliverableForm }, ...x });
+const reply = (x: Record<string, unknown>) => JSON.stringify({ size: "single", initiative: null, priority: 3, work: "other", route: "define", reason: "r", definition: { outcome: DEF.outcome, agentChecks: ["表に 3 社が並ぶ"], humanChecks: [], deliverableForm: DEF.deliverableForm }, ...x });
 
 /** Answers by the task's identifier found in the prompt. */
 const answering = (by: Record<string, string>): Ask => async (prompt, onUsage) => {
@@ -29,7 +29,7 @@ const answering = (by: Record<string, string>): Ask => async (prompt, onUsage) =
 };
 
 const run = (cases: JudgmentCase[], ask: Ask) =>
-  evaluate({ cases, goals: [], skill: loadJudgment(), ask, label: "current", skillHash: "h", model: "haiku", since: "2026-10-30", until: "2026-11-27", now: new Date("2026-11-27T00:00:00Z") });
+  evaluate({ cases, initiatives: [], skill: loadJudgment(), ask, label: "current", skillHash: "h", model: "haiku", since: "2026-10-30", until: "2026-11-27", now: new Date("2026-11-27T00:00:00Z") });
 
 describe("scoring the skill against the answer key", () => {
   it("priority is near (one level off = half), the rest exact, per judgement; judgements with no answer are not scored", async () => {
@@ -43,7 +43,7 @@ describe("scoring the skill against the answer key", () => {
     expect(r.scores.priority).toEqual({ score: 0.5, n: 3 }); // 1 + 0.5 + 0
     expect(r.scores.size).toEqual({ score: 0.5, n: 2 });
     expect(r.scores.routing).toEqual({ score: 1, n: 1 });
-    expect(r.scores.goal).toEqual({ score: null, n: 0 });
+    expect(r.scores.initiative).toEqual({ score: null, n: 0 });
     expect(r.usage).toEqual({ calls: 3, costUsd: 0.003, inputTokens: 300, outputTokens: 30 });
   });
 

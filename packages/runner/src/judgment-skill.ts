@@ -11,8 +11,9 @@ export { readSkillFiles, skillHash } from "@swarm-board/cli";
 export const DEFAULT_JUDGMENT_DIR = join(import.meta.dirname, "..", "..", "..", "agents", "judgment");
 
 /** Triage's prompt is these files' bodies, in this order ("definition" only when a definition is drafted). */
-export const TRIAGE_PARTS = ["triage", "goal", "size", "definition", "priority", "model-effort", "routing"] as const;
+export const TRIAGE_PARTS = ["triage", "initiative", "size", "definition", "priority", "model-effort", "routing"] as const;
 export const SECRETARY_PART = "secretary";
+export const WEEKLY_PART = "weekly-report";
 /** Most characters a judgement file's body may have: it goes into every call (see the report for why 1,500). */
 export const MAX_CHARS = 1500;
 

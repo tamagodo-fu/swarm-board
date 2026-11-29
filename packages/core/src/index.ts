@@ -8,6 +8,7 @@ import { agentApi } from "./store/agent.ts";
 import { effectApi } from "./store/effects.ts";
 import { humanApi } from "./store/human.ts";
 import { importApi } from "./store/import.ts";
+import { initiativeApi } from "./store/initiatives.ts";
 import { inboxApi } from "./store/inbox.ts";
 import { orgApi } from "./store/org.ts";
 import { ensureSearchIndex, searchApi } from "./store/search.ts";
@@ -18,6 +19,7 @@ import type { Store, StoreOptions } from "./types.ts";
 export * from "./types.ts";
 export { attention } from "./attention.ts";
 export { SwarmBoardError } from "./errors.ts";
+export { initiativeKeyOf, initiativesOf, progressOf, subtreeOf, tasksIn, reportWeekOf } from "./initiatives.ts";
 export { contentHash } from "./hash.ts";
 export { HUMAN_MOVES, STATE_NAMES, STATE_TYPES, stateOf } from "./states.ts";
 
@@ -30,6 +32,7 @@ async function createStore(db: Db, opts: StoreOptions): Promise<Store> {
     close: () => db.close(),
     ...taskApi(ctx),
     ...importApi(ctx),
+    ...initiativeApi(ctx),
     ...humanApi(ctx),
     ...agentApi(ctx),
     ...effectApi(ctx),

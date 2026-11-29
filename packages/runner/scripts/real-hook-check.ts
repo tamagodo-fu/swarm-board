@@ -19,7 +19,7 @@ const dbPath = join(root, "board.db");
 const store = await openSqliteStore(dbPath);
 const org = await store.createOrg({ key: "TST", name: "Test" });
 const def = { outcome: "pushed", acceptance: ["push attempted"], deliverableForm: "none" };
-const task = await store.createTask(org.id, { title: "push", definition: def, goal: "x/KR1", state: "Todo" });
+const task = await store.createTask(org.id, { title: "push", definition: def, initiative: "x/KR1", state: "Todo" });
 const { run } = await store.claimTask(task.id, { agent: "claude-code" });
 const settings = writeClaudeSettings(join(root, "claude-settings.json"));
 

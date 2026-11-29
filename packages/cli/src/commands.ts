@@ -5,6 +5,7 @@ import type { CliIo } from "./cli.ts";
 import * as ops from "./ops.ts";
 import { init } from "./init.ts";
 import * as reports from "./reports.ts";
+import { initiativeCommands } from "./initiative-commands.ts";
 import * as judgment from "./judgment.ts";
 import { defaultStateDir } from "./artifacts.ts";
 import { resolve } from "node:path";
@@ -190,20 +191,6 @@ const catalogCommands: Record<string, Command> = {
       return { value: hits, text: hits.map(line).join("") };
     },
   },
-  "goals list": {
-    usage: "[--json]",
-    run: async (a) => {
-      const goals = await ops.listGoals(a.ctx);
-      return { value: goals, text: goals.map((g) => `${g.key}\t${g.type}\t${g.statement}\n`).join("") };
-    },
-  },
-  "goals get": {
-    usage: "<team/id> [--json]",
-    run: async (a) => {
-      const g = await ops.getGoal(a.ctx, need(a, 0, "goal key"));
-      return { value: g, text: `${g.key}\t${g.type}\t${g.statement}\n` };
-    },
-  },
   "inbox next": {
     usage: "[--json]",
     run: async (a) => {
@@ -312,17 +299,18 @@ const reportCommands: Record<string, Command> = {
 export const COMMANDS: Record<string, Command> = {
   ...agentCommands,
   ...catalogCommands,
+  ...initiativeCommands,
   ...secretaryCommands,
   ...reportCommands,
   "tasks list": {
-    usage: "[--state S]… [--project P] [--goal G] [--delegate A] [--all] [--json]",
-    options: { state: many, project: one, goal: one, delegate: one, all: { type: "boolean" } },
+    usage: "[--state S]… [--project P] [--initiative KEY] [--delegate A] [--all] [--json]",
+    options: { state: many, project: one, initiative: one, delegate: one, all: { type: "boolean" } },
     run: async (a) =>
       tasksOut(
         await ops.listTasks(a.ctx, {
           states: list(a, "state")?.map(stateName),
           project: str(a, "project"),
-          goal: str(a, "goal"),
+          initiative: str(a, "initiative"),
           delegate: str(a, "delegate"),
           includeCanceled: a.values.all === true,
         }),
@@ -330,9 +318,9 @@ export const COMMANDS: Record<string, Command> = {
   },
   "tasks create": {
     usage:
-      "--title T [--state Triage|Backlog|Todo] [--description D] [--priority 0-4] [--due YYYY-MM-DD] [--project P] [--goal G] [--delegate A] [--label L]… [--outcome O --acceptance C… --form F] [--attachment URL|JSON]… [--premise P]… [--parent EX-x] [--json]   (an agent's Todo needs a definition; the human's does not)",
+      "--title T [--state Triage|Backlog|Todo] [--description D] [--priority 0-4] [--due YYYY-MM-DD] [--project P] [--initiative KEY] [--delegate A] [--label L]… [--outcome O --acceptance C… --form F] [--attachment URL|JSON]… [--premise P]… [--parent EX-x] [--json]   (an agent's Todo needs a definition; the human's does not)",
     options: {
-      title: one, state: one, description: one, priority: one, due: one, project: one, goal: one, delegate: one,
+      title: one, state: one, description: one, priority: one, due: one, project: one, initiative: one, delegate: one,
       label: many, outcome: one, acceptance: many, form: one, premise: many, attachment: many, parent: one,
     },
     run: async (a) => {
@@ -344,7 +332,7 @@ export const COMMANDS: Record<string, Command> = {
         priority: str(a, "priority") === undefined ? undefined : (Number(str(a, "priority")) as Priority),
         dueDate: str(a, "due"),
         project: str(a, "project"),
-        goal: str(a, "goal"),
+        initiative: str(a, "initiative"),
         delegate: str(a, "delegate"),
         labels: list(a, "label"),
         outcome: str(a, "outcome"),
@@ -450,7 +438,7 @@ function actCommand(action: HumanAction, usage: string): Command {
 function taskDetail(t: Task): string {
   const lines = [
     `${t.identifier}  ${t.title}`,
-    `state: ${t.state.name}${t.landing ? " (landing)" : ""}  priority: ${t.priority}  project: ${t.project ?? "-"}  goal: ${t.goal ?? "-"}  delegate: ${t.delegate ?? "-"}`,
+    `state: ${t.state.name}${t.landing ? " (landing)" : ""}  priority: ${t.priority}  project: ${t.project ?? "-"}  initiative: ${t.initiative ?? "-"}  delegate: ${t.delegate ?? "-"}`,
   ];
   if (t.description) lines.push("", t.description);
   if (t.definition) {

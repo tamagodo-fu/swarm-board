@@ -11,9 +11,9 @@ function calendarHas(w: World, meetings: unknown[], more: object = {}) {
   });
 }
 
-function briefFor(w: World, goal?: string) {
+function briefFor(w: World, initiative?: string) {
   const alerts: string[] = [];
-  const job = createOneOnOne({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, project: "hub", goal, now: () => w.clock.now, onAlert: (m) => alerts.push(m) });
+  const job = createOneOnOne({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, project: "hub", initiative, now: () => w.clock.now, onAlert: (m) => alerts.push(m) });
   const tasks = () => w.store.listTasks(w.org.id, { includeCanceled: true });
   return { job, alerts, tasks };
 }
@@ -100,7 +100,7 @@ describe("1:1 brief task", () => {
     expect(await tasks()).toHaveLength(1);
   });
 
-  it("goes straight to Todo when tools.json names a Goal for it", async () => {
+  it("goes straight to Todo when tools.json names an Initiative for it", async () => {
     const w = await world();
     calendarHas(w, [MEETING]);
     const { job, tasks } = briefFor(w, "room/KR1-1");
@@ -108,6 +108,6 @@ describe("1:1 brief task", () => {
 
     await job.tick();
 
-    expect((await tasks())[0]).toMatchObject({ state: { name: "Todo" }, goal: "room/KR1-1" });
+    expect((await tasks())[0]).toMatchObject({ state: { name: "Todo" }, initiative: "room/KR1-1" });
   });
 });

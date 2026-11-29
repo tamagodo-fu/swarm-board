@@ -14,7 +14,7 @@ const current = () => h.page.locator(tid("current"));
 const currentRef = () => current().locator(tid("ref")).textContent();
 const card = (key: string) => h.page.locator(`${tid("card")}[data-key="${key}"]`);
 const lane = (col: string) => h.page.locator(`${tid("lane")}[data-col="${col}"]`);
-const go = (v: "board" | "goals" | "summary" | "queue") => h.page.locator(tid(`nav-${v}`)).click();
+const go = (v: "board" | "initiatives" | "pulse" | "queue") => h.page.locator(tid(`nav-${v}`)).click();
 
 afterEach(async () => {
   expect(h.errors).toEqual([]);
@@ -273,7 +273,7 @@ describe("Board", () => {
     await expect.poll(() => stateOf(s.def1)).toBe("Todo");
   });
 
-  it("a card shows ID, priority and title, with only the goal and the agent below; the rest is in the peek", async () => {
+  it("a card shows ID, priority and title, with only the initiative and the agent below; the rest is in the peek", async () => {
     const page = await start();
     await go("board");
     const c = card(s.def1);
@@ -309,7 +309,7 @@ describe("Board", () => {
     await expect.poll(() => page.locator(tid("detail")).textContent()).toContain(s.def1);
   });
 
-  it("+ adds a task without a goal (chores have none)", async () => {
+  it("+ adds a task without an initiative (chores have none)", async () => {
     const page = await start();
     await go("board");
     const before = (await h.store.listTasks(s.orgId)).length;
@@ -448,19 +448,95 @@ describe("agent text is shown as text", () => {
   });
 });
 
-describe("Goals and Summary", () => {
-  it("shows as many goals as the DB has", async () => {
-    const page = await start();
-    await go("goals");
+describe("Initiatives", () => {
+  const row = (name: string) => h.page.locator(tid("initiative-row")).filter({ hasText: name });
+  const depth = (name: string) => row(name).getAttribute("data-depth");
 
-    await expect.poll(() => page.locator("[data-goal]").count()).toBe((await h.store.listGoals(s.orgId)).length);
+  it("lists them as a tree, and moves one under another parent from the list", async () => {
+    const page = await start();
+    const top = await h.store.createInitiative(s.orgId, { name: "社内の仕組み" });
+    const child = await h.store.createInitiative(s.orgId, { name: "経費の自動化" });
+    await go("initiatives");
+    await expect.poll(() => page.locator(tid("initiative-row")).count()).toBe((await h.store.listInitiatives(s.orgId)).length);
+    expect(await depth("経費の自動化")).toBe("0");
+
+    await page.locator(`${tid("parent-menu")}[data-key="${child.key}"]`).click();
+    await page.getByRole("menuitem", { name: "社内の仕組み の下へ" }).click();
+
+    await expect.poll(async () => (await h.store.getInitiative(s.orgId, child.key))!.parentKey).toBe(top.key);
+    await expect.poll(() => depth("経費の自動化")).toBe("1");
+    // imported ones are placed by their source
+    expect(await page.locator(`${tid("parent-menu")}[data-key="example-company/KR1-1"]`).count()).toBe(0);
   });
 
-  it("Summary shows the week's completed count", async () => {
+  it("creates one, then writes an update on its page", async () => {
     const page = await start();
-    await go("summary");
+    await go("initiatives");
+    await page.locator(tid("initiative-add")).click();
+    await page.locator(tid("initiative-form")).getByLabel("名前").fill("返信を速くする");
+    await page.locator(tid("initiative-save")).click();
+    await row("返信を速くする").getByText("返信を速くする").click();
 
+    await page.locator(tid("update-add")).click();
+    await page.locator(`${tid("update-form")} textarea`).fill("順調です");
+    await page.locator(tid("update-save")).click();
+
+    await expect.poll(() => page.locator(tid("update")).textContent()).toContain("順調です");
+    expect((await h.store.listInitiativeUpdates(s.orgId)).map((u) => [u.health, u.body])).toEqual([["onTrack", "順調です"]]);
+  });
+
+  it("filters the board to one initiative", async () => {
+    const page = await start();
+    await go("board");
+    const all = await page.locator(tid("card")).count();
+    await page.getByRole("combobox", { name: "Initiative" }).click();
+    await page.getByRole("option", { name: "定型作業にかかる時間を 30% 減らす" }).click();
+    await expect.poll(() => page.locator(tid("card")).count()).toBe(1);
+    expect(all).toBeGreaterThan(1);
+  });
+});
+
+describe("weekly report and Pulse", () => {
+  const COS = { kind: "agent", name: "secretary" } as const;
+  const drafts = async () => {
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "onTrack", body: "事例集が進んだ" }, COS);
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-2", { health: "atRisk", body: "データがまだ" }, COS);
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR2-1", { health: "offTrack", body: "試行が止まった" }, COS);
+  };
+
+  it("brings the week's drafts as one item: correct one, reject one, approve the rest together", async () => {
+    const page = await start();
+    await drafts();
+    const rejected = (await h.store.listInitiativeDrafts(s.orgId)).find((d) => d.initiativeKey === "example-company/KR2-1")!.id;
+    await expect.poll(() => page.locator(tid("report-row")).count()).toBe(1);
+    await page.locator(tid("report-row")).click();
+    const draft = (key: string) => page.locator(`${tid("report")} ${tid("draft")}[data-initiative="${key}"]`);
+    await expect.poll(() => page.locator(tid("draft")).count()).toBe(3);
+
+    await draft("example-company/KR1-2").locator(tid("draft-edit")).click();
+    await draft("example-company/KR1-2").locator("textarea").fill("データは来週そろう");
+    await draft("example-company/KR1-2").locator(tid("update-save")).click();
+    await expect.poll(() => page.locator(tid("draft")).count()).toBe(2);
+    await draft("example-company/KR2-1").getByRole("textbox", { name: "棄却の理由" }).fill("数字が無い");
+    await draft("example-company/KR2-1").locator(tid("draft-reject")).click();
+    await expect.poll(() => page.locator(tid("draft")).count()).toBe(1);
+    await page.locator(tid("report-approve-all")).click();
+    await expect.poll(() => page.locator(tid("report-row")).count()).toBe(0);
+
+    expect((await h.store.listInitiativeUpdates(s.orgId)).map((u) => u.body).sort()).toEqual(["データは来週そろう", "事例集が進んだ"]);
+    expect((await h.store.getInitiativeUpdate(rejected))!.comment).toBe("数字が無い");
+  });
+
+  it("Pulse shows the week's numbers, each initiative's latest health, and the reports newest first", async () => {
+    const page = await start();
+    await h.store.postInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "atRisk", body: "古い方" }, COS);
+    await h.store.postInitiativeUpdate(s.orgId, "example-company/KR1-2", { health: "onTrack", body: "新しい方" }, COS);
+    await go("pulse");
     await expect.poll(() => page.locator(tid("stat-done")).textContent()).toContain("2");
+    await expect.poll(() => page.locator(tid("update")).count()).toBe(2);
+    expect(await page.locator(tid("update")).first().textContent()).toContain("新しい方");
+    expect(await page.locator(tid("health-row")).first().textContent()).toContain("At risk");
+    expect(await page.locator(tid("completions")).getAttribute("aria-label")).toContain("2");
   });
 });
 

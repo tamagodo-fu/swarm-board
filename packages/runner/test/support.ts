@@ -39,7 +39,7 @@ export async function world(): Promise<World> {
       store.createTask(org.id, {
         title: "Reply to legal",
         definition: DEF,
-        goal: "room/KR1-1",
+        initiative: "room/KR1-1",
         project: "legal-app",
         state: "Todo",
         attachments: [{ url: "https://example.com/source", title: "source" }],

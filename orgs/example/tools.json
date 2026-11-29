@@ -1,7 +1,6 @@
 {
-  "goals": {
-    "type": "okr-yaml",
-    "path": "goals/okr"
+  "initiatives": {
+    "import": { "command": "cat initiatives.json" }
   },
   "projectRoots": ["~/src"],
   "internalDomains": ["example.com"],

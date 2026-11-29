@@ -29,7 +29,7 @@ function ledger() {
 
 async function inReview(s: Store) {
   const org = await s.createOrg({ key: "EX", name: "Example" });
-  const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+  const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
   await s.claimTask(t.id, { agent: AGENT });
   await s.submitForReview(t.id, AGENT, { output: { body: "draft" }, effects: [SLACK] });
   return { org, t };

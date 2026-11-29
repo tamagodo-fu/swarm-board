@@ -10,7 +10,7 @@ describe("sb kinds", () => {
   it("counts per kind what was filed, asked, rejected or archived by the person, and Done", async () => {
     const { store, org, sb } = await board();
     const make = (title: string, labels: string[]) =>
-      store.createTask(org.id, { title, labels, definition: DEF, goal: "room/KR1-1", state: "Todo", attachments: [{ url: `https://example.com/${title}`, title }] });
+      store.createTask(org.id, { title, labels, definition: DEF, state: "Todo", attachments: [{ url: `https://example.com/${title}`, title }] });
     const asked = await make("asked", ["kind=schedule"]);
     await store.claimTask(asked.id, { agent: AGENT });
     await store.openAsk(asked.id, { agent: AGENT, kind: "permission", payload: { tool_name: "x" } });
@@ -38,7 +38,7 @@ describe("sb kinds", () => {
   it("counts the same per source (the 検知元 line the intakes and the old job write)", async () => {
     const { store, org, sb } = await board();
     const make = (title: string, source: string | null) =>
-      store.createTask(org.id, { title, description: source ? `🔍 検知元: ${source} / 2026-11-25T10:15:16Z\n🔗 source: x` : "", definition: DEF, goal: "room/KR1-1", state: "Todo", attachments: [{ url: `https://example.com/${title}`, title }] });
+      store.createTask(org.id, { title, description: source ? `🔍 検知元: ${source} / 2026-11-25T10:15:16Z\n🔗 source: x` : "", definition: DEF, state: "Todo", attachments: [{ url: `https://example.com/${title}`, title }] });
     const wrong = await make("wrong", "Gmail");
     await store.act(wrong.id, "archive");
     await make("mail", "Gmail");

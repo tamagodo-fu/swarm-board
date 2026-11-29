@@ -76,7 +76,7 @@ export async function setup(extra: Partial<SlackInboxOptions> = {}) {
 
 /** A task an agent is working on (Todo → claimed). */
 export async function working(store: Store, orgId: string, title: string, extra: Partial<TaskInput> = {}) {
-  const t = await store.createTask(orgId, { title, definition: DEF, attachments: SRC, goal: "kr/1", state: "Todo", ...extra });
+  const t = await store.createTask(orgId, { title, definition: DEF, attachments: SRC, initiative: "kr/1", state: "Todo", ...extra });
   await store.claimTask(t.id, { agent: "claude-code" });
   return t;
 }

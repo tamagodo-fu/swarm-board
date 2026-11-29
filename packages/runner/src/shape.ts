@@ -1,7 +1,7 @@
-// The shape triage gives a task (worker O): its size (bundle / single / split), the Key Result it moves,
+// The shape triage gives a task (worker O): its size (bundle / single / split), the initiative it moves,
 // acceptance lines the agent can check apart from the ones the person judges, and the kind of work
 // (which picks the pane's model). Parsed from the triage model's reply; anything unusable falls back
-// to the plain "single task, no goal" shape.
+// to the plain "single task, no initiative" shape.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Definition } from "@swarm-board/core";
@@ -19,9 +19,9 @@ export interface Shape {
   size: Size;
   /** The chore's kind ("共有の承認"); set only for size "batch". */
   batchKind: string | null;
-  /** A Key Result key of the org, or null (a chore). */
-  goal: string | null;
-  /** Why a task without a goal may still be High or Urgent. */
+  /** A key of one of the org's open initiatives, or null (a chore). */
+  initiative: string | null;
+  /** Why a task without an initiative may still be High or Urgent. */
   highBecause: "due" | "outside" | null;
   work: Work;
   /** The pane's model triage chose (null: picked from `work`). Fable is never taken. */
@@ -71,7 +71,7 @@ export function parseDefinition(x: unknown): Definition | null {
 
 export const humanLines = (d: Definition | null) => (d?.acceptance ?? []).filter((a) => a.startsWith(PREFIX.human)).length;
 
-export function parseShape(r: Record<string, unknown>, keyResults: readonly string[]): Shape {
+export function parseShape(r: Record<string, unknown>, initiativeKeys: readonly string[]): Shape {
   const size: Size = r.size === "batch" || r.size === "split" ? r.size : "single";
   const batchKind = size === "batch" && typeof r.batchKind === "string" && r.batchKind.trim() ? cut(r.batchKind, MAX.kind) : null;
   const children = size === "split" && Array.isArray(r.children)
@@ -85,7 +85,7 @@ export function parseShape(r: Record<string, unknown>, keyResults: readonly stri
     // A bundle needs a kind, a split needs at least two children; otherwise it stays one task.
     size: (size === "batch" && !batchKind) || (size === "split" && children.length < 2) ? "single" : size,
     batchKind,
-    goal: typeof r.goal === "string" && keyResults.includes(r.goal) ? r.goal : null,
+    initiative: typeof r.initiative === "string" && initiativeKeys.includes(r.initiative) ? r.initiative : null,
     highBecause: r.highBecause === "due" || r.highBecause === "outside" ? r.highBecause : null,
     work: r.work === "implementation" || r.work === "complex-doc" ? r.work : "other",
     model: r.model === "sonnet" || r.model === "opus" ? r.model : null,

@@ -84,7 +84,7 @@ describe("secretary", () => {
     const t = await w.store.createTask(w.org.id, {
       title: "Ready to approve",
       definition: DEF,
-      goal: "room/KR1-1",
+      initiative: "room/KR1-1",
     });
     secretaryReplies(w, {
       order: [t.identifier],

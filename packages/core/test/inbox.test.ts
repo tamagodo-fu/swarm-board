@@ -13,7 +13,7 @@ describe.each(backends)("attention ($name)", (b) => {
     const s = await b.open({ landingDelayMs: 0, effectExecutor: true });
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const drafting = await s.createTask(org.id, { title: "drafting" });
-    const defined = await s.createTask(org.id, { title: "defined", definition: DEF, goal: GOAL, attachments: ATT });
+    const defined = await s.createTask(org.id, { title: "defined", definition: DEF, initiative: GOAL, attachments: ATT });
     const backlog = await s.createTask(org.id, { title: "later", state: "Backlog" });
     expect(attention(drafting)).toBe("work");
     expect(attention(defined)).toBe("wait");
@@ -34,7 +34,7 @@ describe.each(backends)("attention ($name)", (b) => {
 });
 
 async function inReview(s: Store, orgId: string, title: string, extra: Parameters<Store["createTask"]>[1] = { title }) {
-  const t = await s.createTask(orgId, { ...extra, title, definition: DEF, goal: GOAL, attachments: ATT, state: "Todo" });
+  const t = await s.createTask(orgId, { ...extra, title, definition: DEF, initiative: GOAL, attachments: ATT, state: "Todo" });
   await s.claimTask(t.id, { agent: "claude-code" });
   return s.submitForReview(t.id, "claude-code", { output: { body: title } });
 }
@@ -47,14 +47,14 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     const s = await b.open({ now: clock.now });
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const other = await s.createOrg({ key: "PER", name: "Personal" });
-    await s.createTask(other.id, { title: "other org", definition: DEF, goal: GOAL, attachments: ATT });
+    await s.createTask(other.id, { title: "other org", definition: DEF, initiative: GOAL, attachments: ATT });
 
-    const def = await s.createTask(org.id, { title: "definition", definition: DEF, goal: GOAL, attachments: ATT });
+    const def = await s.createTask(org.id, { title: "definition", definition: DEF, initiative: GOAL, attachments: ATT });
     await s.createTask(org.id, { title: "still drafting" });
     clock.advance(1000);
     const rev = await inReview(s, org.id, "review");
     clock.advance(1000);
-    const w = await s.createTask(org.id, { title: "working", definition: DEF, goal: GOAL, attachments: ATT, state: "Todo" });
+    const w = await s.createTask(org.id, { title: "working", definition: DEF, initiative: GOAL, attachments: ATT, state: "Todo" });
     await s.claimTask(w.id, { agent: "codex" });
     const ask = await s.openAsk(w.id, { agent: "codex", kind: "question", payload: { question: "?" } });
 
@@ -100,7 +100,7 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     const clock = fakeClock("2026-11-22T10:00:00.000Z");
     const s = await b.open({ now: clock.now });
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const w = await s.createTask(org.id, { title: "low ask", priority: 4, definition: DEF, goal: GOAL, attachments: ATT, state: "Todo" });
+    const w = await s.createTask(org.id, { title: "low ask", priority: 4, definition: DEF, initiative: GOAL, attachments: ATT, state: "Todo" });
     await s.claimTask(w.id, { agent: "codex" });
     await s.openAsk(w.id, { agent: "codex", kind: "question", payload: { question: "?" } });
     await inReview(s, org.id, "medium review", { title: "", priority: 3 });
@@ -160,9 +160,9 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     const clock = fakeClock();
     const s = await b.open({ now: clock.now });
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const a = await s.createTask(org.id, { title: "a", definition: DEF, goal: GOAL, attachments: ATT });
+    const a = await s.createTask(org.id, { title: "a", definition: DEF, initiative: GOAL, attachments: ATT });
     clock.advance(1000);
-    await s.createTask(org.id, { title: "b", definition: DEF, goal: GOAL, attachments: ATT });
+    await s.createTask(org.id, { title: "b", definition: DEF, initiative: GOAL, attachments: ATT });
     await s.snooze(a.id, new Date(clock.now().getTime() + 3600_000).toISOString());
 
     let q = await s.inboxQueue(org.id);

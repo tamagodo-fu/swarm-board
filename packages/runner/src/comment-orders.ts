@@ -40,7 +40,7 @@ interface Order {
 const promptFor = (task: Task, comment: string, projects: string[]) => `Read one comment the person wrote when archiving or rejecting a task on their task board.
 The board is swarm-board: AI agents work on the tasks; triage drafts each task's definition, size and splits.
 Besides the reason for dropping this task, the comment may hold instructions that reach further:
-- "system": feedback on how swarm-board itself works (triage, splitting, goals, agents, skills, prompts).
+- "system": feedback on how swarm-board itself works (triage, splitting, initiatives, agents, skills, prompts).
 - "other": an instruction or hint for other work than this task (merge it into another task, do it another way…).
 Pick out only those instructions. Words that only explain why this task is dropped are not orders.
 Write each order in Japanese: "title" (one line, what to do) and "instruction" (what the person asked, faithfully).

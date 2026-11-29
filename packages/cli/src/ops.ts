@@ -1,11 +1,15 @@
 // Operations shared by the CLI and the MCP server. Each returns plain JSON-able values.
 import {
+  progressOf,
   STATE_NAMES,
   SwarmBoardError,
   type Ask,
   type Attachment,
   type AskKind,
   type HumanAction,
+  type InitiativeInput,
+  type InitiativePatch,
+  type InitiativeUpdateInput,
   type Org,
   type Priority,
   type RunRef,
@@ -56,7 +60,7 @@ export async function resolveOrg({ store, org }: OpsContext): Promise<Org> {
 export interface ListInput {
   states?: StateName[];
   project?: string;
-  goal?: string;
+  initiative?: string;
   delegate?: string;
   includeCanceled?: boolean;
 }
@@ -272,7 +276,7 @@ export interface CreateInput {
   priority?: Priority;
   dueDate?: string;
   project?: string;
-  goal?: string;
+  initiative?: string;
   delegate?: string;
   labels?: string[];
   outcome?: string;
@@ -288,6 +292,7 @@ export interface CreateInput {
 export async function createTask(ctx: OpsContext, input: CreateInput, { byAgent = false } = {}) {
   const org = await resolveOrg(ctx);
   const { outcome, acceptance, deliverableForm, parent, ...rest } = input;
+  if (rest.initiative && !(await ctx.store.getInitiative(org.id, rest.initiative))) throw new SwarmBoardError("not_found", `initiative ${rest.initiative} not found`);
   const definition = outcome || acceptance?.length || deliverableForm
     ? { outcome: outcome ?? "", acceptance: acceptance ?? [], deliverableForm: deliverableForm ?? "" }
     : null;
@@ -313,18 +318,78 @@ export async function redefine(ctx: OpsContext, task: string, agent: string, inp
   return updated;
 }
 
-// ---------- goals / inbox / orgs ----------
+// ---------- initiatives ----------
 
-export async function listGoals(ctx: OpsContext) {
+export async function listInitiatives(ctx: OpsContext) {
   const org = await resolveOrg(ctx);
-  return ctx.store.listGoals(org.id);
+  return ctx.store.listInitiatives(org.id);
 }
 
-export async function getGoal(ctx: OpsContext, key: string) {
-  const goal = (await listGoals(ctx)).find((g) => g.key === key);
-  if (!goal) throw new SwarmBoardError("not_found", `goal ${key} not found`);
-  return goal;
+async function mustInitiative(ctx: OpsContext, key: string) {
+  const org = await resolveOrg(ctx);
+  const initiative = await ctx.store.getInitiative(org.id, key);
+  if (!initiative) throw new SwarmBoardError("not_found", `initiative ${key} not found`);
+  return initiative;
 }
+
+/** The initiative with its posted updates, and how far its tasks are. */
+export async function getInitiative(ctx: OpsContext, key: string) {
+  const initiative = await mustInitiative(ctx, key);
+  const updates = await ctx.store.listInitiativeUpdates(initiative.orgId, key);
+  const tasks = await ctx.store.listTasks(initiative.orgId, { initiative: key });
+  return { ...initiative, progress: progressOf(tasks), updates };
+}
+
+export async function createInitiative(ctx: OpsContext, input: InitiativeInput) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.createInitiative(org.id, input);
+}
+
+export async function updateInitiative(ctx: OpsContext, key: string, patch: InitiativePatch) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.updateInitiative(org.id, key, patch);
+}
+
+export async function postInitiativeUpdate(ctx: OpsContext, key: string, input: InitiativeUpdateInput) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.postInitiativeUpdate(org.id, key, input);
+}
+
+export async function listInitiativeDrafts(ctx: OpsContext) {
+  const org = await resolveOrg(ctx);
+  return ctx.store.listInitiativeDrafts(org.id);
+}
+
+/** The initiative's oldest pending draft (a week left undecided stays behind the next ones). */
+async function draftOf(ctx: OpsContext, key: string) {
+  const draft = (await listInitiativeDrafts(ctx)).find((d) => d.initiativeKey === key);
+  if (!draft) throw new SwarmBoardError("not_found", `no draft waits for ${key}`);
+  return draft;
+}
+
+export async function approveInitiativeDraft(ctx: OpsContext, key: string, edits: Partial<InitiativeUpdateInput> = {}) {
+  return ctx.store.approveInitiativeDraft((await draftOf(ctx, key)).id, edits);
+}
+
+/** Every pending draft as it is, oldest first. */
+export async function approveAllInitiativeDrafts(ctx: OpsContext) {
+  const posted = [];
+  for (const d of await listInitiativeDrafts(ctx)) posted.push(await ctx.store.approveInitiativeDraft(d.id));
+  return posted;
+}
+
+export async function rejectInitiativeDraft(ctx: OpsContext, key: string, comment?: string) {
+  return ctx.store.rejectInitiativeDraft((await draftOf(ctx, key)).id, comment);
+}
+
+/** The task's own initiative (it wins over the project's); null takes it off. */
+export async function assignInitiative(ctx: OpsContext, task: string, key: string | null) {
+  const t = await getTask(ctx, task);
+  if (key && !(await ctx.store.getInitiative(t.orgId, key))) throw new SwarmBoardError("not_found", `initiative ${key} not found`);
+  return ctx.store.updateTask(t.id, { initiative: key });
+}
+
+// ---------- inbox / orgs ----------
 
 export async function inboxNext(ctx: OpsContext) {
   const org = await resolveOrg(ctx);

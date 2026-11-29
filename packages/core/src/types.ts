@@ -25,7 +25,7 @@ export interface Actor {
   name: string;
 }
 
-// ---------- org / project / goal / agent ----------
+// ---------- org / project / initiative / agent ----------
 
 export interface Org {
   id: string;
@@ -43,26 +43,82 @@ export interface Project {
   createdAt: string;
 }
 
-export type GoalType = "Objective" | "Key Result";
-/** Read-only copy of an OKR item from the SSoT yaml. */
-export interface Goal {
+/** Linear's Initiative statuses. */
+export type InitiativeStatus = "Proposed" | "Planned" | "Active" | "Completed" | "Canceled";
+export type InitiativeHealth = "onTrack" | "atRisk" | "offTrack";
+
+/**
+ * Linear's Initiative. Made here, or imported from outside: an imported one is read-only and has no status or
+ * health of its own (they are kept where it comes from). Its updates still say how the work on this board is going.
+ */
+export interface Initiative {
   orgId: string;
-  /** `<team>/<id>` exactly as in the yaml, e.g. "example-company/KR1-1". */
+  /** Unique in the org: "IN-<n>" when made here, the source's own key when imported. */
   key: string;
-  type: GoalType;
-  /** Key Result kind from the yaml: "aspirational" | "committed" | "linked" (null for Objectives). */
-  kind: string | null;
+  name: string;
+  description: string;
+  owner: string | null;
+  /** Null for imported ones. */
+  status: InitiativeStatus | null;
+  /** YYYY-MM-DD */
+  targetDate: string | null;
   parentKey: string | null;
-  objectiveKey: string | null;
-  statement: string;
-  milestone: string | null;
-  /** Where it was read from (file path / URL). */
-  source: string;
-  /** Version marker of the source (hash, commit, updated date…). */
-  version: string | null;
-  syncedAt: string;
+  /** Project names: their tasks belong to it, unless a task names an initiative itself. */
+  projects: string[];
+  imported: boolean;
+  /** Imported, and the last import no longer had its key. */
+  missingSince: string | null;
+  /** The latest update's health; null = no update, or imported. */
+  health: InitiativeHealth | null;
+  latestUpdate: InitiativeUpdate | null;
+  createdAt: string;
+  updatedAt: string;
 }
-export type GoalInput = Omit<Goal, "orgId" | "syncedAt">;
+export interface InitiativeInput {
+  name: string;
+  description?: string;
+  owner?: string | null;
+  /** Default "Planned". */
+  status?: InitiativeStatus;
+  targetDate?: string | null;
+  parentKey?: string | null;
+  projects?: string[];
+}
+export type InitiativePatch = Partial<InitiativeInput>;
+/** One entry of what the import command prints. */
+export interface ImportedInitiative {
+  key: string;
+  name: string;
+  description?: string | null;
+  owner?: string | null;
+  targetDate?: string | null;
+  parentKey?: string | null;
+}
+export interface InitiativeChange {
+  field: "status" | "owner" | "targetDate";
+  from: string | null;
+  to: string | null;
+}
+export interface InitiativeUpdate {
+  id: string;
+  orgId: string;
+  initiativeKey: string;
+  health: InitiativeHealth;
+  body: string;
+  /** A draft waits for the person; only posted ones are updates of the initiative. */
+  state: "draft" | "posted" | "rejected";
+  author: Actor;
+  /** The person's words when they rejected the draft. */
+  comment: string | null;
+  /** What changed since the previous posted update (set when posted). */
+  changes: InitiativeChange[];
+  createdAt: string;
+  postedAt: string | null;
+}
+export interface InitiativeUpdateInput {
+  health: InitiativeHealth;
+  body: string;
+}
 
 export interface Agent {
   id: string;
@@ -223,8 +279,8 @@ export interface Task {
   assignee: string | null;
   /** Agent the work is delegated to. */
   delegate: string | null;
-  /** Goal key (required to leave Triage). */
-  goal: string | null;
+  /** The initiative named on the task itself; it wins over the project's (see `initiativesOf`). */
+  initiative: string | null;
   /** Project name (= repository directory name). */
   project: string | null;
   labels: string[];
@@ -274,7 +330,7 @@ export interface TaskInput {
   dueDate?: string | null;
   assignee?: string | null;
   delegate?: string | null;
-  goal?: string | null;
+  initiative?: string | null;
   /** Project name; created in the org if it does not exist. */
   project?: string | null;
   labels?: string[];
@@ -286,7 +342,7 @@ export interface TaskInput {
   state?: Extract<StateName, "Triage" | "Backlog" | "Todo">;
 }
 /**
- * Migration input. Any state is accepted and the Todo gate (definition/goal/attachment) is not applied.
+ * Migration input. Any state is accepted and the Todo gate (definition/attachment) is not applied.
  * Importing the same `externalId` again updates that task instead of creating another.
  * Omitted fields keep their current value on re-import.
  */
@@ -308,7 +364,8 @@ export type TaskPatch = Partial<Omit<TaskInput, "state">>;
 export interface TaskFilter {
   states?: StateName[];
   project?: string;
-  goal?: string;
+  /** Tasks of this initiative (named on the task, or through its project). */
+  initiative?: string;
   delegate?: string;
   includeCanceled?: boolean;
 }
@@ -345,7 +402,7 @@ export type EventType =
   | "relation_removed"
   | "undo"
   | "imported"
-  | "goals_synced"
+  | "initiative_changed"
   | "org_message"
   | "stopped";
 
@@ -505,7 +562,6 @@ export type ErrorCode =
   | "validation"
   | "invalid_transition"
   | "missing_definition"
-  | "missing_goal"
   | "blocked"
   | "lease_held"
   | "lease_not_held"
@@ -542,7 +598,7 @@ export interface Store {
   readonly backend: "sqlite" | "postgres";
   close(): Promise<void>;
 
-  // orgs / projects / agents / goals
+  // orgs / projects / agents / initiatives
   createOrg(input: { key: string; name: string }): Promise<Org>;
   getOrg(idOrKey: string): Promise<Org | null>;
   listOrgs(): Promise<Org[]>;
@@ -550,9 +606,28 @@ export interface Store {
   listProjects(orgId: string): Promise<Project[]>;
   registerAgent(orgId: string, input: { name: string; kind?: string; config?: Record<string, unknown> }): Promise<Agent>;
   listAgents(orgId: string): Promise<Agent[]>;
-  /** Replace-by-key sync from the SSoT. Goals missing from `goals` but with the same `source` are removed. */
-  syncGoals(orgId: string, source: string, goals: GoalInput[]): Promise<Goal[]>;
-  listGoals(orgId: string): Promise<Goal[]>;
+  listInitiatives(orgId: string): Promise<Initiative[]>;
+  getInitiative(orgId: string, key: string): Promise<Initiative | null>;
+  createInitiative(orgId: string, input: InitiativeInput, actor?: Actor): Promise<Initiative>;
+  /** Refused for imported ones. */
+  updateInitiative(orgId: string, key: string, patch: InitiativePatch, actor?: Actor): Promise<Initiative>;
+  /**
+   * Upsert by key from outside. Imported keys not in `items` are marked missing, never deleted.
+   * `skipped`: keys already used by an initiative made here.
+   */
+  importInitiatives(orgId: string, items: ImportedInitiative[]): Promise<{ skipped: string[] }>;
+  /** Posted updates, newest first (the week it is about); without `key`, the whole org's. */
+  listInitiativeUpdates(orgId: string, key?: string): Promise<InitiativeUpdate[]>;
+  postInitiativeUpdate(orgId: string, key: string, input: InitiativeUpdateInput, actor?: Actor): Promise<InitiativeUpdate>;
+  /** Adds a draft; earlier ones that still wait stay. */
+  draftInitiativeUpdate(orgId: string, key: string, input: InitiativeUpdateInput, actor: Actor): Promise<InitiativeUpdate>;
+  /** Pending drafts, oldest first. */
+  listInitiativeDrafts(orgId: string): Promise<InitiativeUpdate[]>;
+  /** Draft → posted, with the person's corrections. */
+  approveInitiativeDraft(draftId: string, edits?: Partial<InitiativeUpdateInput>): Promise<InitiativeUpdate>;
+  rejectInitiativeDraft(draftId: string, comment?: string): Promise<InitiativeUpdate>;
+  /** One update or draft in any state; null when there is none with the id. */
+  getInitiativeUpdate(id: string): Promise<InitiativeUpdate | null>;
 
   // tasks
   createTask(orgId: string, input: TaskInput, actor?: Actor): Promise<Task>;
@@ -642,6 +717,6 @@ export interface Store {
   listOrgMessages(orgId: string, opts?: { afterSeq?: number }): Promise<OrgMessage[]>;
 
   // change feed
-  /** The org's latest event number. It grows on every change in the org (tasks, asks, effects, goals, conversation). */
+  /** The org's latest event number. It grows on every change in the org (tasks, asks, effects, initiatives, conversation). */
   latestSeq(orgId: string): Promise<number>;
 }

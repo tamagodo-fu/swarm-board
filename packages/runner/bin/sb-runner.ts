@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // The resident runner (launchd keeps it alive). Every interval, for each org:
 // return expired tasks, relay late answers, start claimable tasks, and wake the secretary on changes.
-// Goals are re-read from the OKR yaml hourly. Then the decision loop: once a day the decision rules are distilled per project. In an org with
+// Initiatives are imported (initiatives.import.command) at start and hourly. Then the decision loop: once a day the decision rules are distilled per project. In an org with
 // decisionsProposal on, on Monday morning (Japan time) the week's candidates for gbrain decisions/ are filed as one Triage task.
 //
 //   sb-runner [--org EX]... [--once] [--decision-loop]
 //   sb-runner [--org EX]... --rescore   judge every Triage task without a priority once, then exit
 //   sb-runner [--org EX]... --reshape [--dry-run] [--limit N] [--only EX-1,EX-2]
-//                                        shape every Triage / Backlog task once (size, Goal, acceptance, priority,
+//                                        shape every Triage / Backlog task once (size, Initiative, acceptance, priority,
 //                                        pane model), then exit; --dry-run only prints what it would do
 //   sb-runner [--org DEN]... --judgment-eval [--days 28] [--model haiku] [--skill DIR] [--label current]
 //                                        judge the last days' answer key again with the judgement skill, save the
@@ -24,7 +24,10 @@
 //   intake      { person: { name, email, github, aliases }, project, model, githubRepo, legacyStateFile,
 //                 sources: { gmail, github, appleNotes, drive, calendar, gemini } }  (docs/intake-sources.md)
 //                                                             to-dos per source → Triage (Gmail / GitHub / Gemini notes hourly, the rest daily)
-//   oneonone    { enabled, hour, model, goal, project }       weekdays 18:00 (Japan): the 1:1 brief task
+//   oneonone    { enabled, hour, model, initiative, project } weekdays 18:00 (Japan): the 1:1 brief task
+//   initiatives { import: { command }, updates: { enabled, model, hour } }
+//                                                             command prints initiatives as JSON; Sundays 18:00 (Japan;
+//                                                             updates.hour) each one's weekly update is drafted for you
 //   autoClose   { enabled, hours, limit, model }              12:00 / 19:00 (Japan): close tasks found finished outside
 //   shapingReview { enabled, hour, model }                    Wednesdays (Japan): grade the week's triage
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
@@ -45,13 +48,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openStoreFromEnv } from "@swarm-board/guard";
-import { syncOrgGoals } from "@swarm-board/goals";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
   claudeDecisionProposer,
   createBackground,
   createDecisionLoop,
   createDelivery,
+  createInitiativeImport,
   createRunner,
   createTriage,
   claudeAsk,
@@ -186,22 +189,18 @@ async function main() {
       slackIntake: jobs.slackIntake,
       intakes: jobs.intakes,
       oneonone: jobs.oneonone,
+      initiativeDrafts: jobs.initiativeDrafts,
       shapingReview: jobs.shapingReview,
       commentOrders: jobs.commentOrders,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
       log: (m) => log(`[${key}] ${m}`),
     });
-    // Goals: re-read the OKR yaml (the SSoT, read-only) at start and then hourly, so a new team's yaml shows up.
-    let goalsAt = 0;
-    const syncGoals = async () => {
-      if (!orgsDir || Date.now() - goalsAt < 3_600_000) return;
-      goalsAt = Date.now();
-      const org = await store.getOrg(key);
-      const synced = org ? await syncOrgGoals(store, org.id, join(orgsDir, key.toLowerCase())).catch((e: unknown) => (log(`[${key}] ALERT goals sync: ${e instanceof Error ? e.message : String(e)}`), null)) : null;
-      if (synced) log(`[${key}] goals: ${synced.length} synced`);
-    };
+    const command = cfg.initiatives?.import?.command;
+    const initiativeImport = command && orgsDir
+      ? createInitiativeImport({ store, org: key, env, command, cwd: join(orgsDir, key.toLowerCase()), onAlert: (m) => log(`[${key}] ALERT ${m}`), log: (m) => log(`[${key}] ${m}`) })
+      : null;
     return async () => {
-      await syncGoals();
+      await initiativeImport?.tick();
       const r = await runner.tick();
       if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length) log(`[${key}] ${JSON.stringify(r)}`);
       if (!r.stopped) {

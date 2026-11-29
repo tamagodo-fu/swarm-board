@@ -21,7 +21,7 @@ describe.each(backends)("state transitions ($name)", (b) => {
 
     await expect(s.act(t.id, "go", { actor: { kind: "system", name: "triage" } })).rejects.toMatchObject({ code: "missing_definition" });
     await s.updateTask(t.id, { definition: DEF });
-    // A Goal and a source attachment are optional: the person's go is respected.
+    // An initiative and a source attachment are optional: the person's go is respected.
     const approved = await s.act(t.id, "go");
     expect(approved.state.name).toBe("Todo");
     const types = (await s.listEvents(t.id)).map((e) => e.type);
@@ -42,15 +42,15 @@ describe.each(backends)("state transitions ($name)", (b) => {
   it_("moves Backlog → Todo and creates in Todo without a source attachment", async () => {
     const s = await b.open();
     const org = await setup(s);
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: GOAL, state: "Backlog" });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: GOAL, state: "Backlog" });
     expect((await s.move(t.id, "Todo")).state.name).toBe("Todo");
-    expect((await s.createTask(org.id, { title: "y", definition: DEF, goal: GOAL, state: "Todo" })).state.name).toBe("Todo");
+    expect((await s.createTask(org.id, { title: "y", definition: DEF, initiative: GOAL, state: "Todo" })).state.name).toBe("Todo");
   });
 
   it_("go with a comment on Triage still approves and keeps the comment as the instruction", async () => {
     const s = await b.open();
     const org = await setup(s);
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: GOAL, attachments: ATT });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: GOAL, attachments: ATT });
     const after = await s.act(t.id, "go", { comment: "use the 11/22 chart" });
     expect(after.state.name).toBe("Todo");
     const ev = (await s.listEvents(t.id)).find((e) => e.type === "approved_definition");
@@ -60,7 +60,7 @@ describe.each(backends)("state transitions ($name)", (b) => {
   it_("archives and restores, with the timestamps of each", async () => {
     const s = await b.open();
     const org = await setup(s);
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: GOAL, attachments: ATT });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: GOAL, attachments: ATT });
     expect((await s.move(t.id, "Backlog")).state.name).toBe("Backlog");
     expect((await s.move(t.id, "Todo")).state.name).toBe("Todo");
     const canceled = await s.move(t.id, "Canceled");
@@ -75,7 +75,7 @@ describe.each(backends)("state transitions ($name)", (b) => {
   it_("reject on Triage sends the definition back to the agent (drafting)", async () => {
     const s = await b.open();
     const org = await setup(s);
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: GOAL, attachments: ATT });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: GOAL, attachments: ATT });
     expect(t.drafting).toBe(false);
     const r = await s.act(t.id, "reject", { comment: "wrong audience" });
     expect(r.state.name).toBe("Triage");

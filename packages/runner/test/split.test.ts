@@ -10,13 +10,13 @@ const children = [
 ];
 
 async function proposed(w: World) {
-  await w.store.syncGoals(w.org.id, "okr.yaml", [
-    { key: KR, type: "Key Result", kind: "committed", parentKey: null, objectiveKey: null, statement: "s", milestone: null, source: "okr.yaml", version: null },
+  await w.store.importInitiatives(w.org.id, [
+    { key: KR, name: "s" },
   ]);
   const t = await w.store.createTask(w.org.id, { title: "次の製品の形の設計をする", project: "legal-app", attachments: [{ url: "https://e.com/1", title: "依頼" }] });
   w.fakes.reply("claude", "-p", {
     contains: "次の製品の形",
-    stdout: JSON.stringify({ type: "result", result: JSON.stringify({ size: "split", goal: KR, children, definition: DEF, priority: 2, work: "complex-doc", reason: "r" }) }),
+    stdout: JSON.stringify({ type: "result", result: JSON.stringify({ size: "split", initiative: KR, children, definition: DEF, priority: 2, work: "complex-doc", reason: "r" }) }),
   });
   await createTriage({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state` }).draft();
   return t;
@@ -44,7 +44,7 @@ describe("split: sub-tasks are filed only when the person goes the parent", () =
     expect(filed).toEqual([{ parent: t.identifier, children: ["EX-2", "EX-3"] }]);
     expect(parent).toMatchObject({ state: { name: "Backlog" }, labels: ["split-parent"] });
     const kids = await Promise.all(parent.children.map((id) => w.store.getTask(id)));
-    expect(kids.map((k) => [k!.title, k!.state.name, k!.goal, k!.project])).toEqual([
+    expect(kids.map((k) => [k!.title, k!.state.name, k!.initiative, k!.project])).toEqual([
       ["競合 3 社の比較表", "Todo", KR, "legal-app"],
       ["製品の形の案を 2 つ書く", "Todo", KR, "legal-app"],
     ]);
@@ -66,7 +66,7 @@ describe("split: sub-tasks are filed only when the person goes the parent", () =
     expect(await splits(w).tick()).toEqual([]);
   });
 
-  it("files the children ready to start even when the parent has no Goal (the person's go already approved them)", async () => {
+  it("files the children ready to start even when the parent has no Initiative (the person's go already approved them)", async () => {
     const w = await world();
     const t = await w.store.createTask(w.org.id, { title: "次の製品の形の設計をする", project: "legal-app", attachments: [{ url: "https://e.com/1", title: "依頼" }] });
     w.fakes.reply("claude", "-p", {

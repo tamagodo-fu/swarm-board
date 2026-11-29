@@ -3,38 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openSqliteStore } from "../src/index.ts";
-import type { GoalInput } from "../src/types.ts";
 import { ATT, backends } from "./support/backends.ts";
-
-const SRC = "example-hub/docs/okr/okr-example-company.yaml";
-const goals: GoalInput[] = [
-  { key: "example-company/O1", type: "Objective", kind: null, parentKey: null, objectiveKey: null, statement: "O1", milestone: null, source: SRC, version: "a1" },
-  {
-    key: "example-company/KR1-1",
-    type: "Key Result",
-    kind: "committed",
-    parentKey: "example-company/O1",
-    objectiveKey: "example-company/O1",
-    statement: "KR1-1",
-    milestone: "2027-03",
-    source: SRC,
-    version: "a1",
-  },
-];
 
 describe.each(backends)("catalog and task fields ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
-
-  it_("syncs goals as a read-only copy keyed by <team>/<id>; removed ones disappear", async () => {
-    const s = await b.open();
-    const org = await s.createOrg({ key: "EX", name: "Example" });
-    await s.syncGoals(org.id, SRC, goals);
-    const after = await s.syncGoals(org.id, SRC, [{ ...goals[1]!, statement: "KR1-1 v2", version: "a2" }]);
-    expect(after).toHaveLength(1);
-    expect(after[0]).toMatchObject({ key: "example-company/KR1-1", type: "Key Result", kind: "committed", statement: "KR1-1 v2", milestone: "2027-03" });
-    const other = await s.createOrg({ key: "PER", name: "Personal" });
-    expect(await s.listGoals(other.id)).toEqual([]);
-  });
 
   it_("keeps Linear-shaped fields, projects by directory name, and parent/children", async () => {
     const s = await b.open();
@@ -48,7 +20,7 @@ describe.each(backends)("catalog and task fields ($name)", (b) => {
       dueDate: "2026-11-30",
       assignee: "you",
       delegate: "claude-code",
-      goal: "example-company/KR1-1",
+      initiative: "example-company/KR1-1",
       project: "example-hub",
       labels: ["slack"],
       parentId: parent.id,
@@ -102,7 +74,7 @@ describe.each(backends)("catalog and task fields ($name)", (b) => {
     const t = await s.createTask(org.id, {
       title: "x",
       definition: { outcome: "o", acceptance: [], deliverableForm: "f" },
-      goal: "g/1",
+      initiative: "g/1",
       attachments: ATT,
       state: "Todo",
     });

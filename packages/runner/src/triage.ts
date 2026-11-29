@@ -1,13 +1,13 @@
 // Triage (worker J): drafts the definition of tasks nobody defined, and judges their importance.
 // Medium and up go to the Inbox; Low goes to Backlog without asking. The reason stays in the history.
 import { loadOrgJudgment } from "./judgment-skill.ts";
-import type { Actor, Definition, Priority, Store, Task, TaskEvent } from "@swarm-board/core";
+import { initiativeKeyOf, type Actor, type Definition, type Priority, type Store, type Task, type TaskEvent } from "@swarm-board/core";
 import { PROPOSAL_LABEL } from "@swarm-board/cli";
 import { isSplitParent } from "./split.ts";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { parseJsonReply } from "./llm.ts";
-import { triagePrompt } from "./triage-prompt.ts";
+import { openInitiatives, triagePrompt } from "./triage-prompt.ts";
 import { humanLines, LABELS, MAX_HUMAN_LINES, paneLines, parseDefinition, parseShape, saveSplit, splitLines, type Shape } from "./shape.ts";
 
 export interface TriageOptions {
@@ -30,7 +30,7 @@ export interface Judged {
   priority: Priority;
   backlog: boolean;
   size: Shape["size"];
-  goal: string | null;
+  initiative: string | null;
 }
 
 const TRIAGE: Actor = { kind: "system", name: "triage" };
@@ -68,7 +68,7 @@ interface Verdict {
   routeReason: string;
 }
 
-function parseVerdict(text: string, needsDefinition: boolean, keyResults: readonly string[]): Verdict {
+function parseVerdict(text: string, needsDefinition: boolean, initiativeKeys: readonly string[]): Verdict {
   const r = parseJsonReply(text);
   const p = r.priority;
   if (p !== 1 && p !== 2 && p !== 3 && p !== 4) throw new Error(`priority must be 1-4, got ${JSON.stringify(p)}`);
@@ -77,7 +77,7 @@ function parseVerdict(text: string, needsDefinition: boolean, keyResults: readon
   const definition = parseDefinition(r.definition);
   if (needsDefinition && !definition) throw new Error("no usable definition in the reply");
   const routeReason = typeof r.routeReason === "string" ? cut(r.routeReason.split("\n")[0]!, MAX.reason) : "";
-  return { definition, priority: p, reason, shape: parseShape(r, keyResults), route: r.route === "just-do" && routeReason ? "just-do" : "define", routeReason };
+  return { definition, priority: p, reason, shape: parseShape(r, initiativeKeys), route: r.route === "just-do" && routeReason ? "just-do" : "define", routeReason };
 }
 
 /** The gate's own Triage → Todo moves are logged with this opening (it also marks "already skipped once"). */
@@ -115,32 +115,33 @@ export function createTriage(opts: TriageOptions) {
   /** Null when the task changed while the model was thinking (the next tick looks again). */
   async function judge(task: Task, pass: Pass = {}): Promise<Judged | null> {
     const rules = opts.rulesSearch ? await opts.rulesSearch(`${task.title}\n${task.description}`).catch(() => null) : null;
-    const goals = await store.listGoals(task.orgId);
+    const initiatives = await store.listInitiatives(task.orgId);
     const events = await store.listEvents(task.id);
     // A reshape drafts the definition again in the new form, unless the person wrote or approved it.
     const needsDefinition = task.drafting || !task.definition || (!!pass.redraft && !personSet(events, "definition"));
     const keepPriority = !!pass.redraft && personSet(events, "priority");
-    const prompt = triagePrompt(task, events, goals, rules, now().toISOString().slice(0, 10), needsDefinition, loadOrgJudgment(opts.env, (await org()).key));
+    const prompt = triagePrompt(task, events, initiatives, rules, now().toISOString().slice(0, 10), needsDefinition, loadOrgJudgment(opts.env, (await org()).key));
     // No tools at all: the task text comes from outside (Slack, mail, an external tracker) and must not steer the model into reading files.
-    const keyResults = goals.filter((g) => g.type === "Key Result").map((g) => g.key);
+    const keys = openInitiatives(initiatives).map((i) => i.key);
     const ask = (model?: string) => claudeOnce(prompt, { env: opts.env, cwd: opts.stateDir, tools: [], allowedTools: [], noMcp: true, model });
     // A small model drops fields of the long reply for large tasks (splits); the retry goes to a larger model.
     const v = await ask(opts.model)
-      .then((text) => parseVerdict(text, needsDefinition, keyResults))
-      .catch(async () => parseVerdict(await ask(RETRY_MODEL), needsDefinition, keyResults));
+      .then((text) => parseVerdict(text, needsDefinition, keys))
+      .catch(async () => parseVerdict(await ask(RETRY_MODEL), needsDefinition, keys));
     const current = await store.getTask(task.id);
     if (!current || current.version !== task.version || current.state.name !== task.state.name) return null;
-    return apply(task, keepPriority ? { ...v, priority: task.priority as Verdict["priority"] } : v, needsDefinition, !!pass.dryRun, keepPriority, !!pass.redraft);
+    return apply(task, initiativeKeyOf(task, initiatives), keepPriority ? { ...v, priority: task.priority as Verdict["priority"] } : v, needsDefinition, !!pass.dryRun, keepPriority, !!pass.redraft);
   }
 
-  async function apply(task: Task, v: Verdict, needsDefinition: boolean, dryRun: boolean, personsPriority: boolean, redraft: boolean): Promise<Judged> {
+  async function apply(task: Task, own: string | null, v: Verdict, needsDefinition: boolean, dryRun: boolean, personsPriority: boolean, redraft: boolean): Promise<Judged> {
     const { shape } = v;
-    const goal = task.goal ?? shape.goal;
+    // the task's own initiative, or its project's, stays
+    const initiative = own ?? shape.initiative;
     // A chore is High or Urgent only when its due date is near or someone outside / an executive is waiting.
-    const capped = !personsPriority && !goal && v.priority <= 2 && !shape.highBecause;
+    const capped = !personsPriority && !initiative && v.priority <= 2 && !shape.highBecause;
     const priority: Priority = capped ? 3 : v.priority;
     const toBacklog = priority === 4 ? "Low なので聞かずに Backlog へ" : shape.size === "batch" && priority >= 3 ? `雑務(${shape.batchKind})なので束にまとめ、1 日 1 回まとめて見せる` : null;
-    const judged = { task: task.identifier, priority, backlog: !!toBacklog, size: shape.size, goal };
+    const judged = { task: task.identifier, priority, backlog: !!toBacklog, size: shape.size, initiative };
     if (dryRun) return judged;
     const definition = needsDefinition ? v.definition : task.definition;
     const bundled = shape.size === "batch" && priority >= 3;
@@ -155,15 +156,15 @@ export function createTriage(opts: TriageOptions) {
       {
         priority,
         ...(needsDefinition ? { definition: v.definition } : {}),
-        ...(!task.goal && shape.goal ? { goal: shape.goal } : {}),
+        ...(!own && shape.initiative ? { initiative: shape.initiative } : {}),
         ...(add.length ? { labels: [...task.labels, ...add] } : {}),
       },
       TRIAGE,
     );
     if (shape.size === "split") saveSplit(opts.stateDir, task.id, shape.children);
     const lines = [
-      `重要度: ${LABEL[priority]} — ${v.reason}${capped ? `(Goal なしで、期限も迫らず社外・役員も待っていないので ${LABEL[v.priority]} ではなく Medium)` : ""}`,
-      goal ? `Goal: ${goal}` : "Goal なし(雑務)",
+      `重要度: ${LABEL[priority]} — ${v.reason}${capped ? `(Initiative なしで、期限も迫らず社外・役員も待っていないので ${LABEL[v.priority]} ではなく Medium)` : ""}`,
+      initiative ? `Initiative: ${initiative}` : "Initiative なし(雑務)",
       ...(candidate ? [`人が判断する行が ${MAX_HUMAN_LINES + 1} 行以上あるので、分割の候補`] : []),
       ...(shape.size === "split" ? [splitLines(shape.children)] : []),
     ];
@@ -222,7 +223,7 @@ export function createTriage(opts: TriageOptions) {
       return judgeAll(triage.filter((t) => t.priority === 0 && judgeable(t)).sort(byUrgency));
     },
     /**
-     * One pass of the shaping (size, Goal, acceptance in two kinds, priority, pane model) over every Triage and
+     * One pass of the shaping (size, Initiative, acceptance in two kinds, priority, pane model) over every Triage and
      * Backlog task, drafted or not. A definition or priority the person set stays. `dryRun` writes nothing.
      */
     async reshape(o: { dryRun?: boolean; limit?: number; only?: string[] } = {}): Promise<Judged[]> {

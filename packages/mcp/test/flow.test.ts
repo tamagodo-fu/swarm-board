@@ -7,7 +7,6 @@ describe("swarm-board MCP — agent flow", () => {
     const created = await call("tasks_create", {
       title: "reply to legal",
       state: "Todo",
-      goal: READY.goal,
       outcome: "a reply",
       acceptance: ["names the owner"],
       deliverableForm: "slack reply",

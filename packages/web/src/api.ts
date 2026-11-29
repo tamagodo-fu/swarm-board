@@ -1,17 +1,18 @@
 // Thin client for @swarm-board/server.
-import type { Goal, HumanAction, InboxItem, Org, OrgMessage, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
+import type { HumanAction, InboxItem, Initiative, InitiativeInput, InitiativePatch, InitiativeUpdate, InitiativeUpdateInput, Org, OrgMessage, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
 
 export interface OrgRow extends Org {
   waiting: number;
 }
-export interface Summary {
+export interface Pulse {
   from: string;
   to: string;
   done: number;
   doneWithoutFeedback: number;
   feedbackRate: number | null;
   handoffs: number;
-  projects: Array<{ project: string; goals: string[]; triage: number; inProgress: number; inReview: number; done: number }>;
+  updates: InitiativeUpdate[];
+  completions: Array<{ from: string; done: number }>;
 }
 
 /** The runner's word on a task that waits to start or runs (GET /api/orgs/:org/starts). */
@@ -41,26 +42,35 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 const o = (org: string) => `/api/orgs/${encodeURIComponent(org)}`;
 const t = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
+const i = (org: string, key: string) => `${o(org)}/initiatives/${encodeURIComponent(key)}`;
+const draft = (id: string) => `/api/initiative-drafts/${encodeURIComponent(id)}`;
 
 export const api = {
   orgs: () => req<OrgRow[]>("GET", "/api/orgs"),
   tasks: (org: string) => req<Task[]>("GET", `${o(org)}/tasks`),
   inbox: (org: string) => req<InboxItem[]>("GET", `${o(org)}/inbox`),
-  goals: (org: string) => req<Goal[]>("GET", `${o(org)}/goals`),
+  initiatives: (org: string) => req<Initiative[]>("GET", `${o(org)}/initiatives`),
+  initiative: (org: string, key: string) => req<{ initiative: Initiative; updates: InitiativeUpdate[] }>("GET", i(org, key)),
+  createInitiative: (org: string, input: InitiativeInput) => req<Initiative>("POST", `${o(org)}/initiatives`, input),
+  updateInitiative: (org: string, key: string, patch: InitiativePatch) => req<Initiative>("PATCH", i(org, key), patch),
+  postUpdate: (org: string, key: string, input: InitiativeUpdateInput) => req<InitiativeUpdate>("POST", `${i(org, key)}/updates`, input),
+  drafts: (org: string) => req<InitiativeUpdate[]>("GET", `${o(org)}/initiative-drafts`),
+  approveDraft: (id: string, edits: Partial<InitiativeUpdateInput> = {}) => req<InitiativeUpdate>("POST", `${draft(id)}/approve`, edits),
+  rejectDraft: (id: string, comment?: string) => req<InitiativeUpdate>("POST", `${draft(id)}/reject`, { comment }),
   projects: (org: string) => req<Project[]>("GET", `${o(org)}/projects`),
-  summary: (org: string) => req<Summary>("GET", `${o(org)}/summary`),
+  pulse: (org: string) => req<Pulse>("GET", `${o(org)}/pulse`),
   conversation: (org: string) => req<OrgMessage[]>("GET", `${o(org)}/conversation`),
   task: (id: string) => req<{ task: Task; events: TaskEvent[] }>("GET", t(id)),
   starts: (org: string) => req<Record<string, StartRow>>("GET", `${o(org)}/starts`),
   now: (id: string) => req<Task>("POST", `${t(id)}/now`),
   undo: (org: string) => req<unknown>("POST", `${o(org)}/undo`),
-  createTask: (org: string, input: { title: string; url: string; project?: string | null; goal?: string | null; state: "Triage" | "Backlog" }) =>
+  createTask: (org: string, input: { title: string; url: string; project?: string | null; initiative?: string | null; state: "Triage" | "Backlog" }) =>
     req<Task>("POST", `${o(org)}/tasks`, input),
   act: (id: string, action: HumanAction, opts: { comment?: string; option?: number } = {}) => req<Task>("POST", `${t(id)}/act`, { action, ...opts }),
   move: (id: string, to: StateName, comment?: string) => req<Task>("POST", `${t(id)}/move`, { to, comment }),
   later: (id: string, comment?: string) => req<Task>("POST", `${t(id)}/later`, comment ? { comment } : undefined),
   stop: (id: string) => req<Task>("POST", `${t(id)}/stop`),
-  setGoal: (id: string, goal: string) => req<Task>("PATCH", t(id), { goal }),
+  setInitiative: (id: string, initiative: string | null) => req<Task>("PATCH", t(id), { initiative }),
   send: (org: string, to: string, body: string, model?: string) => req<{ delivered: string; notice?: string }>("POST", "/api/messages", { org, to, body, model }),
   stream: (org: string) => new EventSource(`${o(org)}/stream`),
 };

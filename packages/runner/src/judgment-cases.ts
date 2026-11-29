@@ -6,8 +6,8 @@ import { EFFORT_LINE, MODEL_LINE, type Effort, type PaneModel } from "./pane-mod
 import { isEffort } from "./pane-model.ts";
 import type { Size } from "./shape.ts";
 
-/** Triage's judgements, then the secretary's (its answer key is secretary-cases.ts). */
-export const JUDGMENTS = ["routing", "definition", "priority", "goal", "size", "model", "effort", "secretary-route", "secretary-order"] as const;
+/** Triage's judgements, the secretary's (answer key: secretary-cases.ts), the weekly report's (weekly-cases.ts). */
+export const JUDGMENTS = ["routing", "definition", "priority", "initiative", "size", "model", "effort", "secretary-route", "secretary-order", "weekly-report"] as const;
 export type Judgment = (typeof JUDGMENTS)[number];
 export type Route = "just-do" | "define";
 
@@ -20,7 +20,7 @@ export interface Gold<T> {
 /** What triage decided, read back from its history lines. */
 export interface TriageSaid {
   priority: Priority;
-  goal: string | null;
+  initiative: string | null;
   size: Size;
   route: Route;
   model: PaneModel | null;
@@ -38,7 +38,7 @@ export interface JudgmentCase {
     routing?: Gold<Route>;
     definition?: Gold<Definition>;
     priority?: Gold<Priority>;
-    goal?: Gold<string | null>;
+    initiative?: Gold<string | null>;
     size?: Gold<Size>;
     model?: Gold<PaneModel>;
     effort?: Gold<Effort>;
@@ -60,24 +60,25 @@ const human = (e: TaskEvent) => e.actor.kind === "human";
 const touches = (e: TaskEvent, field: string) => (e.type === "updated" || e.type === "definition_set") && ((e.data.fields as string[] | undefined) ?? []).includes(field);
 
 /** The task row just before a human action (core keeps it for undo). Null when absent. */
-function before(e: TaskEvent): { definition: Definition | null; priority: number; goal: string | null } | null {
+function before(e: TaskEvent): { definition: Definition | null; priority: number } | null {
   const rows = (e.data.undo as { before?: Array<[string, Record<string, unknown>]> } | undefined)?.before;
   const row = rows?.find(([table]) => table === "tasks")?.[1];
   if (!row) return null;
   const def = typeof row.definition === "string" ? (JSON.parse(row.definition) as Definition | null) : ((row.definition as Definition | null) ?? null);
-  return { definition: def, priority: Number(row.priority), goal: (row.goal_key as string | null) ?? null };
+  return { definition: def, priority: Number(row.priority) };
 }
 
 function said(judged: TaskEvent, window: TaskEvent[]): TriageSaid {
   const lines = judged.body.split("\n");
-  const goalLine = lines.find((l) => l.startsWith("Goal: "));
+  // "Goal: " is the same line as written before initiatives
+  const initiativeLine = lines.map((l) => /^(?:Initiative|Goal): (.+)$/.exec(l)?.[1]?.trim()).find(Boolean);
   const mine = window.filter(isTriage);
   const pane = (re: RegExp) => mine.map((e) => re.exec(e.body.trim())?.[1]).filter(Boolean).at(-1) ?? null;
   const model = pane(MODEL_LINE);
   const effort = pane(EFFORT_LINE);
   return {
     priority: LEVEL[JUDGED.exec(judged.body)![1]!]!,
-    goal: goalLine ? goalLine.slice("Goal: ".length).trim() : null,
+    initiative: initiativeLine ?? null,
     size: judged.body.includes("分割の案") ? "split" : judged.body.includes("束にまとめ") ? "batch" : "single",
     route: mine.some((e) => e.body.startsWith("関所:") || e.type === "approved_definition") ? "just-do" : "define",
     model: model === "sonnet" || model === "opus" ? model : null,
@@ -93,14 +94,15 @@ function goldOf(t: TriageSaid, window: TaskEvent[], task: Task, later: TaskEvent
   const comment = decision?.body.trim() ?? "";
   const lastChange = (field: string) => [...window, ...later].filter((e) => touches(e, field)).at(-1);
 
-  // Priority and Goal: the person's change wins; going ahead keeps triage's; an archive (not done elsewhere) is Low.
+  // Priority and Initiative: the person's change wins; going ahead keeps triage's; an archive (not done elsewhere) is Low.
   const pChange = window.find((e) => human(e) && touches(e, "priority"));
   if (pChange && lastChange("priority") === pChange) g.priority = { value: task.priority as Priority, source: "本人が優先度を付け替えた" };
   else if (went) g.priority = { value: t.priority, source: "本人がそのまま進めた" };
   else if (decision?.type === "archived" && !NOT_ABOUT_WEIGHT.test(comment)) g.priority = { value: 4, source: "本人がアーカイブした(要らない)" };
-  const gChange = window.find((e) => human(e) && touches(e, "goal"));
-  if (gChange && lastChange("goal") === gChange) g.goal = { value: task.goal, source: "本人が Goal を付け替えた" };
-  else if (went) g.goal = { value: t.goal, source: "本人がそのまま進めた" };
+  const iChange = window.find((e) => human(e) && (touches(e, "initiative") || touches(e, "goal")));
+  const lastMoved = [...window, ...later].filter((e) => touches(e, "initiative") || touches(e, "goal")).at(-1);
+  if (iChange && lastMoved === iChange) g.initiative = { value: task.initiative, source: "本人が Initiative を付け替えた" };
+  else if (went) g.initiative = { value: t.initiative, source: "本人がそのまま進めた" };
 
   // Definition: what the person went ahead with; with a go comment, the agent's rewrite that absorbed it.
   const go = window.find((e) => human(e) && e.type === "approved_definition");
@@ -140,8 +142,8 @@ function goldOf(t: TriageSaid, window: TaskEvent[], task: Task, later: TaskEvent
   return g;
 }
 
-/** The task as triage saw it: no definition, Goal or priority yet, without the labels triage added. */
-const asSeen = (task: Task): Task => ({ ...task, goal: null, definition: null, drafting: true, priority: 0 as Priority, labels: task.labels.filter((l) => !ADDED_LABEL.test(l)) });
+/** The task as triage saw it: no definition, Initiative or priority yet, without the labels triage added. */
+const asSeen = (task: Task): Task => ({ ...task, initiative: null, definition: null, drafting: true, priority: 0 as Priority, labels: task.labels.filter((l) => !ADDED_LABEL.test(l)) });
 
 /** Every triage judgement of the task made in [since, until), with the answers the person's handling gives. */
 export function casesOf(task: Task, events: TaskEvent[], since: string, until: string): JudgmentCase[] {

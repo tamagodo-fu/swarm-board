@@ -48,7 +48,7 @@ describe("Slack intake", () => {
     const [t] = await tasks();
     expect(t).toMatchObject({
       title: "佐藤さんに 30 分の打ち合わせの日程を返す", state: { name: "Triage" }, labels: ["kind=schedule"],
-      project: "hub", definition: null, drafting: true, priority: 0, goal: null,
+      project: "hub", definition: null, drafting: true, priority: 0, initiative: null,
     });
     expect(t!.attachments).toEqual([{ url: URL1, title: "Slack", quote: "30 分ください" }]);
     expect(t!.description).toContain(URL1);
@@ -295,9 +295,9 @@ describe("runner jobs from tools.json", () => {
 
   it("passes the settings of what is turned on", () => {
     const jobs = jobsFor(
-      { slackIntake: { enabled: true, everyMs: 5, model: "haiku", userId: "U1", project: "hub" }, oneonone: { enabled: true, goal: "room/KR1-1" } });
+      { slackIntake: { enabled: true, everyMs: 5, model: "haiku", userId: "U1", project: "hub" }, oneonone: { enabled: true, initiative: "room/KR1-1" } });
     expect(jobs.slackIntake).toEqual({ everyMs: 5, model: "haiku", userId: "U1", project: "hub" });
-    expect(jobs.oneonone).toEqual({ goal: "room/KR1-1" });
+    expect(jobs.oneonone).toEqual({ initiative: "room/KR1-1" });
   });
 
   it("turns on one intake per source listed under intake.sources, each with its own interval", () => {

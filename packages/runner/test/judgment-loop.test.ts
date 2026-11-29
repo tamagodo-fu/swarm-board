@@ -10,7 +10,7 @@ import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
 const RULE = "- If the person archived chores like this before → 4.";
 const DEF = { outcome: "整理されている", agentChecks: ["一覧がある"], humanChecks: [], deliverableForm: "メモ" };
-const verdict = (priority: number) => JSON.stringify({ size: "single", goal: null, definition: DEF, priority, highBecause: "due", work: "other", route: "define", routeReason: "r", reason: "r" });
+const verdict = (priority: number) => JSON.stringify({ size: "single", initiative: null, definition: DEF, priority, highBecause: "due", work: "other", route: "define", routeReason: "r", reason: "r" });
 
 /** A Triage task triage judged High that the person archived as not needed: the right priority was Low. */
 async function missedChore(w: World) {

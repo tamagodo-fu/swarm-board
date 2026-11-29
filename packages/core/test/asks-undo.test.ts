@@ -11,7 +11,7 @@ const QUESTION = {
 
 async function working(s: Store) {
   const org = await s.createOrg({ key: "EX", name: "Example" });
-  const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+  const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
   await s.claimTask(t.id, { agent: "claude-code" });
   return { org, t };
 }
@@ -70,7 +70,7 @@ describe.each(backends)("undo ($name)", (b) => {
   it_("reverses the latest human action, logging an undo event", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT });
     await s.act(t.id, "go");
     const r = await s.undo(org.id);
     expect(r.undone.type).toBe("approved_definition");
@@ -82,7 +82,7 @@ describe.each(backends)("undo ($name)", (b) => {
   it_("skips moves made by the system: z undoes your own last action, not the triage's Backlog move", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const mine = await s.createTask(org.id, { title: "mine", definition: DEF, goal: "room/KR1-1", attachments: ATT });
+    const mine = await s.createTask(org.id, { title: "mine", definition: DEF, initiative: "room/KR1-1", attachments: ATT });
     const low = await s.createTask(org.id, { title: "low" });
     await s.act(mine.id, "go");
     await s.move(low.id, "Backlog", { comment: "Low", actor: { kind: "system", name: "triage" } });
@@ -140,7 +140,7 @@ describe.each(backends)("undo ($name)", (b) => {
   it_("refuses when the task moved on after the action", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT });
     await s.act(t.id, "go");
     await s.claimTask(t.id, { agent: "codex" });
     await expect(s.undo(org.id)).rejects.toMatchObject({ code: "cannot_undo" });

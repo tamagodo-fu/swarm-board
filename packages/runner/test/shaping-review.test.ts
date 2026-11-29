@@ -10,13 +10,13 @@ const HOUR = 3600_000;
 
 /** One week of the board: triage's judgements, the person's handling, and two agent runs. */
 async function week(w: World) {
-  const a = await w.store.createTask(w.org.id, { title: "agent 利用の週次集計", goal: "room/KR1-1", priority: 2 });
-  await w.store.comment(a.id, "重要度: High — KR1-1 に効く\nGoal: room/KR1-1", TRIAGE);
+  const a = await w.store.createTask(w.org.id, { title: "agent 利用の週次集計", initiative: "room/KR1-1", priority: 2 });
+  await w.store.comment(a.id, "重要度: High — KR1-1 に効く\nInitiative: room/KR1-1", TRIAGE);
   const b = await w.store.createTask(w.org.id, { title: "経費の申請", priority: 3 });
-  await w.store.comment(b.id, "重要度: Medium — 雑務\nGoal なし(雑務)", TRIAGE);
+  await w.store.comment(b.id, "重要度: Medium — 雑務\nInitiative なし(雑務)", TRIAGE);
   await w.store.updateTask(b.id, { priority: 2 }); // the person raised it
   const c = await w.store.createTask(w.org.id, { title: "wiki の誤字", priority: 4 });
-  await w.store.move(c.id, "Backlog", { comment: "重要度: Low — 誰も困らない\nGoal なし(雑務)\n(Low なので聞かずに Backlog へ)", actor: TRIAGE });
+  await w.store.move(c.id, "Backlog", { comment: "重要度: Low — 誰も困らない\nInitiative なし(雑務)\n(Low なので聞かずに Backlog へ)", actor: TRIAGE });
 
   const ran = async (model: string, accepted: boolean) => {
     const t = await w.todo({ title: `${model} の作業`, delegate: "claude-code" });
@@ -41,7 +41,7 @@ function spent(w: World, sessionId: string) {
 
 /** The fake claude judges every case the same way and proposes no change to the skill. */
 function models(w: World) {
-  w.fakes.reply("claude", "-p", claudeResult(JSON.stringify({ size: "single", goal: null, priority: 3, work: "other", route: "define", reason: "r" })));
+  w.fakes.reply("claude", "-p", claudeResult(JSON.stringify({ size: "single", initiative: null, priority: 3, work: "other", route: "define", reason: "r" })));
   w.fakes.reply("claude", "-p", { contains: PROPOSING, ...claudeResult(JSON.stringify({ summary: "", files: {} })) });
 }
 
@@ -49,7 +49,7 @@ const review = (w: World) => createShapingReview({ store: w.store, org: "EX", en
 const reviewTasks = async (w: World) => (await w.store.listTasks(w.org.id, { states: ["Triage"] })).filter((t) => t.labels.includes("shaping-review"));
 
 // The world's clock starts on Sunday 2026-11-22, 18:00 Japan time; Wednesday 10:00 is 64 hours later.
-describe("weekly shaping review: how triage's priorities and Goals held up against what the person did", () => {
+describe("weekly shaping review: how triage's priorities and Initiatives held up against what the person did", () => {
   it("on Wednesday counts the week and scores the judgement skill, filing nothing when no rewrite scores higher", async () => {
     const w = await world();
     await week(w);
@@ -63,7 +63,7 @@ describe("weekly shaping review: how triage's priorities and Goals held up again
     expect(out!.metrics).toEqual({
       since: "2026-11-18",
       until: "2026-11-25",
-      inbox: { judged: 2, withGoal: 1 },
+      inbox: { judged: 2, withInitiative: 1 },
       reprioritized: 1,
       models: [
         { model: "opus", tasks: 1, acceptedFirst: 0, tokens: 1000 },

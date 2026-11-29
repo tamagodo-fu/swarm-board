@@ -38,7 +38,7 @@ describe("a decision's comment stays on the task (CLI / MCP)", () => {
 describe("submit leaves the output on the task as the agent's comment", () => {
   async function claimed(env: Record<string, string> = {}) {
     const b = await board({ SWARM_BOARD_AGENT: "codex", ...env });
-    const t = await b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    const t = await b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await b.sb(["claim", t.identifier]);
     const run = (await b.store.getTask(t.id))!.runs[0]!;
     return { b, t, run };

@@ -20,7 +20,7 @@ export async function workingBoard(agent = "claude-code"): Promise<Board> {
   const dbPath = join(mkdtempSync(join(tmpdir(), "sb-guard-")), "board.db");
   const store = await openSqliteStore(dbPath);
   const org = await store.createOrg({ key: "EX", name: "Example" });
-  const t = await store.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", state: "Todo", attachments: [{ url: "https://example.com/source", title: "source" }] });
+  const t = await store.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", state: "Todo", attachments: [{ url: "https://example.com/source", title: "source" }] });
   const { run } = await store.claimTask(t.id, { agent });
   return { store, dbPath, orgId: org.id, taskId: t.id, runId: run.id };
 }

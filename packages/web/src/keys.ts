@@ -1,11 +1,12 @@
 // Keys work the same everywhere: on the Inbox's current item, or on the task open in the board's peek.
 import { useEffect } from "react";
-import { act, currentItem, later, S, set, taskById, undo } from "./store.ts";
+import { act, currentItem, later, S, set, shownReport, taskById, undo } from "./store.ts";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
 function keyTask() {
   if (S.view === "board") return S.cur ? taskById(S.cur) : undefined;
-  if (S.view === "queue") return currentItem()?.task;
+  // the keys decide tasks: not the one hidden behind a weekly report
+  if (S.view === "queue") return shownReport() ? undefined : currentItem()?.task;
   return undefined;
 }
 

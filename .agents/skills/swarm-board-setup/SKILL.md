@@ -172,4 +172,4 @@ plist に `ANTHROPIC_API_KEY` を足さない。
 | タスクが Todo のまま動かない | タスクの project と同じ名前のフォルダが `projectRoots` の下にあるか。同時実行の上限(既定 4)に達していないか |
 | 画面にタスクが出ない | server と `sb` の `SWARM_BOARD_DB` が同じ値か |
 | agent が `sb: command not found` で止まる | `~/.local/bin/sb` があり、herdr の中のシェルの PATH に入っているか |
-| Goal が「未設定」 | `tools.json` の `goals` を設定したか(`orgs/example/` を参照) |
+| Initiative が出ない | 画面か `sb initiatives create` で作ったか。取り込む場合は `tools.json` の `initiatives.import.command` を設定したか(`orgs/example/` を参照) |

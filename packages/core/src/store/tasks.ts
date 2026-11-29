@@ -1,11 +1,13 @@
-// Orgs, projects, agents, goals, tasks, comments, relations.
+// Orgs, projects, agents, tasks, comments, relations.
 import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { STATE_TYPES } from "../states.ts";
-import type { Actor, RelationType, Store, Task, TaskFilter, TaskInput, TaskPatch } from "../types.ts";
+import type { Actor, RelationType, Task, TaskFilter, TaskInput, TaskPatch } from "../types.ts";
 import { type Ctx, appendEvent, newId, SYSTEM, toJson, updateTaskRow, YOU } from "./context.ts";
+import { tasksIn } from "../initiatives.ts";
+import { loadInitiatives } from "./initiatives.ts";
 import { loadTask, mustTask, queryTasks } from "./load.ts";
-import { toAgent, toEvent, toGoal, toOrg, toProject } from "./rows.ts";
+import { toAgent, toEvent, toOrg, toProject } from "./rows.ts";
 import { checkReadyForTodo } from "./rules.ts";
 
 type R = Row & Record<string, any>;
@@ -23,12 +25,6 @@ async function checkParent(tx: Sql, orgId: string, parentId: string | null | und
   const p = await tx.get<R>("SELECT org_id FROM tasks WHERE id = ?", [parentId]);
   if (!p) fail("not_found", `parent ${parentId}`);
   if (p!.org_id !== orgId) fail("cross_org", "parent belongs to another org");
-}
-
-/** Goal rows minus the sync time, to tell whether a sync changed anything. */
-async function goalSnapshot(tx: Sql, orgId: string): Promise<string> {
-  const rows = await tx.all<R>("SELECT * FROM goals WHERE org_id = ? ORDER BY key", [orgId]);
-  return JSON.stringify(rows.map(({ synced_at, ...g }) => g));
 }
 
 /** Inserts a task with the next `<org key>-<n>` identifier. Returns its id. */
@@ -73,7 +69,7 @@ export async function fieldColumns(ctx: Ctx, tx: Sql, orgId: string, p: TaskPatc
   }
   if (p.assignee !== undefined) c.assignee = p.assignee;
   if (p.delegate !== undefined) c.delegate = p.delegate;
-  if (p.goal !== undefined) c.goal_key = p.goal;
+  if (p.initiative !== undefined) c.initiative_key = p.initiative;
   if (p.project !== undefined) c.project_id = p.project ? await projectId(ctx, tx, orgId, p.project) : null;
   if (p.labels !== undefined) c.labels = toJson(p.labels);
   if (p.parentId !== undefined) {
@@ -124,34 +120,6 @@ export function taskApi(ctx: Ctx) {
     async listAgents(orgId: string) {
       return (await db.all<R>("SELECT * FROM agents WHERE org_id = ? ORDER BY name", [orgId])).map(toAgent);
     },
-    async syncGoals(orgId: string, source: string, goals: Parameters<Store["syncGoals"]>[2]) {
-      const now = ctx.now();
-      await db.transaction(async (tx) => {
-        const before = await goalSnapshot(tx, orgId);
-        for (const g of goals) {
-          await tx.run(
-            `INSERT INTO goals (org_id, key, type, kind, parent_key, objective_key, statement, milestone, source, version, synced_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (org_id, key) DO UPDATE SET type = excluded.type, kind = excluded.kind, parent_key = excluded.parent_key,
-               objective_key = excluded.objective_key, statement = excluded.statement, milestone = excluded.milestone,
-               source = excluded.source, version = excluded.version, synced_at = excluded.synced_at`,
-            [orgId, g.key, g.type, g.kind, g.parentKey, g.objectiveKey, g.statement, g.milestone, source, g.version, now],
-          );
-        }
-        const keep = goals.map((g) => g.key);
-        await tx.run(
-          `DELETE FROM goals WHERE org_id = ? AND source = ?${keep.length ? ` AND key NOT IN (${keep.map(() => "?").join(", ")})` : ""}`,
-          [orgId, source, ...keep],
-        );
-        // goals have no task, so a change is logged org-wide; it moves `latestSeq` for the screens
-        if ((await goalSnapshot(tx, orgId)) !== before) await appendEvent(ctx, tx, { orgId, taskId: null, type: "goals_synced", actor: SYSTEM, data: { source } });
-      });
-      return api.listGoals(orgId);
-    },
-    async listGoals(orgId: string) {
-      return (await db.all<R>("SELECT * FROM goals WHERE org_id = ? ORDER BY key", [orgId])).map(toGoal);
-    },
-
     async createTask(orgId: string, input: TaskInput, actor: Actor = YOU): Promise<Task> {
       const state = input.state ?? "Triage";
       if (!["Triage", "Backlog", "Todo"].includes(state)) fail("validation", `cannot create a task in ${state}`);
@@ -185,9 +153,11 @@ export function taskApi(ctx: Ctx) {
         params.push(...f.states);
       } else if (!f.includeCanceled) where.push("t.state_name <> 'Canceled'");
       if (f.project) where.push("p.name = ?") && params.push(f.project);
-      if (f.goal) where.push("t.goal_key = ?") && params.push(f.goal);
       if (f.delegate) where.push("t.delegate = ?") && params.push(f.delegate);
-      return db.transaction((tx) => queryTasks(ctx, tx, where.join(" AND "), params));
+      return db.transaction(async (tx) => {
+        const tasks = await queryTasks(ctx, tx, where.join(" AND "), params);
+        return f.initiative ? tasksIn(f.initiative, await loadInitiatives(tx, orgId), tasks, { includeCanceled: true }) : tasks;
+      });
     },
     async updateTask(taskId: string, patch: TaskPatch, actor: Actor = YOU) {
       return db.transaction(async (tx) => {

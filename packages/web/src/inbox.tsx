@@ -23,7 +23,9 @@ import { ActionBar } from "./actions.tsx";
 import { cardsByLine } from "./chat-cards.ts";
 import { Compose } from "./compose.tsx";
 import { AskBody, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
-import { currentItem, loadEvents, S, set, showCard, type LogEntry } from "./store.ts";
+import { draftWeeks } from "./initiative-model.ts";
+import { ReportCard, reportTitle } from "./report.tsx";
+import { currentItem, loadEvents, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
 import { LinkedText } from "./linked-text.tsx";
 import { StartNote } from "./start.tsx";
 import { age, agentOf, attention, clipText, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, safeUrl, splitHistory, stampJst, stateLabel, who } from "./view.ts";
@@ -69,10 +71,15 @@ function Queue() {
   const working = S.tasks.filter((t) => attention(t) === "work");
   const landing = S.tasks.filter((t) => attention(t) === "land");
   const head = (title: string, n: number) => <Text type="label" color="secondary">{title} · {n}</Text>;
+  const reports = draftWeeks(S.drafts);
+  const report = shownReport();
   return (
     <VStack gap={4}>
-      <List density="compact" header={head("あなた待ち", S.inbox.length)}>
-        {S.inbox.map((i) => <Row key={`${i.task.id}-${i.kind}`} t={i.task} testid="inbox-row" isCurrent={i === cur} snoozed={i.snoozed} />)}
+      <List density="compact" header={head("あなた待ち", S.inbox.length + reports.length)}>
+        {reports.map((r) => (
+          <ListItem key={r.week} itemKey={r.week} isSelected={report?.week === r.week} onClick={() => set({ report: r.week })} label={reportTitle(r.week)} description={`${r.drafts.length} 件の下書き`} {...tid("report-row")} />
+        ))}
+        {S.inbox.map((i) => <Row key={`${i.task.id}-${i.kind}`} t={i.task} testid="inbox-row" isCurrent={i === cur && !report} snoozed={i.snoozed} />)}
       </List>
       {working.length ? <List density="compact" header={head("作業中", working.length)}>{working.map((t) => <Row key={t.id} t={t} testid="task-row" isCurrent={false} snoozed={false} />)}</List> : null}
       {landing.length ? <List density="compact" header={head("送信中", landing.length)}>{landing.map((t) => <Row key={t.id} t={t} testid="task-row" isCurrent={false} snoozed={false} />)}</List> : null}
@@ -310,6 +317,7 @@ function useTimeout(since: string | null): void {
 function Conversation() {
   const ref = useRef<HTMLDivElement>(null);
   const cur = currentItem();
+  const report = shownReport();
   const { before, chat, since, now } = feed();
   useTimeout(since);
   // Focus: the last few lines stay open; the rest fold up by day, to open when needed.
@@ -319,7 +327,7 @@ function Conversation() {
   const inTalk = cards.flat().some((c) => c.item && c.item === cur);
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [before.length, chat.length, since, cur?.task.id, S.log.at(-1)?.at]);
+  }, [before.length, chat.length, since, cur?.task.id, report?.week, S.log.at(-1)?.at]);
   return (
     <Layout
       height="fill"
@@ -333,7 +341,7 @@ function Conversation() {
               </Collapsible>
             ))}
             {history.recent.map((e, n) => <Line key={`r${n}`} e={e} now={now} />)}
-            {!cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard i={cur} />}
+            {report ? <ReportCard report={report} /> : !cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard i={cur} />}
             {chat.length ? (
               <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="Chief of Staff との会話" {...tid("chat")}>
                 {chat.map((e, n) => (

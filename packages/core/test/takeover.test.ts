@@ -9,7 +9,7 @@ const ASK = { agent: AGENT, kind: "question" as const, payload: { question: "whi
 
 async function claimed(s: Store, pane?: string) {
   const org = await s.createOrg({ key: "EX", name: "Example" });
-  const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+  const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
   const { run } = await s.claimTask(t.id, { agent: AGENT, herdrPane: pane });
   return { org, t, run };
 }

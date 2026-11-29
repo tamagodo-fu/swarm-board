@@ -63,7 +63,11 @@ async function checkStillReversible(tx: Sql, ev: { taskId: string; seq: number }
   }
 }
 
-async function restoreRow(ctx: Ctx, tx: Sql, table: string, row: R): Promise<void> {
+/** Rows recorded before a column was renamed (migration 004) are restored under its new name. */
+const renamed = ({ goal_key, ...row }: R): R => (goal_key === undefined ? row : { ...row, initiative_key: goal_key });
+
+async function restoreRow(ctx: Ctx, tx: Sql, table: string, recorded: R): Promise<void> {
+  const row = renamed(recorded);
   const cols = Object.keys(row).filter((c) => c !== "id" && c !== "project_name");
   const values: Param[] = cols.map((c) => row[c] as Param);
   if (table === "tasks") {

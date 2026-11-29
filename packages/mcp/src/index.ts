@@ -51,15 +51,15 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       org,
       states: z.array(state).optional(),
       project: z.string().optional(),
-      goal: z.string().optional(),
+      initiative: z.string().optional().describe("Initiative key: only its tasks"),
       delegate: z.string().optional(),
       includeCanceled: z.boolean().optional(),
     },
     ({ org: o, states, ...filter }) => ops.listTasks(ctx(o), { ...filter, states: states as ops.ListInput["states"] }),
   );
   read("tasks_get", "Get one task with its definition, output, asks, runs and effects.", { task }, (a) => ops.getTask(ctx(), a.task));
-  read("goals_list", "List the org's goals (read-only copy of the OKR).", { org }, (a) => ops.listGoals(ctx(a.org)));
-  read("goals_get", "Get one goal by key (<team>/<id>).", { org, key: z.string() }, (a) => ops.getGoal(ctx(a.org), a.key));
+  read("initiatives_list", "List the org's initiatives (Linear's Initiatives) with status, health and linked projects.", { org }, (a) => ops.listInitiatives(ctx(a.org)));
+  read("initiatives_get", "One initiative by key, with its updates and the progress of its tasks.", { org, key: z.string() }, (a) => ops.getInitiative(ctx(a.org), a.key));
   read("inbox_next", "The one item waiting on the human right now (null when none).", { org }, (a) => ops.inboxNext(ctx(a.org)));
   read("handoffs", "The project's active handoffs (one-line rules from past decisions).", { org, project: z.string() }, (a) =>
     ops.handoffs(ctx(a.org), a.project),
@@ -84,7 +84,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       priority: z.number().int().min(0).max(4).optional().describe("0 none, 1 urgent, 2 high, 3 medium, 4 low"),
       dueDate: z.string().optional().describe("YYYY-MM-DD"),
       project: z.string().optional(),
-      goal: z.string().optional(),
+      initiative: z.string().optional().describe("Initiative key (see initiatives_list)"),
       delegate: z.string().optional(),
       labels: z.array(z.string()).optional(),
       outcome: z.string().optional(),
@@ -161,12 +161,17 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   );
 
   // An agent must not approve its own work: never offer human operations to a server started for an agent.
-  if (forHuman) registerHumanTools(tool, ctx);
+  if (forHuman) {
+    registerHumanTools(tool, ctx);
+    registerInitiativeTools(tool, ctx);
+  }
   return server;
 }
 
 /** go / reject / archive / move / snooze / undo — only for a client that acts for the human (SWARM_BOARD_MCP_HUMAN=1). */
-function registerHumanTools(tool: <S extends z.ZodRawShape>(n: string, d: string, s: S, r: Handler<z.infer<z.ZodObject<S>>>) => void, ctx: (o?: string) => ops.OpsContext) {
+type Register = <S extends z.ZodRawShape>(n: string, d: string, s: S, r: Handler<z.infer<z.ZodObject<S>>>) => void;
+
+function registerHumanTools(tool: Register, ctx: (o?: string) => ops.OpsContext) {
   const comment = z.string().optional();
   tool("tasks_go", "Human: go on the task's current decision (answer ask / approve review / approve definition). A comment on a review sends it back.", {
     task, comment, option: z.union([z.string(), z.number()]).optional().describe("a, b, … or 0, 1, …"), askId: z.string().optional(),
@@ -177,4 +182,31 @@ function registerHumanTools(tool: <S extends z.ZodRawShape>(n: string, d: string
   tool("tasks_move", "Human: move the task to any state.", { task, state, comment }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment));
   tool("tasks_snooze", "Human: snooze until an ISO time, or clear with null.", { task, until: z.string().nullable(), comment }, (a) => ops.snooze(ctx(), a.task, a.until, a.comment));
   tool("tasks_undo", "Human: undo the last human operation in the org.", { org }, (a) => ops.undo(ctx(a.org)));
+}
+
+/** Writing initiatives is the human's: an agent only reads them. */
+function registerInitiativeTools(tool: Register, ctx: (o?: string) => ops.OpsContext) {
+  const org = z.string().optional();
+  const key = z.string().describe("Initiative key");
+  const health = z.enum(["onTrack", "atRisk", "offTrack"]);
+  const fields = {
+    description: z.string().optional(),
+    owner: z.string().nullable().optional(),
+    status: z.enum(["Proposed", "Planned", "Active", "Completed", "Canceled"]).optional(),
+    targetDate: z.string().nullable().optional().describe("YYYY-MM-DD"),
+    parentKey: z.string().nullable().optional(),
+    projects: z.array(z.string()).optional().describe("Project names (replaces the list)"),
+  };
+  tool("initiatives_create", "Human: create an initiative.", { org, name: z.string(), ...fields }, ({ org: o, ...input }) => ops.createInitiative(ctx(o), input));
+  tool("initiatives_update", "Human: edit an initiative.", { org, key, name: z.string().optional(), ...fields }, ({ org: o, key: k, ...patch }) => ops.updateInitiative(ctx(o), k, patch));
+  tool("initiatives_post_update", "Human: post an update (health and text).", { org, key, health, body: z.string() }, (a) =>
+    ops.postInitiativeUpdate(ctx(a.org), a.key, { health: a.health, body: a.body }),
+  );
+  tool("initiatives_approve_draft", "Human: approve the pending draft update, with corrections if given.", { org, key, health: health.optional(), body: z.string().optional() }, (a) =>
+    ops.approveInitiativeDraft(ctx(a.org), a.key, { health: a.health, body: a.body }),
+  );
+  tool("initiatives_reject_draft", "Human: reject the pending draft update.", { org, key, comment: z.string().optional() }, (a) => ops.rejectInitiativeDraft(ctx(a.org), a.key, a.comment));
+  tool("initiatives_assign", "Human: set the task's initiative (null: none of its own).", { task, key: z.string().nullable() }, (a) =>
+    ops.assignInitiative(ctx(), a.task, a.key),
+  );
 }

@@ -1,4 +1,4 @@
-// A board card, dense like Linear: ID · priority · due / title (2 lines) / goal and agent.
+// A board card, dense like Linear: ID · priority · due / title (2 lines) / initiative and agent.
 import type { Task } from "@swarm-board/core/types";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
@@ -10,7 +10,8 @@ import type { MouseEvent, PointerEvent, ReactNode } from "react";
 import { PriorityIcon } from "./icons.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { S } from "./store.ts";
-import { agentOf, colOf, goalLabel, openAsk } from "./view.ts";
+import { initiativesOf } from "@swarm-board/core/initiatives";
+import { agentOf, colOf, openAsk } from "./view.ts";
 
 const AGENT_COLOR: Record<string, "orange" | "teal" | "purple"> = { "claude-code": "orange", claude: "orange", codex: "teal", grok: "purple" };
 
@@ -30,7 +31,7 @@ function Signal({ t }: { t: Task }) {
 }
 
 export function CardBody({ t, menu }: { t: Task; menu?: ReactNode }) {
-  const g = t.goal ? S.goals.find((x) => x.key === t.goal) : undefined;
+  const initiative = initiativesOf(t, S.initiatives)[0];
   return (
     <VStack gap={1.5}>
       <HStack gap={1.5} vAlign="center">
@@ -42,7 +43,7 @@ export function CardBody({ t, menu }: { t: Task; menu?: ReactNode }) {
       </HStack>
       <Text weight="medium" maxLines={2} hasTruncateTooltip={false} {...({ "data-testid": "card-title" } as object)}>{t.title}</Text>
       <HStack gap={1} wrap="wrap">
-        {t.goal ? <Token size="sm" label={`◎ ${goalLabel(S.goals, t.goal)}`} description={g?.statement} /> : <Token size="sm" color="gray" label="No Goal" />}
+        {initiative ? <Token size="sm" label={`◎ ${initiative.name}`} /> : <Token size="sm" color="gray" label="No Initiative" />}
         {t.delegate || t.lease ? <Token size="sm" color={AGENT_COLOR[agentOf(t)] ?? "default"} label={agentOf(t)} /> : null}
         {t.labels.includes("chore-bundle") ? <Token size="sm" color="yellow" label={`雑務の束 · ${t.children.length} 件`} {...({ "data-testid": "bundle" } as object)} /> : null}
         {menu ? <><StackItem size="fill" />{menu}</> : null}

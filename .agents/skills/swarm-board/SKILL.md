@@ -48,7 +48,7 @@ sb tasks get EX-8 --json
   - `始められる条件: …` — what must be there before you can start (someone's reply, a file). If it is not there yet, do not work around it: ask the human (see 4) and wait.
   - `agent が確かめる: …` — you check it yourself (a file exists, tests pass, counts match). Before you submit, check every one of these lines and fix the output until each holds. Say in `--note` how you checked them.
   - `人が判断する: …` — only the human can judge it (is the direction right, may it go out). Do not decide it for them; make the output easy to judge on that point.
-- `goal`, `description`, `attachments[]` (the evidence: original message, minutes, issue — open them), `premises[]`.
+- `initiative` (the initiative the task serves; `sb initiatives get <key>` reads it), `description`, `attachments[]` (the evidence: original message, minutes, issue — open them), `premises[]`.
 - The history: comments and feedback from the human. Feedback after a review is your next instruction.
 
 ## 2. Look up the human's past decisions at each judgement call

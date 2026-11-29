@@ -6,6 +6,7 @@ import type { Store } from "@swarm-board/core";
 import { createAutoClose } from "./auto-close.ts";
 import { createBundles } from "./bundles.ts";
 import { createCommentOrders } from "./comment-orders.ts";
+import { createInitiativeDrafts } from "./initiative-drafts.ts";
 import { createOneOnOne } from "./oneonone.ts";
 import type { OneOnOneJob, SlackIntakeJob } from "./org-config.ts";
 import { createSlackIntake } from "./slack-intake.ts";
@@ -35,6 +36,8 @@ export interface BackgroundOptions {
   shapingReview?: { model?: string; hour?: number; project?: string } | null;
   /** Turn the person's archive / reject comments into tasks when they hold instructions. On unless null. */
   commentOrders?: { systemProject?: string; model?: string } | null;
+  /** Draft each Active initiative's weekly update for the person. */
+  initiativeDrafts?: { model?: string; hour?: number } | null;
   onAlert?: (message: string) => void;
   log?: (message: string) => void;
 }
@@ -68,6 +71,7 @@ export function createBackground(opts: BackgroundOptions) {
   const bundles = createBundles(common);
   const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
   const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
+  const drafts = opts.initiativeDrafts ? createInitiativeDrafts({ ...common, ...opts.initiativeDrafts }) : null;
   let busy = false;
 
   /** A job in its own lane: skipped while its previous run is still going. Never throws. */
@@ -107,6 +111,10 @@ export function createBackground(opts: BackgroundOptions) {
         const r = await intake.tick();
         if (r?.items) log(`intake: ${JSON.stringify(r)}`);
       });
+    }),
+    lane("initiative updates", async () => {
+      const drafted = await drafts?.tick();
+      if (drafted?.length) log(`initiative drafts: ${JSON.stringify(drafted)}`);
     }),
     lane("comment orders", async () => {
       const filed = await orders?.tick();

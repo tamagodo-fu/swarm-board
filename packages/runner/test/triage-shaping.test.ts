@@ -4,10 +4,10 @@ import { world, type World } from "./support.ts";
 
 const KR = "example-company/KR1-1";
 
-async function withGoals(w: World) {
-  await w.store.syncGoals(w.org.id, "okr.yaml", [
-    { key: "example-company/O1", type: "Objective", kind: null, parentKey: null, objectiveKey: null, statement: "AI ネイティブな会社にする", milestone: null, source: "okr.yaml", version: null },
-    { key: KR, type: "Key Result", kind: "committed", parentKey: "example-company/O1", objectiveKey: "example-company/O1", statement: "利用者の 80% が毎週 agent に仕事を任せる", milestone: null, source: "okr.yaml", version: null },
+async function withInitiatives(w: World) {
+  await w.store.importInitiatives(w.org.id, [
+    { key: "example-company/O1", name: "AI ネイティブな会社にする" },
+    { key: KR, name: "利用者の 80% が毎週 agent に仕事を任せる" },
   ]);
 }
 
@@ -20,31 +20,31 @@ const history = async (w: World, id: string) => (await w.store.listEvents(id)).m
 const inbox = async (w: World) => (await w.store.inboxQueue(w.org.id)).map((i) => i.task.title);
 
 const DEF = { outcome: "比較表が共有されている", agentChecks: ["表に 3 社が並ぶ"], humanChecks: ["比較の軸が妥当か"], deliverableForm: "Google Sheets" };
-const verdict = (extra: Record<string, unknown> = {}) => ({ size: "single", goal: null, definition: DEF, priority: 3, highBecause: null, work: "other", reason: "チーム内", ...extra });
+const verdict = (extra: Record<string, unknown> = {}) => ({ size: "single", initiative: null, definition: DEF, priority: 3, highBecause: null, work: "other", reason: "チーム内", ...extra });
 
-describe("triage: shaping a task around the Goals and the agent's reach", () => {
+describe("triage: shaping a task around the Initiatives and the agent's reach", () => {
   it("links the task to the Key Result it moves, and says so in the history", async () => {
     const w = await world();
-    await withGoals(w);
+    await withInitiatives(w);
     const t = await w.store.createTask(w.org.id, { title: "agent 利用の週次集計" });
-    judges(w, "週次集計", verdict({ goal: KR, priority: 2, reason: "KR1-1 の進み具合が分かる" }));
+    judges(w, "週次集計", verdict({ initiative: KR, priority: 2, reason: "KR1-1 の進み具合が分かる" }));
 
     await triage(w);
 
-    expect((await w.store.getTask(t.id))!).toMatchObject({ goal: KR, priority: 2 });
+    expect((await w.store.getTask(t.id))!).toMatchObject({ initiative: KR, priority: 2 });
     expect(await history(w, t.id)).toContain(KR);
   });
 
   it("ignores a goal that is not one of the org's Key Results and records the task as a chore", async () => {
     const w = await world();
-    await withGoals(w);
-    const t = await w.store.createTask(w.org.id, { title: "でっちあげの Goal" });
-    judges(w, "でっちあげ", verdict({ goal: "made/up" }));
+    await withInitiatives(w);
+    const t = await w.store.createTask(w.org.id, { title: "でっちあげの Initiative" });
+    judges(w, "でっちあげ", verdict({ initiative: "made/up" }));
 
     await triage(w);
 
-    expect((await w.store.getTask(t.id))!.goal).toBeNull();
-    expect(await history(w, t.id)).toContain("Goal なし(雑務)");
+    expect((await w.store.getTask(t.id))!.initiative).toBeNull();
+    expect(await history(w, t.id)).toContain("Initiative なし(雑務)");
   });
 
   it("keeps a chore at Medium when it is High without a near due date or someone outside waiting", async () => {
@@ -55,7 +55,7 @@ describe("triage: shaping a task around the Goals and the agent's reach", () => 
     await triage(w);
 
     expect((await w.store.getTask(t.id))!.priority).toBe(3);
-    expect(await history(w, t.id)).toMatch(/Medium.*Goal なし/);
+    expect(await history(w, t.id)).toMatch(/Medium.*Initiative なし/);
   });
 
   it("lets a chore stay High when an executive or someone outside is waiting", async () => {
@@ -143,18 +143,18 @@ describe("triage: shaping a task around the Goals and the agent's reach", () => 
 
   it("proposes sub-tasks for work too big for one pane, without filing them", async () => {
     const w = await world();
-    await withGoals(w);
+    await withInitiatives(w);
     const t = await w.store.createTask(w.org.id, { title: "次の製品の形の設計をする" });
     const children = [
       { title: "競合 3 社の比較表", ...DEF },
       { title: "製品の形の案を 2 つ書く", ...DEF, outcome: "案が 2 つある" },
     ];
-    judges(w, "次の製品の形", verdict({ size: "split", goal: KR, children }));
+    judges(w, "次の製品の形", verdict({ size: "split", initiative: KR, children }));
 
     await triage(w);
 
     const after = (await w.store.getTask(t.id))!;
-    expect(after).toMatchObject({ goal: KR, labels: ["split-proposed"], children: [] });
+    expect(after).toMatchObject({ initiative: KR, labels: ["split-proposed"], children: [] });
     expect(await history(w, t.id)).toMatch(/分割の案[\s\S]*競合 3 社の比較表[\s\S]*製品の形の案を 2 つ書く/);
     expect((await w.store.listTasks(w.org.id)).map((x) => x.title)).toEqual(["次の製品の形の設計をする"]);
   });

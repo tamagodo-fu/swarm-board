@@ -1,13 +1,14 @@
 // Screen state + the operations that write to the ledger. Every write re-reads the ledger afterwards.
-import type { Goal, HumanAction, InboxItem, OrgMessage, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
+import type { HumanAction, InboxItem, Initiative, InitiativeInput, InitiativePatch, InitiativeUpdate, InitiativeUpdateInput, OrgMessage, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
 import { useSyncExternalStore } from "react";
-import { api, ApiError, type OrgRow, type StartRow, type Summary } from "./api.ts";
+import { api, ApiError, type OrgRow, type Pulse, type StartRow } from "./api.ts";
 import { checkMove } from "./board-model.ts";
+import { draftWeeks, type DraftWeek } from "./initiative-model.ts";
 import { pushedIn } from "./chat-cards.ts";
 import type { Outgoing } from "./chat-model.ts";
 import { kindOf, openAsk, type Col } from "./view.ts";
 
-export type View = "queue" | "board" | "goals" | "summary";
+export type View = "queue" | "board" | "initiatives" | "pulse";
 export interface LogEntry {
   /** "card": you opened a task from the Inbox (its card goes into the conversation). */
   w: "you" | "sec" | "done" | "card";
@@ -33,9 +34,18 @@ export const S = {
   view: "queue" as View,
   tasks: [] as Task[],
   inbox: [] as InboxItem[],
-  goals: [] as Goal[],
+  initiatives: [] as Initiative[],
+  /** Update drafts waiting for you. */
+  drafts: [] as InitiativeUpdate[],
+  /** The initiative open on its own page (null: the list), and its posted updates. */
+  initiative: null as string | null,
+  history: [] as InitiativeUpdate[],
+  /** Inbox: the week whose report you picked from the list (YYYY-MM-DD). */
+  report: null as string | null,
+  /** Board and List: only this initiative's tasks. */
+  boardInit: "",
   projects: [] as Project[],
-  summary: null as Summary | null,
+  pulse: null as Pulse | null,
   /** Per task id: started, or where it waits to start (the runner's line). */
   starts: {} as Record<string, StartRow>,
   /** History of the task open in the board peek or the Inbox reading pane. */
@@ -108,7 +118,6 @@ export const onToast = (l: (m: string) => void) => (toastListeners.add(l), () =>
 export const toast = (m: string) => toastListeners.forEach((l) => l(m));
 
 const MESSAGES: Record<string, string> = {
-  missing_goal: "Goal が未設定です。タスクを開いて Goal を 1 つ選んでください",
   invalid_transition: "今の状態では、その操作はできません",
   blocked: "待っているタスクが終わっていません",
   nothing_to_undo: "元に戻せる操作はありません",
@@ -118,6 +127,11 @@ export const fail = (e: unknown) => toast(e instanceof ApiError ? (MESSAGES[e.co
 
 export const taskById = (id: string) => S.tasks.find((t) => t.id === id);
 export const currentItem = (): InboxItem | undefined => S.inbox[0];
+/** The weekly report on screen in the Inbox: the one you picked, or the newest once no task waits on you. */
+export function shownReport(): DraftWeek | undefined {
+  const weeks = draftWeeks(S.drafts);
+  return weeks.find((w) => w.week === S.report) ?? (S.inbox.length ? undefined : weeks[0]);
+}
 
 export async function loadOrgs(): Promise<void> {
   S.orgs = await api.orgs();
@@ -144,15 +158,17 @@ let pinCurrent = true;
 export async function refresh(): Promise<void> {
   const org = S.org;
   if (!org) return changed();
-  const [orgs, tasks, inbox, goals, projects, summary, conversation, starts] = await Promise.all([
-    api.orgs(), api.tasks(org.key), api.inbox(org.key), api.goals(org.key), api.projects(org.key), api.summary(org.key), api.conversation(org.key), api.starts(org.key),
+  const [orgs, tasks, inbox, initiatives, drafts, projects, pulse, conversation, starts] = await Promise.all([
+
+    api.orgs(), api.tasks(org.key), api.inbox(org.key), api.initiatives(org.key), api.drafts(org.key), api.projects(org.key), api.pulse(org.key), api.conversation(org.key), api.starts(org.key),
   ]);
   if (S.org?.id !== org.id) return; // switched meanwhile
   const cutIn = S.seenSeq === null ? [] : pushedIn(conversation, S.seenSeq);
   S.seenSeq = conversation.at(-1)?.seq ?? 0;
-  Object.assign(S, { orgs, tasks, inbox: toHead(cutIn, pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox), goals, projects, summary, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
+  Object.assign(S, { orgs, tasks, inbox: toHead(cutIn, pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox), initiatives, drafts, projects, pulse, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
   const open = [S.cur, ...S.log.filter((e) => e.w === "card").map((e) => e.task!)].filter((x): x is string => !!x && !!taskById(x));
   await Promise.all(open.map(async (id) => S.events.set(id, (await api.task(id)).events)));
+  if (S.initiative) S.history = (await api.initiative(org.key, S.initiative)).updates;
   changed();
 }
 
@@ -162,12 +178,18 @@ export async function loadEvents(id: string): Promise<void> {
   changed();
 }
 
+/** Opens an initiative's page; null goes back to the list. */
+export async function openInitiative(key: string | null): Promise<void> {
+  const history = key && S.org ? (await api.initiative(S.org.key, key)).updates : [];
+  set({ view: "initiatives", initiative: key, history });
+}
+
 /** A task picked in the Inbox: its card goes to the end of the conversation (once, however often you pick it). */
 export async function showCard(id: string): Promise<void> {
   await loadEvents(id);
   const at = new Date().toISOString();
   const seq = S.conversation.at(-1)?.seq ?? 0;
-  set({ chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
+  set({ report: null, chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
 }
 
 /** `done` is the toast; a function reads it after `run`, when the server's answer says what happened. */
@@ -253,7 +275,19 @@ export async function setPane(t: Task, setting: "model" | "effort", value: strin
   const line = setting === "model" ? `pane のモデル: ${value}` : `pane の effort: ${value}`;
   return write(() => api.send(S.org!.key, t.id, line), `次の pane を ${setting === "model" ? value : `effort ${value}`} で起こします`);
 }
-export const setGoal = (t: Task, goal: string) => write(() => api.setGoal(t.id, goal), "Goal を設定しました");
+export const setInitiative = (t: Task, key: string | null) => write(() => api.setInitiative(t.id, key), key ? "Initiative を設定しました" : "Initiative を外しました");
+
+/** Makes an initiative (key null) or changes one. */
+export const saveInitiative = (key: string | null, input: InitiativeInput | InitiativePatch) =>
+  write(() => (key ? api.updateInitiative(S.org!.key, key, input) : api.createInitiative(S.org!.key, input as InitiativeInput)), key ? "Initiative を直しました" : "Initiative を作りました");
+export const postUpdate = (key: string, input: InitiativeUpdateInput) => write(() => api.postUpdate(S.org!.key, key, input), "更新を投稿しました");
+export const approveDraft = (id: string, edits?: Partial<InitiativeUpdateInput>) => write(() => api.approveDraft(id, edits), "承認しました");
+export const rejectDraft = (id: string, comment?: string) => write(() => api.rejectDraft(id, comment), "棄却しました");
+export const approveDrafts = (ids: string[]) =>
+  write(async () => {
+    // one at a time: each approval records what changed since the one before it
+    for (const id of ids) await api.approveDraft(id);
+  }, `${ids.length} 件を承認しました`);
 
 export async function send(to: string, body: string, label: string): Promise<boolean> {
   if (!S.org) return false;
@@ -279,7 +313,7 @@ export async function sayToSecretary(body: string): Promise<void> {
   set({ outgoing: S.outgoing.filter((o) => o !== line) });
 }
 
-export async function createTask(input: { title: string; url: string; project: string | null; goal: string | null; state: "Triage" | "Backlog" }): Promise<boolean> {
+export async function createTask(input: { title: string; url: string; project: string | null; initiative: string | null; state: "Triage" | "Backlog" }): Promise<boolean> {
   if (!S.org) return false;
   return write(() => api.createTask(S.org!.key, input), `「${input.title}」を追加しました`);
 }
@@ -287,7 +321,7 @@ export async function createTask(input: { title: string; url: string; project: s
 export async function switchOrg(id: string): Promise<void> {
   const o = S.orgs.find((x) => x.id === id);
   if (!o) return;
-  Object.assign(S, { org: o, boardProj: "", cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, seenSeq: null });
+  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, seenSeq: null });
   await refresh();
   toast(`${o.name} に切り替えました`);
 }

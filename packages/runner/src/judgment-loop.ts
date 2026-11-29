@@ -11,12 +11,13 @@ import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { JUDGMENTS } from "./judgment-cases.ts";
 import { claudeAsk, evaluateOrg, saveEval, scoreLine, type CaseSet, type EvalResult } from "./judgment-eval.ts";
-import { MAX_CHARS, oversized, SECRETARY_PART, skillBody, skillFromFiles, TRIAGE_PARTS } from "./judgment-skill.ts";
+import { MAX_CHARS, oversized, SECRETARY_PART, skillBody, skillFromFiles, TRIAGE_PARTS, WEEKLY_PART } from "./judgment-skill.ts";
 import { REPO_NAME } from "./workdir.ts";
 import type { SecretaryCase } from "./secretary-cases.ts";
+import type { WeeklyCase } from "./weekly-cases.ts";
 
-/** The files a proposal may change: triage's, then the secretary's. */
-const PARTS = [...TRIAGE_PARTS, SECRETARY_PART];
+/** The files a proposal may change: triage's, the secretary's, the weekly report's. */
+const PARTS = [...TRIAGE_PARTS, SECRETARY_PART, WEEKLY_PART];
 import { parseJsonReply } from "./llm.ts";
 
 export interface ImproveOptions {
@@ -92,6 +93,22 @@ function secretaryMisses(cases: SecretaryCase[], results: EvalResult["cases"]) {
     }));
 }
 
+/** The weekly report's misses: what the draft saw and said, what the person made of it, and what the rules write now. */
+function weeklyMisses(cases: WeeklyCase[], results: EvalResult["cases"]) {
+  return results
+    .map((r, i) => ({ r, c: cases[i]! }))
+    .filter(({ r }) => missedAny(r))
+    .slice(0, MAX_MISSES)
+    .map(({ r, c }) => ({
+      draftedFrom: clip(JSON.stringify(c.data), 1500),
+      correct: c.gold.value,
+      rejected: c.gold.not,
+      skillAnswered: r.reply ?? "unreadable",
+      points: r.points,
+      personSaid: c.notes,
+    }));
+}
+
 function proposePrompt(files: Record<string, string>, cases: CaseSet, current: EvalResult, rejected: string[]): string {
   const n = cases.triage.length;
   const missed = current.cases
@@ -104,12 +121,12 @@ function proposePrompt(files: Record<string, string>, cases: CaseSet, current: E
       title: c.input.task.title,
       description: clip(c.input.task.description, 300),
       correct: Object.fromEntries(Object.entries(c.gold).map(([j, g]) => [j, j === "definition" ? g.value : { value: g.value, why: g.source }])),
-      skillAnswered: r.reply ? { priority: r.reply.priority, goal: r.reply.goal, size: r.reply.size, route: r.reply.route, model: r.reply.model, effort: r.reply.effort, definition: r.reply.definition } : "unreadable",
+      skillAnswered: r.reply ? { priority: r.reply.priority, initiative: r.reply.initiative, size: r.reply.size, route: r.reply.route, model: r.reply.model, effort: r.reply.effort, definition: r.reply.definition } : "unreadable",
       points: r.points,
       personSaid: c.notes,
     }));
   const parts = [
-    `You improve the rules triage follows, and the secretary's. Triage's prompt is the triage files below, joined in order; the secretary's is ${SECRETARY_PART}.md (how it orders what waits on the person, and where it routes the person's messages). They were scored on the person's real handling (1 = matched, per judgement); the misses are listed.
+    `You improve the rules triage follows, the secretary's, and those for the weekly report of each initiative (${WEEKLY_PART}.md). Triage's prompt is the triage files below, joined in order; the secretary's is ${SECRETARY_PART}.md (how it orders what waits on the person, and where it routes the person's messages). They were scored on the person's real handling (1 = matched, per judgement); the misses are listed.
 - Change only what the misses support. Remove or merge rules that do not help (also when nothing missed); adding is not the only fix.
 - Keep each file as short if-then bullets in English: rules only, no background, at most a 1-2 word example.
 - Keep the numbered heading of each file, the JSON keys it names, and the placeholders {org} and {roots}. Each file's text must stay under ${MAX_CHARS} characters.
@@ -122,8 +139,10 @@ List only the files you change.`,
     `Files:\n${PARTS.map((p) => `=== ${p}.md\n${skillBody(files[`${p}.md`] ?? "")}`).join("\n")}`,
     `Misses:\n${JSON.stringify(missed, null, 1)}`,
   ];
-  const sec = secretaryMisses(cases.secretary, current.cases.slice(n));
+  const sec = secretaryMisses(cases.secretary, current.cases.slice(n, n + cases.secretary.length));
   if (sec.length) parts.push(`Secretary misses (order: the order the person handled things; route: where the message should have gone; personNotes may correct the secretary's say):\n${JSON.stringify(sec, null, 1)}`);
+  const weekly = weeklyMisses(cases.weekly, current.cases.slice(n + cases.secretary.length));
+  if (weekly.length) parts.push(`Weekly report misses (${WEEKLY_PART}.md; correct: what the person approved; rejected: a draft they threw away; personSaid: why):\n${JSON.stringify(weekly, null, 1)}`);
   if (rejected.length) parts.push(`Earlier proposals the person rejected, with their words (do not propose these again):\n${rejected.map((r) => `- ${r}`).join("\n")}`);
   return parts.join("\n\n");
 }

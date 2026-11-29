@@ -1,4 +1,4 @@
-import type { InboxItem, Org, OrgMessage } from "@swarm-board/core";
+import { initiativeKeyOf, type Initiative, type InboxItem, type Org, type OrgMessage } from "@swarm-board/core";
 import type { InboxView } from "./secretary-cases.ts";
 import type { Trigger } from "./secretary.ts";
 import { ACT_TOOLS, lookupGuide, rootsText } from "./secretary-tools.ts";
@@ -29,14 +29,14 @@ It is then done with the human's words; the line itself is not shown to them. Do
 }
 
 /** What the prompt shows of one waiting item (also what the secretary's decision log keeps). */
-export function inboxView(i: InboxItem): InboxView {
+export function inboxView(i: InboxItem, initiatives: Initiative[] = []): InboxView {
   const t = i.task;
   return {
     identifier: t.identifier,
     kind: i.kind,
     title: t.title,
     project: t.project,
-    goal: t.goal,
+    initiative: initiativeKeyOf(t, initiatives),
     priority: t.priority,
     dueDate: t.dueDate,
     waitingSince: i.since,
@@ -47,8 +47,8 @@ export function inboxView(i: InboxItem): InboxView {
   };
 }
 
-export function secretaryPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[]): string {
-  return secretaryPromptOf(org, inbox.map(inboxView), trigger, continuing, recent, gbrain, skill, starts, roots);
+export function secretaryPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = []): string {
+  return secretaryPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots);
 }
 
 /** The prompt from the items as shown (the evaluation judges logged or rebuilt inboxes again).

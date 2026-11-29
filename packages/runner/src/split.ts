@@ -43,7 +43,7 @@ export function createSplits(opts: SplitOptions) {
           title: d.title,
           definition: d.definition,
           parentId: parent.id,
-          goal: parent.goal,
+          initiative: parent.initiative,
           project: parent.project,
           dueDate: parent.dueDate,
           priority: parent.priority,

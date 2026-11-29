@@ -18,7 +18,7 @@ function call(said: string) {
   return { env: { SWARM_BOARD_SECRETARY_CALL: dir }, acts };
 }
 
-const ready = { title: "t", goal: "g/KR1", definition: DEF, attachments: ATT };
+const ready = { title: "t", definition: DEF, attachments: ATT };
 
 describe("sb secretary — what the human told the secretary in this message", () => {
   it("moves Done back to Todo as the human, marked as said through the secretary", async () => {

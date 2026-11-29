@@ -20,7 +20,7 @@ async function cutIn(say: string) {
   h = await open(async (store) => {
     s = await seed(store);
     const t = await store.createTask(s.orgId, {
-      title: "配布の段取りをまとめる", project: "example-hub", goal: "example-company/KR1-1", delegate: "claude-code", priority: 4, state: "Todo",
+      title: "配布の段取りをまとめる", project: "example-hub", initiative: "example-company/KR1-1", delegate: "claude-code", priority: 4, state: "Todo",
       attachments: [{ url: "https://example.com/1", title: "依頼" }], definition: { outcome: "段取りが決まる", acceptance: ["順番がある"], deliverableForm: "Markdown 1 枚" },
     });
     await store.claimTask(t.id, { agent: "claude-code" });

@@ -4,7 +4,7 @@ import { ATT, board, DEF } from "./support.ts";
 describe("sb tasks — human operations", () => {
   it("go approves a Triage definition into Todo", async () => {
     const { store, org, sb } = await board();
-    await store.createTask(org.id, { title: "t", goal: "g/KR1", definition: DEF, attachments: ATT });
+    await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT });
     const r = await sb(["tasks", "go", "EX-1", "--json"]);
     expect(r.code).toBe(0);
     expect(r.json().state.name).toBe("Todo");
@@ -12,7 +12,7 @@ describe("sb tasks — human operations", () => {
 
   it("go answers an open question ask with an option letter", async () => {
     const { store, org, sb } = await board();
-    const t = await store.createTask(org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    const t = await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await store.claimTask(t.id, { agent: "grok" });
     const ask = await store.openAsk(t.id, { agent: "grok", kind: "question", payload: { question: "which?", options: [{ label: "A" }, { label: "B" }] } });
     await sb(["tasks", "go", "EX-1", "--option", "b"]);
@@ -21,7 +21,7 @@ describe("sb tasks — human operations", () => {
 
   it("go with --comment on a review sends it back with feedback", async () => {
     const { store, org, sb } = await board();
-    const t = await store.createTask(org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    const t = await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await store.claimTask(t.id, { agent: "codex" });
     await store.submitForReview(t.id, "codex", { output: { body: "v1" } });
     const r = await sb(["tasks", "go", "EX-1", "--comment", "shorter", "--json"]);
@@ -30,7 +30,7 @@ describe("sb tasks — human operations", () => {
 
   it("reject sends a Triage task back to drafting", async () => {
     const { store, org, sb } = await board();
-    await store.createTask(org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT });
+    await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT });
     const r = await sb(["tasks", "reject", "EX-1", "--comment", "wrong goal", "--json"]);
     expect(r.json()).toMatchObject({ state: { name: "Triage" }, drafting: true });
   });
@@ -72,14 +72,14 @@ describe("sb tasks — human operations", () => {
 
   it("snooze pushes the task to the end of the inbox until a time", async () => {
     const { store, org, sb } = await board();
-    await store.createTask(org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT });
+    await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT });
     const r = await sb(["tasks", "snooze", "EX-1", "--until", "2099-01-01T00:00:00.000Z", "--json"]);
     expect(r.json().snoozedUntilAt).toBe("2099-01-01T00:00:00.000Z");
   });
 
   it("refuses human operations from an agent's environment (SWARM_BOARD_AGENT set)", async () => {
     const { store, org, sb } = await board({ SWARM_BOARD_AGENT: "codex" });
-    const t = await store.createTask(org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    const t = await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await store.claimTask(t.id, { agent: "codex" });
     await store.submitForReview(t.id, "codex", { output: { body: "v1" } });
     for (const argv of [["tasks", "go", "EX-1"], ["tasks", "reject", "EX-1"], ["tasks", "archive", "EX-1"], ["tasks", "move", "EX-1", "Done"], ["tasks", "snooze", "EX-1", "--clear"], ["tasks", "undo"]]) {
@@ -92,7 +92,7 @@ describe("sb tasks — human operations", () => {
 
   it("strips terminal control characters from agent-written text", async () => {
     const { store, org, sb } = await board();
-    const t = await store.createTask(org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    const t = await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await store.claimTask(t.id, { agent: "codex" });
     await store.submitForReview(t.id, "codex", { output: { body: "ok\u001b]52;c;ZXZpbA==\u0007\u001b[2Jdone\u009b" } });
     const r = await sb(["tasks", "get", "EX-1"]);

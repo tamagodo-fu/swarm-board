@@ -7,7 +7,7 @@ const later = () => new Date(Date.now() + 60_000).toISOString();
 describe("the go reply says whether the task started or where it waits", () => {
   it("adds the start line to the 済 message, and updates it when the runner places or starts the task", async () => {
     const { inbox, slack, store, stateDir, triage } = await setup();
-    const t = await triage("請求の基盤の定義", { goal: "kr/1" });
+    const t = await triage("請求の基盤の定義", { initiative: "kr/1" });
     await inbox.sync();
     const first = slack.posted[0]!;
 
@@ -50,7 +50,7 @@ describe("the go reply says whether the task started or where it waits", () => {
 describe("an answered question", () => {
   it("gets no start line: its agent is already running", async () => {
     const { inbox, slack, store, org } = await setup();
-    const t = await store.createTask(org.id, { title: "質問中", definition: { outcome: "o", acceptance: ["a"], deliverableForm: "f" }, attachments: [{ url: "https://example.com/x", title: "x" }], goal: "kr/1", state: "Todo" });
+    const t = await store.createTask(org.id, { title: "質問中", definition: { outcome: "o", acceptance: ["a"], deliverableForm: "f" }, attachments: [{ url: "https://example.com/x", title: "x" }], initiative: "kr/1", state: "Todo" });
     await store.claimTask(t.id, { agent: "claude-code" });
     await store.openAsk(t.id, { agent: "claude-code", kind: "question", payload: { question: "どっち?", options: [{ label: "A" }, { label: "B" }] } });
     await inbox.sync();

@@ -25,27 +25,16 @@ describe.each(backends)("latestSeq ($name)", (b) => {
     expect(await s.latestSeq(org.id)).toBeGreaterThan(afterCreate);
   });
 
-  it_("grows when synced goals change, and not when the sync brings nothing new", async () => {
+  it_("grows when initiatives change", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const goal = {
-      key: "room/KR1-1", type: "Key Result" as const, kind: "committed", parentKey: "room/O1",
-      objectiveKey: "room/O1", statement: "ship it", milestone: null, source: "okr.md", version: "v1",
-    };
     const start = await s.latestSeq(org.id);
-    await s.syncGoals(org.id, "okr.md", [goal]);
-    const synced = await s.latestSeq(org.id);
-    expect(synced).toBeGreaterThan(start);
+    await s.importInitiatives(org.id, [{ key: "room/KR1-1", name: "ship it" }]);
+    const imported = await s.latestSeq(org.id);
+    expect(imported).toBeGreaterThan(start);
 
-    await s.syncGoals(org.id, "okr.md", [goal]);
-    expect(await s.latestSeq(org.id)).toBe(synced);
-
-    await s.syncGoals(org.id, "okr.md", [{ ...goal, statement: "ship it twice", version: "v2" }]);
-    const changed = await s.latestSeq(org.id);
-    expect(changed).toBeGreaterThan(synced);
-
-    await s.syncGoals(org.id, "okr.md", []);
-    expect(await s.latestSeq(org.id)).toBeGreaterThan(changed);
+    await s.createInitiative(org.id, { name: "made here" });
+    expect(await s.latestSeq(org.id)).toBeGreaterThan(imported);
   });
 
   it_("refuses an unknown org", async () => {
@@ -102,7 +91,7 @@ describe.each(backends)("stop ($name)", (b) => {
 
   async function working(s: Store) {
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const t = await s.createTask(org.id, { title: "x", definition: DEF, goal: "room/KR1-1", attachments: ATT, state: "Todo" });
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", attachments: ATT, state: "Todo" });
     await s.claimTask(t.id, { agent: "claude-code" });
     return { org, t };
   }

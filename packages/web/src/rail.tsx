@@ -1,15 +1,15 @@
-// The left rail: Org switcher (a dot when another org waits on you), Inbox / Board / Goals / Summary, agents at work.
+// The left rail: Org switcher (a dot when another org waits on you), Inbox / Board / Initiatives / Pulse, agents at work.
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { VStack } from "@astryxdesign/core/Stack";
-import { ChartPieIcon, FlagIcon, InboxIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
+import { FlagIcon, SignalIcon, InboxIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { connect } from "./live.ts";
 import { S, set, switchOrg, type View } from "./store.ts";
 
-export const VIEW_NAME: Record<View, string> = { queue: "Inbox", board: "Board", goals: "Goals", summary: "Summary" };
-const ICON = { queue: InboxIcon, board: ViewColumnsIcon, goals: FlagIcon, summary: ChartPieIcon };
+export const VIEW_NAME: Record<View, string> = { queue: "Inbox", board: "Board", initiatives: "Initiatives", pulse: "Pulse" };
+const ICON = { queue: InboxIcon, board: ViewColumnsIcon, initiatives: FlagIcon, pulse: SignalIcon };
 
 function OrgSwitch() {
   const o = S.org!;
@@ -37,7 +37,7 @@ export function Rail() {
       label={VIEW_NAME[v]}
       icon={ICON[v]}
       isSelected={S.view === v}
-      onClick={() => set({ view: v })}
+      onClick={() => set({ view: v, initiative: null })}
       endContent={v === "queue" && S.org!.waiting ? <Badge label={S.org!.waiting} /> : undefined}
       {...({ "data-testid": `nav-${v}` } as object)}
     />
@@ -47,7 +47,7 @@ export function Rail() {
       topContent={<OrgSwitch />}
     >
       <SideNavSection title="Menu" isHeaderHidden>
-        {(["queue", "board", "goals", "summary"] as View[]).map(item)}
+        {(["queue", "board", "initiatives", "pulse"] as View[]).map(item)}
       </SideNavSection>
     </SideNav>
   );

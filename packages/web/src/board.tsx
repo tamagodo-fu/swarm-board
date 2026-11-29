@@ -16,6 +16,7 @@ import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { PlusIcon } from "@heroicons/react/24/outline";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { initiativesOf, tasksIn } from "@swarm-board/core/initiatives";
 import { AddForm } from "./add-form.tsx";
 import { boardLanes, LANE_TITLE, listGroups, type Lane } from "./board-model.ts";
 import { BoardCard, CardBody } from "./card.tsx";
@@ -23,7 +24,7 @@ import { Detail } from "./detail.tsx";
 import { useDrag } from "./drag.ts";
 import { PriorityIcon, StatusIcon } from "./icons.tsx";
 import { loadEvents, moveTo, S, set, taskById } from "./store.ts";
-import { agentOf, colOf, goalLabel, type Col } from "./view.ts";
+import { agentOf, colOf, type Col } from "./view.ts";
 
 const LANE_WIDTH = "15rem";
 const PEEK_WIDTH = "36rem";
@@ -134,7 +135,7 @@ function Rows({ tasks }: { tasks: Task[] }) {
               label={<Text maxLines={1}>{t.title}</Text>}
               endContent={
                 <HStack gap={1} vAlign="center">
-                  {t.goal ? <Token size="sm" label={`◎ ${goalLabel(S.goals, t.goal)}`} /> : null}
+                  {initiativesOf(t, S.initiatives).slice(0, 1).map((i) => <Token key={i.key} size="sm" label={`◎ ${i.name}`} />)}
                   {t.delegate || t.lease ? <Token size="sm" label={agentOf(t)} /> : null}
                   {t.dueDate ? <Text type="supporting" color="secondary">{t.dueDate.slice(5).replace("-", "/")}</Text> : null}
                 </HStack>
@@ -150,7 +151,9 @@ function Rows({ tasks }: { tasks: Task[] }) {
 }
 
 export function BoardView() {
-  const tasks = S.tasks.filter((t) => !S.boardProj || t.project === S.boardProj);
+  const inProject = S.tasks.filter((t) => !S.boardProj || t.project === S.boardProj);
+  // canceled ones stay: the board counts them in its Archived lane
+  const tasks = S.boardInit ? tasksIn(S.boardInit, S.initiatives, inProject, { includeCanceled: true }) : inProject;
   const open = S.cur ? taskById(S.cur) : undefined;
   const projects = [...new Set([...S.projects.map((p) => p.name), ...S.tasks.map((t) => t.project).filter((x): x is string => !!x)])].sort();
   return (
@@ -165,6 +168,9 @@ export function BoardView() {
             endContent={
               <HStack gap={2} vAlign="center">
                 <Selector label="Project" isLabelHidden size="sm" width="14rem" value={S.boardProj || "__all"} onChange={(v) => set({ boardProj: !v || v === "__all" ? "" : v })} options={[{ value: "__all", label: "すべての Project" }, ...projects.map((p) => ({ value: p, label: p }))]} />
+                {S.initiatives.length ? (
+                  <Selector label="Initiative" isLabelHidden size="sm" width="14rem" value={S.boardInit || "__all"} onChange={(v) => set({ boardInit: !v || v === "__all" ? "" : v })} options={[{ value: "__all", label: "すべての Initiative" }, ...S.initiatives.map((i) => ({ value: i.key, label: i.name }))]} />
+                ) : null}
                 <SegmentedControl label="表示" size="sm" value={S.boardLayout} onChange={(v) => set({ boardLayout: v as "board" | "list" })}>
                   <SegmentedControlItem value="board" label="Board" {...tid("layout-board")} />
                   <SegmentedControlItem value="list" label="List" {...tid("layout-list")} />

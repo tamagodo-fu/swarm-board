@@ -71,13 +71,14 @@ describe("sb tasks", () => {
     expect(r.stderr).toMatch(/not_found/);
   });
 
-  it("creates a ready Todo task with a definition and goal", async () => {
-    const { sb } = await board();
+  it("creates a ready Todo task with a definition and an initiative", async () => {
+    const { store, org, sb } = await board();
+    await store.createInitiative(org.id, { name: "A" });
     const r = await sb([
       "tasks", "create", "--json",
       "--title", "reply to legal",
       "--state", "Todo",
-      "--goal", "room/KR1-1",
+      "--initiative", "IN-1",
       "--project", "ops",
       "--delegate", "codex",
       "--priority", "2",
@@ -94,7 +95,7 @@ describe("sb tasks", () => {
     expect(r.json()).toMatchObject({
       identifier: "EX-1",
       state: { name: "Todo" },
-      goal: "room/KR1-1",
+      initiative: "IN-1",
       project: "ops",
       delegate: "codex",
       priority: 2,
@@ -109,7 +110,7 @@ describe("sb tasks", () => {
     });
   });
 
-  it("accepts a Todo task without a goal (chores have none)", async () => {
+  it("accepts a Todo task without an initiative (chores have none)", async () => {
     const { sb } = await board();
     const r = await sb(["tasks", "create", "--title", "x", "--state", "Todo", "--outcome", "o", "--acceptance", "a", "--form", "f", "--attachment", "https://x"]);
     expect(r.code).toBe(0);

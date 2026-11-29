@@ -8,7 +8,7 @@ import { DEFAULT_JUDGMENT_DIR, loadJudgment, skillBody } from "../src/judgment-s
 import type { InboxView, SecretaryCase } from "../src/secretary-cases.ts";
 import { claudeResult, DEF, PROPOSING, world } from "./support.ts";
 
-const view = (identifier: string): InboxView => ({ identifier, kind: "definition", title: identifier, project: null, goal: null, priority: 3, dueDate: null, waitingSince: "2026-11-20T00:00:00Z", snoozed: false });
+const view = (identifier: string): InboxView => ({ identifier, kind: "definition", title: identifier, project: null, initiative: null, priority: 3, dueDate: null, waitingSince: "2026-11-20T00:00:00Z", snoozed: false });
 const routeCase = (text: string, route: SecretaryCase["gold"]["route"]): SecretaryCase => ({ kind: "route", id: text, at: "2026-11-24T00:00:00Z", input: { orgName: "Example", views: [view("EX-1")], text, recent: [] }, said: {}, gold: { route }, notes: [] });
 const orderCase = (ids: string[], gold: string[]): SecretaryCase => ({ kind: "order", id: ids.join(), at: "2026-11-24T00:00:00Z", input: { orgName: "Example", views: ids.map(view), text: null, recent: [] }, said: {}, gold: { order: { value: gold, source: "s" } }, notes: [] });
 const reply = (x: Record<string, unknown>) => JSON.stringify({ order: [], say: "", route: { kind: "none" }, ...x });
@@ -17,7 +17,7 @@ const reply = (x: Record<string, unknown>) => JSON.stringify({ order: [], say: "
 const answering = (by: Record<string, string>): Ask => async (prompt) => by[Object.keys(by).find((k) => prompt.includes(k))!]!;
 
 const run = (secretary: SecretaryCase[], ask: Ask) =>
-  evaluate({ cases: [], secretary, goals: [], skill: loadJudgment(), ask, label: "current", skillHash: "h", model: "haiku", since: "2026-10-30", until: "2026-11-27", now: new Date("2026-11-27T00:00:00Z") });
+  evaluate({ cases: [], secretary, initiatives: [], skill: loadJudgment(), ask, label: "current", skillHash: "h", model: "haiku", since: "2026-10-30", until: "2026-11-27", now: new Date("2026-11-27T00:00:00Z") });
 
 describe("scoring the secretary against its answer key", () => {
   it("the route matches the kind (and the task when the answer names one), or only has to avoid a wrong kind", async () => {

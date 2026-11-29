@@ -17,7 +17,6 @@
   "dependencies": {
     "@swarm-board/cli": "workspace:*",
     "@swarm-board/core": "workspace:*",
-    "@swarm-board/goals": "workspace:*",
     "@swarm-board/guard": "workspace:*",
     "@swarm-board/handoff": "workspace:*"
   },

@@ -4,7 +4,7 @@
 // Nothing here changes the skill by itself; the person's go does.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Store, Task, TaskEvent } from "@swarm-board/core";
+import { initiativeKeyOf, type Initiative, type Store, type Task, type TaskEvent } from "@swarm-board/core";
 import type { Env } from "./exec.ts";
 import { improveJudgment, type ImproveResult } from "./judgment-loop.ts";
 import { orgJudgmentDir, templateDir } from "./judgment-skill.ts";
@@ -39,8 +39,8 @@ export interface ModelRow {
 export interface ReviewMetrics {
   since: string;
   until: string;
-  /** Tasks triage put in the Inbox this week, and how many of them move a Key Result. */
-  inbox: { judged: number; withGoal: number };
+  /** Tasks triage put in the Inbox this week, and how many of them move an initiative. */
+  inbox: { judged: number; withInitiative: number };
   /** Times the person changed a priority. */
   reprioritized: number;
   models: ModelRow[];
@@ -92,7 +92,7 @@ export function createShapingReview(opts: ShapingReviewOptions) {
   const tokensOf = claudeSessionTokens(opts.env.HOME ?? "");
   const dir = join(opts.stateDir, "shaping", "reviews", opts.org);
 
-  function measure(tasks: Task[], events: Map<string, TaskEvent[]>, from: string, since: string, until: string): { metrics: ReviewMetrics } {
+  function measure(tasks: Task[], initiatives: Initiative[], events: Map<string, TaskEvent[]>, from: string, since: string, until: string): { metrics: ReviewMetrics } {
     const inWeek = (e: TaskEvent) => e.createdAt >= from;
     const judged = tasks.filter((t) => events.get(t.id)!.some((e) => inWeek(e) && e.type === "comment" && e.actor.name === "triage" && JUDGED.test(e.body)));
     const reprioritized = tasks.flatMap((t) =>
@@ -118,7 +118,7 @@ export function createShapingReview(opts: ShapingReviewOptions) {
       metrics: {
         since,
         until,
-        inbox: { judged: judged.length, withGoal: judged.filter((t) => t.goal).length },
+        inbox: { judged: judged.length, withInitiative: judged.filter((t) => initiativeKeyOf(t, initiatives)).length },
         reprioritized: reprioritized.length,
         models: [...rows.values()].sort((a, b) => a.model.localeCompare(b.model)),
       },
@@ -137,7 +137,7 @@ export function createShapingReview(opts: ShapingReviewOptions) {
       const from = new Date(Date.parse(`${since}T00:00:00Z`) - JST_MS).toISOString();
       const tasks = (await store.listTasks(org.id, { includeCanceled: true })).filter((t) => !t.labels.includes(LABELS.review));
       const events = new Map(await Promise.all(tasks.map(async (t) => [t.id, await store.listEvents(t.id)] as const)));
-      const { metrics } = measure(tasks, events, from, since, until);
+      const { metrics } = measure(tasks, await store.listInitiatives(org.id), events, from, since, until);
       const j = await improveJudgment({
         store,
         org: opts.org,

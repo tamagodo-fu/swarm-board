@@ -8,21 +8,21 @@ const OLD = { outcome: "返信した", acceptance: ["返信がある"], delivera
 const NEW = { outcome: "返信が届いている", agentChecks: ["スレッドに返信がある"], humanChecks: ["文面が失礼でないか"], deliverableForm: "Slack の返信" };
 
 async function board(w: World) {
-  await w.store.syncGoals(w.org.id, "okr.yaml", [
-    { key: KR, type: "Key Result", kind: "committed", parentKey: null, objectiveKey: null, statement: "s", milestone: null, source: "okr.yaml", version: null },
+  await w.store.importInitiatives(w.org.id, [
+    { key: KR, name: "s" },
   ]);
   const triaged = await w.store.createTask(w.org.id, { title: "取引先への返信", definition: OLD, priority: 2 }, TRIAGE);
   const backlog = await w.store.createTask(w.org.id, { title: "agent 利用の集計", definition: OLD, priority: 4, state: "Backlog" }, TRIAGE);
-  const verdict = (extra = {}) => JSON.stringify({ type: "result", result: JSON.stringify({ size: "single", goal: null, definition: NEW, priority: 3, work: "other", reason: "r", ...extra }) });
+  const verdict = (extra = {}) => JSON.stringify({ type: "result", result: JSON.stringify({ size: "single", initiative: null, definition: NEW, priority: 3, work: "other", reason: "r", ...extra }) });
   w.fakes.reply("claude", "-p", { contains: "取引先への返信", stdout: verdict() });
-  w.fakes.reply("claude", "-p", { contains: "agent 利用の集計", stdout: verdict({ goal: KR, priority: 2 }) });
+  w.fakes.reply("claude", "-p", { contains: "agent 利用の集計", stdout: verdict({ initiative: KR, priority: 2 }) });
   return { triaged, backlog };
 }
 
 const triage = (w: World) => createTriage({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state` });
 
 describe("reshape: one pass of the new shaping over the Triage and Backlog tasks already on the board", () => {
-  it("re-drafts definitions, links Goals and re-judges priorities in Triage and Backlog", async () => {
+  it("re-drafts definitions, links Initiatives and re-judges priorities in Triage and Backlog", async () => {
     const w = await world();
     const { triaged, backlog } = await board(w);
 
@@ -31,7 +31,7 @@ describe("reshape: one pass of the new shaping over the Triage and Backlog tasks
     expect(out.map((j) => j.task).sort()).toEqual([triaged.identifier, backlog.identifier]);
     expect((await w.store.getTask(triaged.id))!).toMatchObject({ priority: 3, state: { name: "Triage" } });
     expect((await w.store.getTask(triaged.id))!.definition!.acceptance).toEqual(["agent が確かめる: スレッドに返信がある", "人が判断する: 文面が失礼でないか"]);
-    expect((await w.store.getTask(backlog.id))!).toMatchObject({ goal: KR, priority: 2, state: { name: "Backlog" } });
+    expect((await w.store.getTask(backlog.id))!).toMatchObject({ initiative: KR, priority: 2, state: { name: "Backlog" } });
   });
 
   it("keeps a definition the person approved and a priority the person set", async () => {
@@ -51,8 +51,8 @@ describe("reshape: one pass of the new shaping over the Triage and Backlog tasks
 
     const out = await triage(w).reshape({ dryRun: true });
 
-    expect(out.find((j) => j.task === backlog.identifier)).toMatchObject({ priority: 2, goal: KR });
-    expect((await w.store.getTask(backlog.id))!).toMatchObject({ goal: null, priority: 4, definition: OLD });
+    expect(out.find((j) => j.task === backlog.identifier)).toMatchObject({ priority: 2, initiative: KR });
+    expect((await w.store.getTask(backlog.id))!).toMatchObject({ initiative: null, priority: 4, definition: OLD });
     expect(await Promise.all([triaged, backlog].map(async (t) => (await w.store.listEvents(t.id)).length))).toEqual(before);
   });
 
@@ -80,7 +80,7 @@ describe("reshape: one pass of the new shaping over the Triage and Backlog tasks
   it("asks a larger model once more when the reply drops the definition", async () => {
     const w = await world();
     const { triaged } = await board(w);
-    const broken = JSON.stringify({ type: "result", result: JSON.stringify({ size: "single", goal: null, definition: { outcome: "x" }, priority: 3, work: "other", reason: "r" }) });
+    const broken = JSON.stringify({ type: "result", result: JSON.stringify({ size: "single", initiative: null, definition: { outcome: "x" }, priority: 3, work: "other", reason: "r" }) });
     w.fakes.reply("claude", "-p", { contains: "取引先への返信", stdout: broken });
 
     await triage(w).reshape({ only: [triaged.identifier] }).catch(() => null);

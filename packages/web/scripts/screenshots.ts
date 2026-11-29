@@ -1,4 +1,4 @@
-// Screenshots of Inbox / Board / List / detail / Goals / Summary against a temp ledger.
+// Screenshots of Inbox / Board / List / detail / Initiatives / one initiative / Pulse / weekly report against a temp ledger.
 // Run after `pnpm build`: node scripts/screenshots.ts [outDir] [light|dark]
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -35,12 +35,37 @@ try {
   await tid("row").first().waitFor();
   await page.waitForTimeout(200);
   await shot("list");
-  await tid("nav-goals").click();
-  await page.locator("[data-goal]").first().waitFor();
-  await shot("goals");
-  await tid("nav-summary").click();
-  await tid("stat-done").waitFor();
-  await shot("summary");
+  const org = (await h.store.getOrg("EX"))!;
+  const COS = { kind: "agent", name: "secretary" } as const;
+  const KR = "example-company/KR1-1";
+  const update = (key: string, health: "onTrack" | "atRisk" | "offTrack", body: string) => h.store.postInitiativeUpdate(org.id, key, { health, body }, COS);
+  await update(KR, "atRisk", "事例集の 3 件で効果の数字が見つかっていません。あなたの判断を待っています。");
+  await update(KR, "onTrack", "追加要件の比較と議事録の共有が終わりました。次は打ち合わせの設定です。");
+  await update("example-company/KR1-2", "atRisk", "権限のグループ名の制限で、一部のチームが登録できていません。");
+  await update("example-company/KR2-1", "offTrack", "試行の返事がそろわず、展開の案が動いていません。");
+  const own = await h.store.createInitiative(org.id, { name: "法務の確認を 2 日以内にする", owner: "you", status: "Active", targetDate: "2027-03-31", parentKey: KR, projects: ["legal-app"] });
+  await update(own.key, "onTrack", "最初のチームとの打ち合わせを設定しています。");
+  await tid("nav-initiatives").click();
+  await tid("initiative-row").first().waitFor();
+  await tid("update").first().waitFor({ state: "detached" }).catch(() => {});
+  await page.getByText("On track").first().waitFor();
+  await page.mouse.move(0, 0);
+  await shot("initiatives");
+  await page.locator(`[data-initiative="${KR}"]`).getByText("主要な業務の流れ").click();
+  await tid("update").nth(1).waitFor();
+  await page.mouse.move(0, 0);
+  await shot("initiative");
+  await tid("nav-pulse").click();
+  await tid("update").nth(4).waitFor();
+  await page.mouse.move(0, 0);
+  await shot("pulse");
+  await h.store.draftInitiativeUpdate(org.id, KR, { health: "onTrack", body: "今週は 2 件が完了しました。打ち合わせの設定が次です。" }, COS);
+  await h.store.draftInitiativeUpdate(org.id, own.key, { health: "atRisk", body: "担当者の返事を待っています。" }, COS);
+  await tid("nav-queue").click();
+  await tid("report-row").click();
+  await tid("report").waitFor();
+  await page.waitForTimeout(400);
+  await shot("weekly-report");
   if (h.errors.length) throw new Error(h.errors.join("\n"));
   console.log(`screenshots → ${out}`);
 } finally {

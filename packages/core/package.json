@@ -6,7 +6,8 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./types": "./src/types.ts"
+    "./types": "./src/types.ts",
+    "./initiatives": "./src/initiatives.ts"
   },
   "scripts": {
     "test": "vitest run",

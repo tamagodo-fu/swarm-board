@@ -12,7 +12,7 @@ import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
 const REPO_NAME = basename(resolve(import.meta.dirname, "../../.."));
 const DEF = { outcome: "整理されている", agentChecks: ["一覧がある"], humanChecks: [], deliverableForm: "メモ" };
-const verdict = (priority: number) => JSON.stringify({ size: "single", goal: null, definition: DEF, priority, highBecause: "due", work: "other", route: "define", routeReason: "r", reason: "r" });
+const verdict = (priority: number) => JSON.stringify({ size: "single", initiative: null, definition: DEF, priority, highBecause: "due", work: "other", route: "define", routeReason: "r", reason: "r" });
 const rule = (key: string) => `- Rule of ${key} → 4.`;
 
 function copyTemplate(): string {
@@ -66,7 +66,7 @@ describe("judgement rules per org", () => {
     expect(acme["priority.md"]).not.toContain(rule("EX"));
     // the first time, the whole template is copied before the change
     expect(Object.keys(first)).toEqual(Object.keys(before));
-    expect(first["goal.md"]).toBe(before["goal.md"]);
+    expect(first["initiative.md"]).toBe(before["initiative.md"]);
   });
 
   it("reads the template for an org without its own folder, and the org's file where there is one", async () => {
@@ -76,11 +76,11 @@ describe("judgement rules per org", () => {
     const env = { SWARM_BOARD_ORGS_DIR: orgs };
 
     expect(loadOrgJudgment(env, "EX").part("priority")).toBe("OWN RULE");
-    expect(loadOrgJudgment(env, "EX").part("goal")).toBe(loadOrgJudgment({}, "OTHER").part("goal"));
+    expect(loadOrgJudgment(env, "EX").part("initiative")).toBe(loadOrgJudgment({}, "OTHER").part("initiative"));
     expect(loadOrgJudgment(env, "OTHER").part("priority")).not.toContain("OWN RULE");
     const template = copyTemplate();
-    writeFileSync(join(template, "goal.md"), "MOVED TEMPLATE\n");
-    expect(loadOrgJudgment({ ...env, SWARM_BOARD_JUDGMENT_DIR: template }, "OTHER").part("goal")).toBe("MOVED TEMPLATE");
+    writeFileSync(join(template, "initiative.md"), "MOVED TEMPLATE\n");
+    expect(loadOrgJudgment({ ...env, SWARM_BOARD_JUDGMENT_DIR: template }, "OTHER").part("initiative")).toBe("MOVED TEMPLATE");
   });
 
   it("puts the org's own rules into triage's prompt", async () => {

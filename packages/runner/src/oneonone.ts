@@ -119,8 +119,8 @@ export function createOneOnOne(opts: OneOnOneOptions) {
           ],
           deliverableForm: "swarm-board のレビューに出す 1 通の文面",
         },
-        goal: opts.goal ?? null,
-        // A Goal is optional (decision 21): the brief only reaches the person, so it runs without one.
+        initiative: opts.initiative ?? null,
+        // An initiative is optional (decision 21): the brief only reaches the person, so it runs without one.
         state: "Todo",
       },
       ACTOR,

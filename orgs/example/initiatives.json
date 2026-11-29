@@ -1,0 +1,12 @@
+[
+  { "key": "example-company/O1", "name": "Customers get what they asked for within a day" },
+  {
+    "key": "example-company/KR1-1",
+    "name": "Median time from request to delivery is under 24 hours",
+    "description": "By March 2027: under 48 hours.",
+    "owner": "Example Owner",
+    "targetDate": "2027-03-31",
+    "parentKey": "example-company/O1"
+  },
+  { "key": "example-support/KR1-1", "name": "First reply is sent within 1 hour", "targetDate": "2027-03-31", "parentKey": "example-company/KR1-1" }
+]

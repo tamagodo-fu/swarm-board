@@ -25,9 +25,11 @@ import { PriorityIcon } from "./icons.tsx";
 import { LinkedText } from "./linked-text.tsx";
 import { StartNote } from "./start.tsx";
 import { StateMenu } from "./state-menu.tsx";
-import { act, S, send, setGoal, setPane, stop, taskById, toast } from "./store.ts";
+import { initiativesOf } from "@swarm-board/core/initiatives";
+import { initiativeName } from "./initiative-model.ts";
+import { act, S, send, setInitiative, setPane, stop, taskById, toast } from "./store.ts";
 import {
-  agentOf, colOf, goalLabel, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, PANE_EFFORTS, PANE_MODELS, paneEffortOf, paneModelOf, permissionOf, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
+  agentOf, colOf, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, PANE_EFFORTS, PANE_MODELS, paneEffortOf, paneModelOf, permissionOf, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
 
 const KIND: Record<Kind, [string, "warning" | "info" | "purple"]> = { ask: ["作業中の質問", "warning"], rev: ["納品前レビュー", "info"], def: ["定義", "purple"] };
 const HEAD: Record<string, string> = {
@@ -43,21 +45,24 @@ function TaskLink({ id, children }: { id: string; children: ReactNode }) {
 /** Opens a task in whichever panel is on screen (set by the view that shows the detail). */
 let openDetail: (id: string) => void = () => {};
 
-function GoalCell({ t }: { t: Task }) {
-  const g = S.goals.find((x) => x.key === t.goal);
-  if (g) return <Text><Badge label={g.type} /> <Text weight="semibold">{goalLabel(S.goals, g.key)}</Text> {g.statement}</Text>;
-  if (t.goal) return <Text weight="semibold">{t.goal}</Text>;
-  if (!S.goals.length) return <Text color="secondary">未設定。この Org には Goals の読み込み元がありません</Text>;
+/** The task's own initiative; without one, the ones its project gives it are named in the empty selector. */
+function InitiativeCell({ t }: { t: Task }) {
+  if (!S.initiatives.length) return <Text color="secondary">この Org には Initiative がありません</Text>;
+  const inherited = t.initiative ? [] : initiativesOf(t, S.initiatives);
   return (
     <Selector
-      label="Goal"
+      label="Initiative"
       isLabelHidden
       size="sm"
-      placeholder="Goal(雑務なら無し)"
-      value={null}
+      placeholder={inherited.length ? `${inherited.map((i) => i.name).join("、")}(Project から)` : "Initiative(雑務なら無し)"}
+      value={t.initiative}
       hasClear
-      onChange={(v) => v && void setGoal(t, v)}
-      options={S.goals.filter((x) => x.type === "Key Result").map((x) => ({ value: x.key, label: goalLabel(S.goals, x.key), description: x.statement }))}
+      onChange={(v) => v !== t.initiative && void setInitiative(t, v)}
+      options={[
+        ...S.initiatives.map((i) => ({ value: i.key, label: i.name })),
+        // a key whose initiative is gone still shows what the task says
+        ...(t.initiative && !S.initiatives.some((i) => i.key === t.initiative) ? [{ value: t.initiative, label: initiativeName(S.initiatives, t.initiative) }] : []),
+      ]}
     />
   );
 }
@@ -93,7 +98,7 @@ function Props({ t }: { t: Task }) {
       {g("Due", t.dueDate)}
       {g("Assignee", "あなた")}
       {g("Delegate", t.delegate || t.lease ? <Token size="sm" label={agentOf(t)} /> : null)}
-      {g("Goal", <GoalCell t={t} />)}
+      {g("Initiative", <InitiativeCell t={t} />)}
       {g("Project", t.project ? <Text type="code">{t.project}</Text> : null)}
       {open ? g("Model・Effort", <PaneSettings t={t} />) : null}
       {g("Run", S.starts[t.id] ? <StartNote id={t.id} offer="always" /> : null)}

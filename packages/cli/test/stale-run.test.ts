@@ -8,7 +8,7 @@ async function takenOver(env: Record<string, string>) {
   let now = Date.parse("2026-11-22T10:00:00.000Z");
   const vars: Record<string, string> = { SWARM_BOARD_AGENT: AGENT, ...env };
   const b = await board(vars, { now: () => new Date(now) });
-  const t = await b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+  const t = await b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
   const first = await b.store.claimTask(t.id, { agent: AGENT, herdrPane: "p1" });
   vars.SWARM_BOARD_RUN = first.run.id;
   now += 11 * 60_000;
@@ -58,7 +58,7 @@ describe("sb ask while waiting", () => {
   it("keeps the lease, so a long wait does not cancel the question", async () => {
     let now = Date.parse("2026-11-22T10:00:00.000Z");
     const b = await board({ SWARM_BOARD_AGENT: AGENT }, { now: () => new Date(now) });
-    const t = await b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    const t = await b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await b.store.claimTask(t.id, { agent: AGENT });
     const pending = b.sb(["ask", "EX-1", "Which owner?"]);
     const pause = () => new Promise((r) => setTimeout(r, 40));

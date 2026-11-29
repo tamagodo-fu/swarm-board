@@ -17,7 +17,7 @@ export interface InboxView {
   kind: InboxItem["kind"];
   title: string;
   project: string | null;
-  goal: string | null;
+  initiative: string | null;
   priority: number;
   dueDate: string | null;
   waitingSince: string;
@@ -203,7 +203,7 @@ function viewAt(t: Task, events: TaskEvent[], handled: TaskEvent): InboxView {
   const review = handled.type === "approved_output" || handled.type === "feedback" || (!!submitted && (!went || submitted.seq > went.seq));
   const kind = opened ? "ask" : review ? "review" : "definition";
   const since = (opened ?? (kind === "review" ? submitted : before.findLast((e) => e.type === "definition_set")))?.createdAt ?? t.createdAt;
-  const view: InboxView = { identifier: t.identifier, kind, title: t.title, project: t.project, goal: t.goal, priority: t.priority, dueDate: t.dueDate, waitingSince: since, snoozed: false };
+  const view: InboxView = { identifier: t.identifier, kind, title: t.title, project: t.project, initiative: t.initiative, priority: t.priority, dueDate: t.dueDate, waitingSince: since, snoozed: false };
   return opened ? { ...view, ask: { kind: String((opened.data as { kind?: string }).kind ?? "question"), payload: clip(opened.body, 500) } } : view;
 }
 

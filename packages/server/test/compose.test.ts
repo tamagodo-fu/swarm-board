@@ -32,7 +32,7 @@ function fakeHerdr(exit = 0) {
 async function working(herdr = fakeHerdr()) {
   t = await makeApp({ env: herdr.env, stateDir: herdr.stateDir });
   const org = await t.store.createOrg({ key: "EX", name: "Example" });
-  const a = await t.store.createTask(org.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1", state: "Todo" });
+  const a = await t.store.createTask(org.id, { title: "A", attachments: SRC, definition: DEF, initiative: "g/KR1", state: "Todo" });
   const { run } = await t.store.claimTask(a.id, { agent: "codex", herdrPane: "w1:p1" });
   const say = (body: string) => t.call("POST", "/api/messages", { org: "EX", to: a.id, body });
   const comments = async () => (await t.store.listEvents(a.id)).filter((e) => e.type === "comment").map((e) => e.body);

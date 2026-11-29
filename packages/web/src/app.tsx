@@ -13,13 +13,13 @@ import { MoonIcon, QuestionMarkCircleIcon } from "@heroicons/react/24/outline";
 import { useEffect } from "react";
 import { defaultThemeSlug, themes } from "./astryx-themes.ts";
 import { BoardView } from "./board.tsx";
-import { GoalsView } from "./goals.tsx";
 import { Help } from "./help.tsx";
 import { InboxView } from "./inbox.tsx";
+import { InitiativesView } from "./initiatives.tsx";
 import { useKeys } from "./keys.ts";
 import { Rail, VIEW_NAME } from "./rail.tsx";
 import { onToast, S, set, toggleMode, useStore } from "./store.ts";
-import { SummaryView } from "./summary.tsx";
+import { PulseView } from "./pulse.tsx";
 
 function Toasts() {
   const show = useToast();
@@ -49,7 +49,7 @@ function Header() {
 
 function Main() {
   useKeys();
-  const view = { queue: <InboxView />, board: <BoardView />, goals: <GoalsView />, summary: <SummaryView /> }[S.view];
+  const view = { queue: <InboxView />, board: <BoardView />, initiatives: <InitiativesView />, pulse: <PulseView /> }[S.view];
   return (
     <AppShell sideNav={<Rail />}>
       <Layout height="fill" header={<Header />} content={<LayoutContent padding={0} isScrollable={false}>{view}</LayoutContent>} />

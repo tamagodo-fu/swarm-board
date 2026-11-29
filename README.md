@@ -24,8 +24,10 @@
 | Inbox: 判断待ちを 1 件ずつ片付ける | Board: 全タスクを状態ごとに見る |
 |---|---|
 | ![Inbox](docs/images/inbox.png) | ![Board](docs/images/board.png) |
-| **タスクの詳細: output を見て承認する** | **Goals: タスクを OKR にひも付ける** |
-| ![タスクの詳細](docs/images/detail.png) | ![Goals](docs/images/goals.png) |
+| **タスクの詳細: output を見て承認する** | **Initiatives: タスクを目標にひも付ける** |
+| ![タスクの詳細](docs/images/detail.png) | ![Initiatives](docs/images/initiatives.png) |
+| **Pulse: 週次の報告と健康度を読む** | |
+| ![Pulse](docs/images/pulse.png) | |
 
 ## なぜ作ったか: 人が律速になる前に、判断の入口を 1 つにする
 
@@ -52,7 +54,7 @@ flowchart TB
   human(("人"))
 
   subgraph ui["人の入口"]
-    web["Web UI<br/>Inbox・Board<br/>Goals"]
+    web["Web UI<br/>Inbox・Board<br/>Initiatives・Pulse"]
     slack["Slack bot<br/>(任意)"]
   end
 
@@ -127,6 +129,14 @@ stateDiagram-v2
 
 Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブまで行います。Chief of Staff の書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。判断にあたる操作は、タスクの番号を含む発言(例:「ACME-8 承認して」)が要ります。agent と runner が行える移動は、図のルートのままです。
 
+## Initiatives と Pulse: タスクが何に効いているかを週に 1 回読む
+
+Initiative は、Linear の [Initiatives](https://linear.app/docs/initiatives) にならった目標の単位です。名前・説明・Owner(1 人)・状態・目標日・親を持ち、親子は一覧で入れ子の木になります。Project を付けると、その Project のタスクが自動でひも付きます。タスクごとに別の Initiative を指定した時は、タスクの指定が優先です。進捗は、その Initiative にひも付くタスクの完了の割合です。
+
+画面のほか、`sb initiatives` と MCP からも作成・編集できます。他の場所で管理している目標は、`tools.json` の `initiatives.import.command` に「JSON を出力するコマンド」を書くと取り込めます。形は `orgs/example/initiatives.json` を見てください。取り込んだものは読み取り専用で、取り込み元へは何も書きません。
+
+毎週日曜の 18 時(日本時間)に Chief of Staff が、その週(月曜からの)タスクの進み方から、各 Initiative の更新(健康度と本文)を下書きします。時刻は `tools.json` の `initiatives.updates.hour` で変えられます。日曜の夜に Mac が眠っていた時は、月曜のうちに作ります。下書きは Inbox に「今週の weekly report」として 1 件にまとまり、まとめて承認するか、1 つずつ直す・棄却します。承認した更新は毎週積み上がり、Pulse の画面で新しい順に読めます。承認・直し・棄却の結果は、下書きの規則(`agents/judgment/weekly-report.md`)の改善に使います。
+
 ## 育つ仕組み: あなたの答え方が次の判断になる
 
 swarm-board は、あなたが Inbox や Chief of Staff との会話で答えた記録を捨てずに、agent と Chief of Staff の判断の材料にします。育つものは 2 つです。どちらも、ふだんの操作のほかに追加の作業は要りません。
@@ -161,7 +171,7 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 
 ### 判断の skill(毎週水曜): Chief of Staff と triage の規則を、採点してから直す
 
-Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Goal・大きさ・モデルと effort を決めます。
+Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。
 
 この規則を、次の手順で毎週直します。
 
@@ -183,14 +193,13 @@ Chief of Staff との会話で swarm-board 自身への要望や不具合を話�
 |---|---|
 | `core` | DB。SQLite(既定)と Postgres(共有)で同じ API |
 | `server` | HTTP API と、Web UI への変化の配信 |
-| `web` | Inbox・Board・Goals・Summary の画面(React) |
+| `web` | Inbox・Board・Initiatives・Pulse の画面(React) |
 | `cli` | `sb` コマンド。人も agent も使う |
 | `mcp` | `sb` と同じ操作を MCP のツールとして出す |
 | `runner` | 常駐の実行役。起動・回収・Chief of Staff・定義の下書き・取り込み |
 | `slack` | Inbox を Slack の DM で 1 件ずつ回す bot(任意) |
 | `guard` | agent の hook(Claude Code・Codex・Grok で共通)。外へ書き込むツール呼び出し(メール・投稿・公開・MCP の書き込み)を止め、人への質問に変える。Claude Code には runner が起動のたびに `--settings` で渡すので、手で登録する必要はない |
 | `handoff` | 人の判断を「判断ルール」に蒸留する |
-| `goals` | Org の目標(OKR の yaml)を読み込む |
 
 ## 必要なもの
 
@@ -283,7 +292,8 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `oneonone` | 平日 18 時に、翌営業日の 1on1 の準備のタスクを 1 件起票する | `docs/intake-sources.md` |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に自分で送れるようにする。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
-| `goals` | OKR の yaml から Goal を読み込む | `orgs/example/` |
+| `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
+| `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 
 判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。

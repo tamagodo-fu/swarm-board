@@ -4,7 +4,7 @@ import { ATT, board, DEF } from "./support.ts";
 describe("sb tasks redefine — the agent absorbs the person's comment into the definition", () => {
   it("rewrites the definition of the task the agent holds, and says why in the history", async () => {
     const b = await board();
-    await b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    await b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
     await b.sb(["claim", "EX-1", "--agent", "claude-code"]);
 
     const r = await b.sb([
@@ -25,7 +25,7 @@ describe("sb tasks redefine — the agent absorbs the person's comment into the 
 
   it("refuses an agent that does not hold the task", async () => {
     const b = await board();
-    await b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+    await b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
 
     const r = await b.sb(["tasks", "redefine", "EX-1", "--agent", "codex", "--outcome", "x", "--form", "y"]);
 

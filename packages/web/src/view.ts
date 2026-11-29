@@ -1,5 +1,5 @@
 // Mapping the core's Task to what the mock shows. Pure functions only.
-import type { Ask, Attention, Goal, StateName, Task, TaskEvent } from "@swarm-board/core/types";
+import type { Ask, Attention, StateName, Task, TaskEvent } from "@swarm-board/core/types";
 
 export type Col = "define" | "backlog" | "todo" | "doing" | "review" | "done" | "archive";
 export type Kind = "ask" | "rev" | "def";
@@ -164,16 +164,6 @@ export function historyLines(events: readonly TaskEvent[]): HistoryLine[] {
     if (e.type === "comment" && e.actor.kind === "agent" && RUN_HEAD.test(first)) return { e, text: rest.join("\n").trim(), head: first };
     return { e, text: eventText(e) };
   });
-}
-
-// ---- goals ----
-export const goalTeam = (key: string): string => key.split("/")[0] ?? "";
-export const goalId = (key: string): string => key.split("/").slice(1).join("/");
-export function goalLabel(goals: Goal[], key: string): string {
-  const g = goals.find((x) => x.key === key);
-  if (!g) return key;
-  const root = goals.find((x) => x.type === "Objective" && !x.parentKey);
-  return goalTeam(key) === (root ? goalTeam(root.key) : "") ? goalId(key) : `${goalTeam(key)} / ${goalId(key)}`;
 }
 
 /** What a pane can be set to (runner's pane-model.ts, `sb tasks model` / `sb tasks effort`). */

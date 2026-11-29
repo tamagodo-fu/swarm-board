@@ -30,7 +30,7 @@ describe("one item at a time in the owner's DM", () => {
 describe("buttons write to the ledger", () => {
   it("進める moves the task on, marks the message 済, and shows the next item", async () => {
     const { inbox, slack, store, triage } = await setup();
-    await triage("Aさんへの返信", { goal: "kr/1" });
+    await triage("Aさんへの返信", { initiative: "kr/1" });
     await triage("Bさんへの返信");
     await inbox.sync();
     const first = slack.posted[0]!;
@@ -47,7 +47,7 @@ describe("buttons write to the ledger", () => {
 describe("only the owner may act", () => {
   it("ignores and logs someone else's click and comment", async () => {
     const { inbox, slack, store, logs, triage } = await setup();
-    await triage("Aさんへの返信", { goal: "kr/1" });
+    await triage("Aさんへの返信", { initiative: "kr/1" });
     await inbox.sync();
     const first = slack.posted[0]!;
 

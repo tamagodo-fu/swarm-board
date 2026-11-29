@@ -123,7 +123,7 @@ export function createReplyHandler(opts: ReplyHandlerOptions) {
         title: `返信対応: ${task.title}`,
         description: text,
         project: task.project,
-        goal: task.goal,
+        initiative: task.initiative,
         state: "Todo",
         definition: { outcome: "Slack の返信に対応できている", acceptance: ["agent が確かめる: 返信への対応が済むか、本人への確認(ask)が出ている"], deliverableForm: "Slack の返信か、その下書き" },
         attachments: [{ url, title: "Slack の返信" }],

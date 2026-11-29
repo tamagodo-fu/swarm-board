@@ -3,11 +3,11 @@ import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { nowPatch, queuePath, readStartQueue, startLine, startStatus } from "@swarm-board/cli";
 import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE } from "@swarm-board/runner";
-import { attention, SwarmBoardError, type ErrorCode, type HumanAction, type Org, type Store, type Task } from "@swarm-board/core";
+import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
 import { Live } from "./live.ts";
 import { newMessage, type Delivery, type MessageSink, type MessageTarget, type OutgoingMessage } from "./messages.ts";
-import { summarize } from "./summary.ts";
+import { pulse } from "./pulse.ts";
 
 export interface AppOptions {
   store: Store;
@@ -33,7 +33,6 @@ const STATUS: Record<ErrorCode, 400 | 404 | 409> = {
   not_found: 404,
   validation: 400,
   missing_definition: 400,
-  missing_goal: 400,
   cross_org: 400,
   invalid_transition: 409,
   blocked: 409,
@@ -64,6 +63,33 @@ async function body(c: Context): Promise<Record<string, unknown>> {
 
 const optString = (v: unknown, name: string): string | undefined =>
   v === undefined || v === null ? undefined : typeof v === "string" ? v : bad(`${name} must be a string`);
+
+const STATUSES = ["Planned", "Proposed", "Active", "Completed", "Canceled"];
+const HEALTHS = ["onTrack", "atRisk", "offTrack"];
+const TEXT_FIELDS = ["name", "description", "owner"] as const;
+const NULLABLE_FIELDS = ["owner", "targetDate", "parentKey"] as const;
+
+/** The initiative fields present in a request body; null clears a field that may be empty. */
+function initiativeFields(b: Record<string, unknown>): Partial<InitiativeInput> {
+  const out: Record<string, unknown> = {};
+  for (const f of [...TEXT_FIELDS, "targetDate", "parentKey", "status"] as const) {
+    if (b[f] === undefined) continue;
+    const empty = b[f] === null && (NULLABLE_FIELDS as readonly string[]).includes(f);
+    if (!empty && typeof b[f] !== "string") bad(`${f} must be a string`);
+    out[f] = b[f];
+  }
+  if (out.status !== undefined && !STATUSES.includes(out.status as string)) bad(`status must be one of ${STATUSES.join(", ")}`);
+  if (b.projects !== undefined) {
+    if (!Array.isArray(b.projects) || !b.projects.every((p) => typeof p === "string")) bad("projects must be a list of project names");
+    out.projects = b.projects;
+  }
+  return out;
+}
+
+function health(v: unknown): InitiativeUpdateInput["health"] | undefined {
+  if (v === undefined) return undefined;
+  return HEALTHS.includes(v as string) ? (v as InitiativeUpdateInput["health"]) : bad(`health must be one of ${HEALTHS.join(", ")}`);
+}
 
 export interface App extends Hono {
   /** Stops the change-feed timers. */
@@ -141,7 +167,9 @@ export function createApp(opts: AppOptions): App {
     const rows = await Promise.all(
       orgs.map(async (o) => {
         const tasks = await store.listTasks(o.id);
-        const waiting = tasks.filter((t) => ["rev", "wait"].includes(attention(t) ?? "")).length;
+        // a week of update drafts is one report to go through
+        const reports = new Set((await store.listInitiativeDrafts(o.id)).map((d) => reportWeekOf(d.createdAt))).size;
+        const waiting = tasks.filter((t) => ["rev", "wait"].includes(attention(t) ?? "")).length + reports;
         return { ...o, waiting };
       }),
     );
@@ -152,7 +180,40 @@ export function createApp(opts: AppOptions): App {
 
   app.post("/api/orgs/:org/undo", async (c) => c.json(await store.undo((await org(c)).id)));
 
-  app.get("/api/orgs/:org/goals", async (c) => c.json(await store.listGoals((await org(c)).id)));
+  const knownInitiative = async (orgId: string, key: string): Promise<string> =>
+    (await store.getInitiative(orgId, key)) ? key : bad(`unknown initiative ${key}`);
+
+  app.get("/api/orgs/:org/initiatives", async (c) => c.json(await store.listInitiatives((await org(c)).id)));
+  app.post("/api/orgs/:org/initiatives", async (c) => {
+    const o = await org(c);
+    const fields = initiativeFields(await body(c));
+    const name = fields.name ?? bad("name is required");
+    return c.json(await store.createInitiative(o.id, { ...fields, name }, HUMAN), 201);
+  });
+  app.get("/api/orgs/:org/initiatives/:key", async (c) => {
+    const o = await org(c);
+    const key = c.req.param("key");
+    const initiative = (await store.getInitiative(o.id, key)) ?? fail404(`initiative ${key}`);
+    return c.json({ initiative, updates: await store.listInitiativeUpdates(o.id, key) });
+  });
+  app.patch("/api/orgs/:org/initiatives/:key", async (c) => {
+    const o = await org(c);
+    return c.json(await store.updateInitiative(o.id, c.req.param("key"), initiativeFields(await body(c)), HUMAN));
+  });
+  app.post("/api/orgs/:org/initiatives/:key/updates", async (c) => {
+    const o = await org(c);
+    const b = await body(c);
+    const input = { health: health(b.health) ?? bad("health is required"), body: optString(b.body, "body") ?? "" };
+    return c.json(await store.postInitiativeUpdate(o.id, c.req.param("key"), input, HUMAN), 201);
+  });
+  app.get("/api/orgs/:org/initiative-drafts", async (c) => c.json(await store.listInitiativeDrafts((await org(c)).id)));
+  app.post("/api/initiative-drafts/:id/approve", async (c) => {
+    const b = await body(c);
+    return c.json(await store.approveInitiativeDraft(c.req.param("id"), { health: health(b.health), body: optString(b.body, "body") }));
+  });
+  app.post("/api/initiative-drafts/:id/reject", async (c) =>
+    c.json(await store.rejectInitiativeDraft(c.req.param("id"), optString((await body(c)).comment, "comment"))));
+
   app.get("/api/orgs/:org/projects", async (c) => c.json(await store.listProjects((await org(c)).id)));
 
   app.get("/api/orgs/:org/tasks", async (c) => {
@@ -161,7 +222,7 @@ export function createApp(opts: AppOptions): App {
     return c.json(await store.listTasks(o.id, { project, includeCanceled: true }));
   });
 
-  /** Board "+": title and source URL are required; a goal too when the org has goals. */
+  /** Board "+": title and source URL are required; the initiative is optional. */
   app.post("/api/orgs/:org/tasks", async (c) => {
     const o = await org(c);
     const b = await body(c);
@@ -170,13 +231,12 @@ export function createApp(opts: AppOptions): App {
     if (!/^https?:\/\/\S+$/.test(url)) bad("url (the source) must be an http(s) URL");
     const state = (optString(b.state, "state") ?? "Triage") as "Triage" | "Backlog";
     if (state !== "Triage" && state !== "Backlog") bad("state must be Triage or Backlog");
-    const goal = optString(b.goal, "goal") || null;
-    const goals = await store.listGoals(o.id);
-    if (goal && !goals.some((g) => g.key === goal)) bad(`unknown goal ${goal}`);
+    const initiative = optString(b.initiative, "initiative") || null;
+    if (initiative) await knownInitiative(o.id, initiative);
     const created = await store.createTask(o.id, {
       title,
       state,
-      goal,
+      initiative,
       project: optString(b.project, "project") || null,
       description: optString(b.description, "description") ?? "",
       attachments: [{ url, title: optString(b.sourceTitle, "sourceTitle") || url }],
@@ -199,10 +259,10 @@ export function createApp(opts: AppOptions): App {
     return c.json(await decided(moved, comment));
   });
 
-  app.get("/api/orgs/:org/summary", async (c) => {
-    const days = Number(c.req.query("days") ?? 7);
-    if (!(days > 0)) bad("days must be a positive number");
-    return c.json(await summarize(store, (await org(c)).id, days));
+  app.get("/api/orgs/:org/pulse", async (c) => {
+    const weeks = Number(c.req.query("weeks") ?? 8);
+    if (!(Number.isInteger(weeks) && weeks > 0 && weeks <= 104)) bad("weeks must be a whole number from 1 to 104");
+    return c.json(await pulse(store, (await org(c)).id, weeks));
   });
 
   /** Messages waiting in the server: none. Each one is in the ledger (and typed into the pane) before the POST returns. */
@@ -295,10 +355,10 @@ export function createApp(opts: AppOptions): App {
   app.patch("/api/tasks/:id", async (c) => {
     const t = await task(c);
     const b = await body(c);
-    const goal = optString(b.goal, "goal");
-    if (goal === undefined) bad("only goal can be changed here");
-    if (!(await store.listGoals(t.orgId)).some((g) => g.key === goal)) bad(`unknown goal ${goal}`);
-    return c.json(await store.updateTask(t.id, { goal }, HUMAN));
+    if (b.initiative === undefined) bad("only initiative can be changed here");
+    const initiative = optString(b.initiative, "initiative") || null;
+    if (initiative) await knownInitiative(t.orgId, initiative);
+    return c.json(await store.updateTask(t.id, { initiative }, HUMAN));
   });
 
   app.get("/api/tasks/:id", async (c) => {

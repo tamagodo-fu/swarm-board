@@ -34,7 +34,7 @@ describe("runner: answers that came after the hook stopped waiting", () => {
     expect(path.split(":")[0]).toBe(join(stateDir, "bin"));
     const sb = join(stateDir, "bin", "sb");
     expect(statSync(sb).mode & 0o111).not.toBe(0);
-    const run = spawnSync(sb, ["--help"], { encoding: "utf8" });
+    const run = spawnSync(sb, ["--help"], { encoding: "utf8", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath } });
     expect(run.stdout + run.stderr).toMatch(/sb tasks list/);
   });
 

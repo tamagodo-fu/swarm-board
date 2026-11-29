@@ -13,7 +13,7 @@ afterEach(() => {
 async function claimedTask() {
   const c = await connect({ SWARM_BOARD_AGENT: "codex" });
   await c.call("tasks_create", {
-    title: "build it", state: "Todo", goal: READY.goal, outcome: "a commit", acceptance: ["tests pass"],
+    title: "build it", state: "Todo", outcome: "a commit", acceptance: ["tests pass"],
     deliverableForm: "commit", attachments: READY.attachments,
   });
   await c.call("claim", {});

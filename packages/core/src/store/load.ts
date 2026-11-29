@@ -88,7 +88,7 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       dueDate: r.due_date,
       assignee: r.assignee,
       delegate: r.delegate,
-      goal: r.goal_key,
+      initiative: r.initiative_key,
       project: r.project_name ?? null,
       labels: fromJson(r.labels, []),
       parentId: r.parent_id,

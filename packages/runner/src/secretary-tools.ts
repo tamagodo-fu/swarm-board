@@ -10,7 +10,7 @@ import { GBRAIN_READ_TOOLS, type GbrainConfig } from "./secretary-gbrain.ts";
 import { DEFAULT_PROJECT_ROOTS, rootDirs } from "./workdir.ts";
 
 /** The sb commands that only read the ledger. Everything else (create, go, submit…) is refused or asked. */
-export const READ_ONLY_SB = ["tasks list", "tasks get", "rules search", "goals list", "goals get", "orgs list", "handoffs", "inbox next"];
+export const READ_ONLY_SB = ["tasks list", "tasks get", "rules search", "initiatives list", "initiatives get", "initiatives drafts", "orgs list", "handoffs", "inbox next"];
 
 /** The project roots as the secretary is told about them. */
 export const rootsText = (roots: readonly string[] = DEFAULT_PROJECT_ROOTS) => roots.join(" and ");
@@ -68,7 +68,7 @@ export const ACT_TOOLS = `- Only when the human's message asks for it, and quoti
 ${CARDS}`;
 
 /** The lookups (read only) the secretary can run without asking. */
-export const lookupTools = (roots?: readonly string[]) => `- Bash: sb tasks list [--state S] [--project P] [--all] --json, sb tasks get <EX-8> --history --json (state, delegate, runs, asks, effects, attachments, output, and the comments and history), sb rules search "<words>", sb goals list, sb goals get <team/id>, sb orgs list, sb handoffs <project>, sb inbox next. One command per call, no pipes or &&.
+export const lookupTools = (roots?: readonly string[]) => `- Bash: sb tasks list [--state S] [--project P] [--all] --json, sb tasks get <EX-8> --history --json (state, delegate, runs, asks, effects, attachments, output, and the comments and history), sb rules search "<words>", sb initiatives list, sb initiatives get <key>, sb initiatives drafts, sb orgs list, sb handoffs <project>, sb inbox next. One command per call, no pipes or &&.
 - Read, Grep, Glob under ${rootsText(roots)} (e.g. a project's docs/reports/).
 - Read queue/<org key>.json (in your working folder): the runner's start line, rewritten on every tick — what runs (with its herdr tab) and what waits to start, in order (position 1 = next), and why (capacity = all slots busy, no_project_dir = the project's folder is missing, model_limit = the models are on their usage limit, launch_failed). Asked whether a task runs (「EX-8 動いてる?」), answer from it: 起動済み, or N 番目で待ち and the reason. A Todo task not in it waits for the runner's next look.`;
 

@@ -5,11 +5,11 @@ import { world, type World } from "./support.ts";
 
 const KR = "room/KR1-1";
 const DEF = { outcome: "比較表が共有されている", agentChecks: ["表に 3 社が並ぶ"], humanChecks: ["比較の軸が妥当か"], deliverableForm: "Google Sheets" };
-const verdict = (extra: Record<string, unknown> = {}) => ({ size: "single", goal: null, definition: DEF, priority: 3, highBecause: null, work: "other", model: "sonnet", effort: "medium", route: "define", routeReason: "本人の判断が要る", reason: "チーム内", ...extra });
+const verdict = (extra: Record<string, unknown> = {}) => ({ size: "single", initiative: null, definition: DEF, priority: 3, highBecause: null, work: "other", model: "sonnet", effort: "medium", route: "define", routeReason: "本人の判断が要る", reason: "チーム内", ...extra });
 
-async function withGoal(w: World) {
-  await w.store.syncGoals(w.org.id, "okr.yaml", [
-    { key: KR, type: "Key Result", kind: "committed", parentKey: null, objectiveKey: null, statement: "80% が agent に任せる", milestone: null, source: "okr.yaml", version: null },
+async function withInitiative(w: World) {
+  await w.store.importInitiatives(w.org.id, [
+    { key: KR, name: "80% が agent に任せる" },
   ]);
 }
 
@@ -27,34 +27,34 @@ async function cases(w: World, id: string) {
 }
 
 describe("answer key: what the person's handling says triage should have judged", () => {
-  it("a definition the person went with as it was: triage's priority, Goal, size and definition were right", async () => {
+  it("a definition the person went with as it was: triage's priority, Initiative, size and definition were right", async () => {
     const w = await world();
-    await withGoal(w);
-    const t = await judged(w, "週次集計", { goal: KR, priority: 2 });
+    await withInitiative(w);
+    const t = await judged(w, "週次集計", { initiative: KR, priority: 2 });
     await w.store.act(t.id, "go");
 
     const [c] = await cases(w, t.id);
 
-    expect(c!.triage).toMatchObject({ priority: 2, goal: KR, size: "single", route: "define", model: "sonnet", effort: "medium" });
+    expect(c!.triage).toMatchObject({ priority: 2, initiative: KR, size: "single", route: "define", model: "sonnet", effort: "medium" });
     expect(c!.gold.priority).toMatchObject({ value: 2 });
-    expect(c!.gold.goal?.value).toBe(KR);
+    expect(c!.gold.initiative?.value).toBe(KR);
     expect(c!.gold.size?.value).toBe("single");
     expect(c!.gold.definition?.value.outcome).toBe("比較表が共有されている");
     expect(c!.gold.routing).toBeUndefined();
     // What triage saw: nothing it added afterwards.
-    expect(c!.input.task).toMatchObject({ goal: null, definition: null, priority: 0 });
+    expect(c!.input.task).toMatchObject({ initiative: null, definition: null, priority: 0 });
   });
 
-  it("the person's new priority and Goal are the answer", async () => {
+  it("the person's new priority and Initiative are the answer", async () => {
     const w = await world();
-    await withGoal(w);
+    await withInitiative(w);
     const t = await judged(w, "経費の申請", { priority: 3 });
-    await w.store.updateTask(t.id, { priority: 1, goal: KR });
+    await w.store.updateTask(t.id, { priority: 1, initiative: KR });
 
     const [c] = await cases(w, t.id);
 
     expect(c!.gold.priority).toMatchObject({ value: 1 });
-    expect(c!.gold.goal).toMatchObject({ value: KR });
+    expect(c!.gold.initiative).toMatchObject({ value: KR });
   });
 
   it("a rejected definition says the task needed the person (define), keeps the comment, and has no definition answer", async () => {

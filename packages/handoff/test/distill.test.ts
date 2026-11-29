@@ -12,7 +12,7 @@ afterEach(async () => store.close());
 
 const ready = {
   definition: { outcome: "done", acceptance: ["it works"], deliverableForm: "a link" },
-  goal: "team/KR1-1",
+  initiative: "team/KR1-1",
   attachments: [{ url: "https://example.com/req", title: "request" }],
 };
 

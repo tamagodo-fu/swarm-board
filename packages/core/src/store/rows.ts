@@ -4,7 +4,6 @@ import type {
   Agent,
   Ask,
   Effect,
-  Goal,
   Grant,
   Handoff,
   Lease,
@@ -27,19 +26,6 @@ export const toAgent = (r: R): Agent => ({
   kind: r.kind,
   config: fromJson(r.config, {}),
   createdAt: r.created_at,
-});
-export const toGoal = (r: R): Goal => ({
-  orgId: r.org_id,
-  key: r.key,
-  type: r.type,
-  kind: r.kind,
-  parentKey: r.parent_key,
-  objectiveKey: r.objective_key,
-  statement: r.statement,
-  milestone: r.milestone,
-  source: r.source,
-  version: r.version,
-  syncedAt: r.synced_at,
 });
 export const toLease = (r: R): Lease => ({
   id: r.id,

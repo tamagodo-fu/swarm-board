@@ -10,8 +10,8 @@ afterEach(() => t.cleanup());
 describe("inbox and the 3 human actions", () => {
   it("serves the inbox one by one, and go (↵) on a definition moves the task to Todo", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1" });
-    await t.store.createTask(ex.id, { title: "B", attachments: SRC, definition: DEF, goal: "g/KR1" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
+    await t.store.createTask(ex.id, { title: "B", attachments: SRC, definition: DEF });
 
     const inbox = await t.call("GET", "/api/orgs/EX/inbox");
     expect(inbox.body.map((i: { kind: string; task: { title: string } }) => [i.kind, i.task.title])).toEqual([
@@ -27,7 +27,7 @@ describe("inbox and the 3 human actions", () => {
 
   it("undo (z) reverses the last human action in the org", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
     await t.call("POST", `/api/tasks/${a.id}/act`, { action: "archive" });
 
     const res = await t.call("POST", "/api/orgs/EX/undo");
@@ -39,7 +39,7 @@ describe("inbox and the 3 human actions", () => {
 
   it("answers a question ask with an option index", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1", state: "Todo" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, state: "Todo" });
     await t.store.claimTask(a.id, { agent: "claude-code" });
     await t.store.openAsk(a.id, { agent: "claude-code", kind: "question", payload: { question: "どれ?", options: [{ label: "甲" }, { label: "乙" }] } });
 
@@ -60,43 +60,43 @@ describe("inbox and the 3 human actions", () => {
   });
 });
 
-const GOALS = [
-  { key: "room/O1", type: "Objective" as const, kind: null, parentKey: null, objectiveKey: null, statement: "速く", milestone: null, source: "okr.yaml", version: "36" },
-  { key: "room/KR1-1", type: "Key Result" as const, kind: "committed", parentKey: null, objectiveKey: "room/O1", statement: "理想値", milestone: "3 つ", source: "okr.yaml", version: "36" },
+const INITIATIVES = [
+  { key: "room/O1", name: "速く" },
+  { key: "room/KR1-1", name: "理想値", parentKey: "room/O1" },
 ];
 
 describe("board", () => {
-  it("adds a task with + (title, source URL, project, goal) into Triage", async () => {
+  it("adds a task with + (title, source URL, project, initiative) into Triage", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    await t.store.syncGoals(ex.id, "okr.yaml", GOALS);
+    await t.store.importInitiatives(ex.id, INITIATIVES);
 
     const res = await t.call("POST", "/api/orgs/EX/tasks", {
       title: "部署の一覧を作る",
       url: "https://example.slack.com/p1",
       project: "example-hub",
-      goal: "room/KR1-1",
+      initiative: "room/KR1-1",
     });
 
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ identifier: "EX-1", state: { name: "Triage" }, goal: "room/KR1-1", project: "example-hub" });
+    expect(res.body).toMatchObject({ identifier: "EX-1", state: { name: "Triage" }, initiative: "room/KR1-1", project: "example-hub" });
     expect(res.body.attachments[0].url).toBe("https://example.slack.com/p1");
     const list = await t.call("GET", "/api/orgs/EX/tasks");
     expect(list.body.map((x: { title: string }) => x.title)).toEqual(["部署の一覧を作る"]);
   });
 
-  it("takes + without a goal, and refuses an unknown goal or a missing source URL", async () => {
+  it("takes + without an initiative, and refuses an unknown one or a missing source URL", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    await t.store.syncGoals(ex.id, "okr.yaml", GOALS);
+    await t.store.importInitiatives(ex.id, INITIATIVES);
 
-    const noGoal = await t.call("POST", "/api/orgs/EX/tasks", { title: "x", url: "https://e.com/1" });
-    const unknownGoal = await t.call("POST", "/api/orgs/EX/tasks", { title: "x", url: "https://e.com/1", goal: "room/KR9" });
-    const noUrl = await t.call("POST", "/api/orgs/EX/tasks", { title: "x", goal: "room/KR1-1" });
+    const none = await t.call("POST", "/api/orgs/EX/tasks", { title: "x", url: "https://e.com/1" });
+    const unknownOne = await t.call("POST", "/api/orgs/EX/tasks", { title: "x", url: "https://e.com/1", initiative: "room/KR9" });
+    const noUrl = await t.call("POST", "/api/orgs/EX/tasks", { title: "x", initiative: "room/KR1-1" });
 
-    expect([noGoal.status, unknownGoal.status, noUrl.status]).toEqual([201, 400, 400]);
+    expect([none.status, unknownOne.status, noUrl.status]).toEqual([201, 400, 400]);
     expect((await t.call("GET", "/api/orgs/EX/tasks")).body).toHaveLength(1);
   });
 
-  it("allows + without a goal in an org that has no goal source, into Backlog", async () => {
+  it("allows + without an initiative in an org that has none, into Backlog", async () => {
     await t.store.createOrg({ key: "PER", name: "Personal" });
 
     const res = await t.call("POST", "/api/orgs/PER/tasks", { title: "x", url: "https://e.com/1", state: "Backlog" });
@@ -107,7 +107,7 @@ describe("board", () => {
 
   it("moves a card by drag to any state, and refuses a state that does not exist", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
 
     const ok = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Backlog" });
     const off = await t.call("POST", `/api/tasks/${a.id}/move`, { to: "Done" });
@@ -119,15 +119,12 @@ describe("board", () => {
     expect(no.status).toBe(400);
   });
 
-  it("lists goals exactly as synced, and projects", async () => {
+  it("lists projects", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    await t.store.syncGoals(ex.id, "okr.yaml", GOALS);
     await t.store.ensureProject(ex.id, "legal-app");
 
-    const goals = await t.call("GET", "/api/orgs/EX/goals");
     const projects = await t.call("GET", "/api/orgs/EX/projects");
 
-    expect(goals.body.map((g: { key: string }) => g.key).sort()).toEqual(["room/KR1-1", "room/O1"]);
     expect(projects.body.map((p: { name: string }) => p.name)).toEqual(["legal-app"]);
   });
 
@@ -155,7 +152,7 @@ describe("messages (compose box)", () => {
     const sent: unknown[] = [];
     t = await makeApp({ sink: { send: async (m) => void sent.push(m) } });
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1", state: "Todo", delegate: "codex" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, state: "Todo", delegate: "codex" });
     await t.store.claimTask(a.id, { agent: "codex" });
 
     const res = await t.call("POST", "/api/messages", { org: "EX", to: a.identifier, body: "表は 3 列で" });
@@ -181,7 +178,7 @@ describe("messages (compose box)", () => {
     const sent: Array<{ kind: string }> = [];
     t = await makeApp({ sink: { send: async (m) => void sent.push(m) } });
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1", state: "Todo" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, state: "Todo" });
     await t.store.claimTask(a.id, { agent: "codex" });
 
     const res = await t.call("POST", `/api/tasks/${a.id}/stop`);
@@ -210,7 +207,7 @@ describe("messages (compose box)", () => {
 
   it("stop is your action: the history says you stopped it, and undo (z) gives the task back to the agent", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, goal: "g/KR1", state: "Todo" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, state: "Todo" });
     await t.store.claimTask(a.id, { agent: "codex" });
 
     await t.call("POST", `/api/tasks/${a.id}/stop`);
@@ -262,24 +259,28 @@ describe("conversation with the secretary", () => {
 });
 
 describe("task fields", () => {
-  it("sets the goal of a task from the panel", async () => {
+  it("sets and clears the initiative of a task from the panel", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
-    await t.store.syncGoals(ex.id, "okr.yaml", GOALS);
+    await t.store.importInitiatives(ex.id, INITIATIVES);
     const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
 
-    const res = await t.call("PATCH", `/api/tasks/${a.id}`, { goal: "room/KR1-1" });
-    const unknown = await t.call("PATCH", `/api/tasks/${a.id}`, { goal: "room/NOPE" });
+    const res = await t.call("PATCH", `/api/tasks/${a.id}`, { initiative: "room/KR1-1" });
+    const unknown = await t.call("PATCH", `/api/tasks/${a.id}`, { initiative: "room/NOPE" });
 
-    expect(res.body.goal).toBe("room/KR1-1");
+    expect(res.body.initiative).toBe("room/KR1-1");
     expect(unknown.status).toBe(400);
+    expect((await t.call("PATCH", `/api/tasks/${a.id}`, { initiative: null })).body.initiative).toBeNull();
   });
 });
 
-describe("summary", () => {
-  it("counts done tasks, FB rate and tasks per project", async () => {
+describe("pulse", () => {
+  it("serves the posted reports newest first, completions per week, and the numbers of the last 7 days", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
+    const i = await t.store.createInitiative(ex.id, { name: "A" });
+    await t.store.postInitiativeUpdate(ex.id, i.key, { health: "onTrack", body: "first" }, { kind: "human", name: "you" });
+    await t.store.draftInitiativeUpdate(ex.id, i.key, { health: "atRisk", body: "not approved" }, { kind: "agent", name: "secretary" });
     const mk = async (title: string) => {
-      const x = await t.store.createTask(ex.id, { title, attachments: SRC, definition: DEF, goal: "g/KR1", state: "Todo", project: "hub" });
+      const x = await t.store.createTask(ex.id, { title, attachments: SRC, definition: DEF, state: "Todo" });
       await t.store.claimTask(x.id, { agent: "codex" });
       await t.store.submitForReview(x.id, "codex", { output: { body: "done" } });
       return x;
@@ -290,15 +291,14 @@ describe("summary", () => {
     await t.store.claimTask(a.id, { agent: "codex" });
     await t.store.submitForReview(a.id, "codex", { output: { body: "v2" } });
     await t.store.act(a.id, "go");
-    await t.store.createTask(ex.id, { title: "C", attachments: SRC, project: "legal" });
 
-    const res = await t.call("GET", "/api/orgs/EX/summary");
+    const res = await t.call("GET", "/api/orgs/EX/pulse");
 
-    expect(res.body).toMatchObject({ done: 1, doneWithoutFeedback: 0, feedbackRate: 1 });
-    expect(res.body.projects).toEqual([
-      { project: "hub", goals: ["g/KR1"], triage: 0, inProgress: 0, inReview: 1, done: 1 },
-      { project: "legal", goals: [], triage: 1, inProgress: 0, inReview: 0, done: 0 },
-    ]);
+    expect(res.body).toMatchObject({ done: 1, doneWithoutFeedback: 0, feedbackRate: 1, handoffs: expect.any(Number) });
+    expect(res.body.updates.map((u: { body: string }) => u.body)).toEqual(["first"]);
+    expect(res.body.completions).toHaveLength(8);
+    expect(res.body.completions.map((w: { done: number }) => w.done)).toEqual([0, 0, 0, 0, 0, 0, 0, 1]);
+    expect((await t.call("GET", "/api/orgs/EX/pulse?weeks=0")).status).toBe(400);
   });
 });
 
@@ -324,7 +324,7 @@ describe("live changes (SSE)", () => {
     await t.store.addOrgMessage(ex.id, { author: "secretary", body: "返事です" });
     expect(await readUntil("event: change")).toContain("event: change");
 
-    await t.store.syncGoals(ex.id, "okr.yaml", GOALS);
+    await t.store.importInitiatives(ex.id, INITIATIVES);
     expect(await readUntil("event: change")).toContain("event: change");
     await reader.cancel();
   });

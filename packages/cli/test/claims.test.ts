@@ -27,7 +27,7 @@ function repoWithCommit(subject: string) {
 
 async function claimed() {
   const b = await board({ SWARM_BOARD_AGENT: "codex" });
-  const t = await b.store.createTask(b.org.id, { title: "t", goal: "g", definition: DEF, attachments: ATT, state: "Todo" });
+  const t = await b.store.createTask(b.org.id, { title: "t", definition: DEF, attachments: ATT, state: "Todo" });
   await b.sb(["claim", t.identifier]);
   return { b, t };
 }

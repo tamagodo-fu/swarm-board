@@ -6,14 +6,14 @@ describe("swarm-board MCP — reading", () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["ask", "claim", "goals_get", "goals_list", "handoffs", "heartbeat", "inbox_next", "orgs_list", "rules_search", "submit", "tasks_create", "tasks_get", "tasks_list"].sort(),
+      ["ask", "claim", "handoffs", "heartbeat", "initiatives_get", "initiatives_list", "inbox_next", "orgs_list", "rules_search", "submit", "tasks_create", "tasks_get", "tasks_list"].sort(),
     );
   });
 
   it("marks the reading tools read-only so clients can call them without a prompt", async () => {
     const { client } = await connect();
     const readOnly = (await client.listTools()).tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort();
-    expect(readOnly).toEqual(["goals_get", "goals_list", "handoffs", "inbox_next", "orgs_list", "rules_search", "tasks_get", "tasks_list"]);
+    expect(readOnly).toEqual(["handoffs", "inbox_next", "initiatives_get", "initiatives_list", "orgs_list", "rules_search", "tasks_get", "tasks_list"]);
   });
 
   it("rules_search returns the related decision rules first (Japanese)", async () => {

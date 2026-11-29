@@ -10,7 +10,7 @@ import type { InboxItem, Org, OrgMessage, Store } from "@swarm-board/core";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { callModel, parseJsonReply, type ModelChoice, type Provider } from "./llm.ts";
-import { goalWorkFirst } from "./inbox-order.ts";
+import { initiativeWorkFirst } from "./inbox-order.ts";
 import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./secretary-gbrain.ts";
 import { loadOrgJudgment, secretaryRules } from "./judgment-skill.ts";
@@ -148,6 +148,7 @@ export function createSecretary(opts: SecretaryOptions) {
   async function run(trigger: Trigger, holdBack = Infinity): Promise<SecretaryResult> {
     const o = await org();
     const inbox = await store.inboxQueue(o.id);
+    const initiatives = await store.listInitiatives(o.id);
     const state = load(o);
     const today = now().toISOString().slice(0, 10);
     const continuing = state?.date === today;
@@ -164,7 +165,7 @@ export function createSecretary(opts: SecretaryOptions) {
     let acts: Act[] = [];
     try {
       const starts = trigger.kind === "message" ? await startFacts(store, o, opts.stateDir) : "";
-      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots);
+      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives);
       reply = await ask(o, prompt, state, today, trigger, gbrain, call?.vars ?? {});
       acts = call?.acts() ?? [];
     } finally {
@@ -172,7 +173,7 @@ export function createSecretary(opts: SecretaryOptions) {
       call?.close();
     }
     const parsed = parseSecretaryReply(reply.text);
-    const order = keepCurrentFirst(goalWorkFirst(reconcileOrder(inbox, parsed.order), inbox), state?.order[0]);
+    const order = keepCurrentFirst(initiativeWorkFirst(reconcileOrder(inbox, parsed.order), inbox, initiatives), state?.order[0]);
     const { route, filed } = afterActs(parseRoute(parsed.route), acts);
     const routedTo = trigger.kind === "message" ? ((await applyRoute(store, o, route, trigger.text, opts.deliverToTask)) ?? filed) : null;
     const said = typeof parsed.say === "string" ? parsed.say.trim() : "";
@@ -182,7 +183,7 @@ export function createSecretary(opts: SecretaryOptions) {
     logDecision(opts.stateDir, o.key, {
       at: now().toISOString(),
       trigger: trigger.kind === "message" ? { kind: "message", ...(trigger.seq !== undefined ? { seq: trigger.seq } : {}) } : { kind: "event" },
-      views: inbox.map(inboxView),
+      views: inbox.map((i) => inboxView(i, initiatives)),
       order,
       route: route.kind === "task" ? { kind: "task", task: route.task } : { kind: route.kind },
       routedTo,
@@ -231,7 +232,8 @@ export function createSecretary(opts: SecretaryOptions) {
   async function typeInto(o: Org, pane: string, item: PaneItem): Promise<boolean> {
     const chat = paneState(opts.stateDir, o.key);
     const inbox = await store.inboxQueue(o.id);
-    const views = inbox.map(inboxView);
+    const initiatives = await store.listInitiatives(o.id);
+    const views = inbox.map((i) => inboxView(i, initiatives));
     const order = reconcileOrder(inbox, load(o)?.order);
     const rules = secretaryRules(loadOrgJudgment(env, o.key)).replace("{org}", o.name).replace("{roots}", rootsText(opts.projectRoots));
     const brief = paneBrief(rules, views, await startFacts(store, o, opts.stateDir));
