@@ -13,6 +13,7 @@
 | triage と Chief of Staff の判断の規則を読む・直す | `agents/judgment/README.md` |
 | 取り込み(Gmail・GitHub・Slack など)を足す | `docs/intake-sources.md` |
 | Slack の bot を用意する | `docs/slack-app-setup.md` |
+| DB の表とつながりを知る | `docs/database.md` |
 | 全体の構成とタスクの流れを知る | `README.md` |
 
 ## どの作業でも守ること
