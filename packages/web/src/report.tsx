@@ -5,11 +5,11 @@ import type { InitiativeUpdate } from "@swarm-board/core/types";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Link } from "@astryxdesign/core/Link";
-import { Markdown } from "@astryxdesign/core/Markdown";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
-import { Text } from "@astryxdesign/core/Text";
+import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
+import { FoldedMarkdown } from "./fold.tsx";
 import { UpdateForm } from "./initiative-form.tsx";
 import { draftWeeks, initiativeName, type DraftWeek } from "./initiative-model.ts";
 import { approveDraft, approveDrafts, openInitiative, rejectDraft, S } from "./store.ts";
@@ -40,7 +40,7 @@ function Draft({ d }: { d: InitiativeUpdate }) {
           <UpdateForm initial={d} submitLabel="直して承認" onSubmit={(input) => approveDraft(d.id, input)} onCancel={() => setEditing(false)} />
         ) : (
           <>
-            <Markdown density="compact">{d.body}</Markdown>
+            <FoldedMarkdown text={d.body} />
             <HStack gap={1} hAlign="end" vAlign="center">
               <TextInput label="棄却の理由" isLabelHidden size="sm" width="22rem" placeholder="棄却の理由(任意。次の下書きの規則の改善に使う)" value={comment} onChange={setComment} />
               <Button size="sm" variant="ghost" label="棄却" onClick={() => void rejectDraft(d.id, comment)} {...tid("draft-reject")} />
@@ -59,7 +59,7 @@ export function ReportCard({ report }: { report: DraftWeek }) {
     <Card padding={4} elevation="low" {...tid("report", { "data-week": report.week })}>
       <VStack gap={3}>
         <HStack hAlign="between" vAlign="center">
-          <Text weight="semibold">{`${reportTitle(report.week)} · ${report.drafts.length} 件の下書き`}</Text>
+          <Heading level={2}>{`${reportTitle(report.week)} · ${report.drafts.length} 件の下書き`}</Heading>
           <Button size="sm" variant="primary" label="まとめて承認" onClick={() => void approveDrafts(report.drafts.map((d) => d.id))} {...tid("report-approve-all")} />
         </HStack>
         {report.drafts.map((d) => <Draft key={d.id} d={d} />)}

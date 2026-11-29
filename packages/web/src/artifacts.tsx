@@ -9,6 +9,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
+import { FoldedMarkdown } from "./fold.tsx";
 import { safeUrl } from "./view.ts";
 
 export type Artifact = { file: string; title?: string } | { url: string; title?: string };
@@ -51,7 +52,7 @@ function Image({ src, name }: { src: string; name: string }) {
   );
 }
 
-function MarkdownFile({ src }: { src: string }) {
+function MarkdownFile({ src, isBrief }: { src: string; isBrief: boolean }) {
   const [text, setText] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -61,10 +62,11 @@ function MarkdownFile({ src }: { src: string }) {
       .catch(() => live && setText("(読めませんでした)"));
     return () => void (live = false);
   }, [src]);
-  return text === null ? <Text color="secondary">読み込み中…</Text> : <Markdown density="compact" data-testid="artifact-markdown">{text}</Markdown>;
+  if (text === null) return <Text color="secondary">読み込み中…</Text>;
+  return <VStack data-testid="artifact-markdown">{isBrief ? <FoldedMarkdown text={text} /> : <Markdown density="compact" headingLevelStart={3}>{text}</Markdown>}</VStack>;
 }
 
-function One({ t, a }: { t: Task; a: Artifact }) {
+function One({ t, a, isBrief }: { t: Task; a: Artifact; isBrief: boolean }) {
   const name = nameOf(a);
   if ("url" in a) return <Link href={safeUrl(a.url)} target="_blank" rel="noopener" {...({ "data-testid": "artifact-link" } as object)}>{name}</Link>;
   const src = srcOf(t, a.file);
@@ -78,17 +80,17 @@ function One({ t, a }: { t: Task; a: Artifact }) {
       </HStack>
       {k === "image" ? <Image src={src} name={name} /> : null}
       {k === "html" ? <iframe title={name} src={src} sandbox="allow-scripts" {...stylex.props(styles.frame)} data-testid="artifact-html" /> : null}
-      {k === "markdown" ? <Card variant="muted" padding={3}><MarkdownFile src={src} /></Card> : null}
+      {k === "markdown" ? <Card variant="muted" padding={3}><MarkdownFile src={src} isBrief={isBrief} /></Card> : null}
     </VStack>
   );
 }
 
-export function Artifacts({ t }: { t: Task }) {
+export function Artifacts({ t, isBrief = false }: { t: Task; isBrief?: boolean }) {
   const list = artifactsOf(t);
   if (!list.length) return null;
   return (
     <VStack gap={3} {...({ "data-testid": "artifacts" } as object)}>
-      {list.map((a, i) => <One key={i} t={t} a={a} />)}
+      {list.map((a, i) => <One key={i} t={t} a={a} isBrief={isBrief} />)}
     </VStack>
   );
 }

@@ -13,22 +13,21 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Heading, Text } from "@astryxdesign/core/Text";
+import { Text } from "@astryxdesign/core/Text";
 import { ChatMessage, ChatMessageBubble, ChatMessageList, ChatMessageMetadata, ChatSystemMessage } from "@astryxdesign/core/Chat";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { chatLines, REPLY_TIMEOUT_MS, timedOut, waitingSince, type ChatLine } from "./chat-model.ts";
-import { ActionBar } from "./actions.tsx";
 import { cardsByLine } from "./chat-cards.ts";
 import { Compose } from "./compose.tsx";
-import { AskBody, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
+import { KindBadge } from "./detail.tsx";
 import { draftWeeks } from "./initiative-model.ts";
 import { ReportCard, reportTitle } from "./report.tsx";
-import { currentItem, loadEvents, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
-import { LinkedText } from "./linked-text.tsx";
+import { currentItem, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
+import { CardTitle, ItemCard, openInBoard } from "./item-card.tsx";
 import { StartNote } from "./start.tsx";
-import { age, agentOf, attention, clipText, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, safeUrl, splitHistory, stampJst, stateLabel, who } from "./view.ts";
+import { age, agentOf, attention, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, splitHistory, stampJst, stateLabel, who } from "./view.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
 
@@ -41,12 +40,6 @@ function sub(t: Task): string {
   if (a === "land") return "承認済み。送信中";
   if (t.state.name === "Triage") return "定義を下書き中";
   return t.lease ? `${agentOf(t)} が作業中` : t.state.name;
-}
-
-/** The whole of a task (properties, full text, history) is the board's peek. */
-async function openInBoard(id: string): Promise<void> {
-  await loadEvents(id);
-  set({ view: "board", boardProj: "", cur: id });
 }
 
 // ---- the list on the left ----
@@ -88,66 +81,6 @@ function Queue() {
 }
 
 // ---- the reading pane: conversation + the current item ----
-function intro(i: InboxItem): ReactNode {
-  const t = i.task;
-  const ag = agentOf(t);
-  if (i.kind === "review") return !t.output ? "レビュー待ちです。" : `${ag} の output ができました。${t.output.to ? "外に出す前に見てください。" : ""}`;
-  if (i.kind === "ask") {
-    const doing = (i.ask && (i.ask.kind === "question" ? questionOf(i.ask).doing : permissionOf(i.ask).doing)) || "";
-    return `${ag} が作業の途中で、あなたの判断を 1 つ待っています${doing ? `(${doing})` : ""}。`;
-  }
-  return `${ag} が定義を下書きしました。`;
-}
-
-/** Why the task exists: the task it was split from, what was written when it was filed, and its sources. */
-function Background({ t }: { t: Task }) {
-  const parent = t.parentId ? S.tasks.find((x) => x.id === t.parentId) : undefined;
-  const text = (t.description || parent?.description || "").trim();
-  const sources = t.attachments.length ? t.attachments : parent?.attachments ?? [];
-  const short = clipText(text, 280);
-  const [all, setAll] = useState(false);
-  return (
-    <VStack gap={1} {...tid("background")}>
-      <Text type="supporting" color="secondary">起票の背景</Text>
-      {parent ? (
-        <Text>
-          <Link onClick={() => void showCard(parent.id)}>{`${parent.identifier} ${parent.title}`}</Link> を分けた 1 つです。
-        </Text>
-      ) : null}
-      {short ? <Text textWrap="pretty" color="secondary"><LinkedText text={all ? text : short} /></Text> : !parent ? <Text color="secondary">起票の時に背景が書かれていません。</Text> : null}
-      {short !== text && !all ? <Link onClick={() => setAll(true)}>全文を開く</Link> : null}
-      {sources.length ? (
-        <HStack gap={2} wrap="wrap">
-          <Text type="supporting" color="secondary">出典</Text>
-          {sources.map((a) => <Link key={a.url} href={safeUrl(a.url)} target="_blank" rel="noopener">{a.title || a.url.replace(/^https?:\/\//, "").slice(0, 60)}</Link>)}
-        </HStack>
-      ) : null}
-    </VStack>
-  );
-}
-
-/** The decision on one item: in the one-at-a-time flow, and under the secretary's line that talks about it. */
-function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean }) {
-  const t = i.task;
-  const body = openAsk(t) ? <AskBody t={t} /> : i.kind === "definition" ? (t.definition ? <DefinitionList t={t} /> : <Text>定義の案はまだありません</Text>) : t.output ? <OutputCard t={t} /> : <Text>output はありません</Text>;
-  return (
-    <Card padding={4} elevation="low" {...tid(inChat ? "chat-card" : "current")}>
-      <VStack gap={3}>
-        <HStack hAlign="between" vAlign="center">
-          <Text type="supporting" color="secondary" {...(inChat ? {} : tid("remaining"))}>{inChat ? "Chief of Staff · あなたの判断待ち" : `Chief of Staff · あと ${S.inbox.length} 件`}</Text>
-          {kindOf(t) ? <KindBadge k={kindOf(t)!} /> : null}
-        </HStack>
-        <Link onClick={() => void openInBoard(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""} · ${t.title}`}</Link>
-        <Background t={t} />
-        <Text>{intro(i)}</Text>
-        {body}
-        <ActionBar key={`${t.id}-${i.kind}`} t={t} withLater keys={i === currentItem()} />
-        <HStack hAlign="end"><Button variant="ghost" size="sm" label="経緯を開く" onClick={() => void openInBoard(t.id)} /></HStack>
-      </VStack>
-    </Card>
-  );
-}
-
 /** A task you opened that waits on nothing: where it is, who has it and what happened last. */
 function SummaryCard({ t }: { t: Task }) {
   const events = S.events.get(t.id) ?? [];
@@ -155,7 +88,7 @@ function SummaryCard({ t }: { t: Task }) {
   return (
     <Card padding={4} elevation="low" {...tid("chat-summary")}>
       <VStack gap={2}>
-        <Link onClick={() => void openInBoard(t.id)}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""} · ${t.title}`}</Link>
+        <CardTitle t={t} />
         <Text>{`状態: ${t.landing ? "承認済み。送信中" : stateLabel(t.state.name)} · 担当: ${worker ?? "なし"}${t.lease ? "(作業中)" : ""}`}</Text>
         <StartNote id={t.id} offer="always" />
         {historyLines(events).slice(-3).map(({ e, text }) => (
@@ -185,7 +118,7 @@ function cardOf(ref: string, line: FeedLine): CardState | null {
 }
 
 function ChatCard({ c }: { c: CardState }) {
-  if (c.item) return <ItemCard i={c.item} inChat />;
+  if (c.item) return <ItemCard key={`${c.t.id}-${c.item.kind}`} i={c.item} inChat />;
   if (!c.result) return <SummaryCard t={c.t} />;
   return (
     <Card variant="muted" padding={3} {...tid("chat-result")}>
@@ -325,8 +258,15 @@ function Conversation() {
   const cards = cardsByLine<FeedLine>(chat, (r, l) => !!cardOf(r, l)).map((refs, n) => refs.map((r) => cardOf(r, chat[n]!)!));
   // The head of the flow already has its card in the conversation: it is not shown twice.
   const inTalk = cards.flat().some((c) => c.item && c.item === cur);
+  // The conversation stays at its end; a card taller than the pane that ends it is read from its title.
+  const endsInCard = !since && (!chat.length || !!cards.at(-1)?.length);
   useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    const last = endsInCard ? [...el.querySelectorAll('[data-testid="current"], [data-testid="report"], [data-testid="chat-card"]')].at(-1) : undefined;
+    const above = last ? el.getBoundingClientRect().top - last.getBoundingClientRect().top : 0;
+    if (above > 0) el.scrollTop -= above;
   }, [before.length, chat.length, since, cur?.task.id, report?.week, S.log.at(-1)?.at]);
   return (
     <Layout
@@ -341,7 +281,7 @@ function Conversation() {
               </Collapsible>
             ))}
             {history.recent.map((e, n) => <Line key={`r${n}`} e={e} now={now} />)}
-            {report ? <ReportCard report={report} /> : !cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard i={cur} />}
+            {report ? <ReportCard report={report} /> : !cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard key={`${cur.task.id}-${cur.kind}`} i={cur} />}
             {chat.length ? (
               <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="Chief of Staff との会話" {...tid("chat")}>
                 {chat.map((e, n) => (

@@ -21,8 +21,10 @@ import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useState, type ReactNode } from "react";
 import { ActionBar } from "./actions.tsx";
 import { Artifacts } from "./artifacts.tsx";
+import { Clamped, FoldedMarkdown } from "./fold.tsx";
 import { PriorityIcon } from "./icons.tsx";
 import { LinkedText } from "./linked-text.tsx";
+import { leadOf } from "./review-model.ts";
 import { StartNote } from "./start.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { initiativesOf } from "@swarm-board/core/initiatives";
@@ -118,46 +120,53 @@ const Sec = ({ title, children }: { title: string; children: ReactNode }) => (
   </VStack>
 );
 
-export function OutputCard({ t }: { t: Task }) {
+/** `isBrief` (the Inbox's card): the first point and the destination are above it, and a long body is folded. */
+export function OutputCard({ t, isBrief = false }: { t: Task; isBrief?: boolean }) {
   if (!t.output) return null;
+  const body = isBrief ? leadOf(t.output.body).rest : t.output.body;
   return (
     <Card variant="muted" padding={3}>
       <VStack gap={2}>
-        {t.output.to ? <Text type="supporting" color="secondary">{t.output.to}</Text> : null}
-        <Markdown density="compact">{t.output.body}</Markdown>
-        <Artifacts t={t} />
+        {t.output.to && !isBrief ? <Text type="supporting" color="secondary">{t.output.to}</Text> : null}
+        {isBrief ? (body ? <FoldedMarkdown text={body} /> : null) : <Markdown density="compact" headingLevelStart={3}>{body}</Markdown>}
+        <Artifacts t={t} isBrief={isBrief} />
       </VStack>
     </Card>
   );
 }
 
-export function DefinitionList({ t }: { t: Task }) {
+/** `isBrief`: the outcome is above it, and long values are cut at two lines. */
+export function DefinitionList({ t, isBrief = false }: { t: Task; isBrief?: boolean }) {
   if (!t.definition) return null;
+  const { outcome, acceptance, deliverableForm } = t.definition;
+  const value = (lines: string[]) => (isBrief ? <Clamped lines={lines} /> : lines.join(" / "));
   return (
     <MetadataList label={{ position: "start", width: "7rem" }}>
-      <MetadataListItem label="終わった状態">{t.definition.outcome}</MetadataListItem>
-      <MetadataListItem label="確かめ方">{t.definition.acceptance.join(" / ")}</MetadataListItem>
-      <MetadataListItem label="届く形">{t.definition.deliverableForm}</MetadataListItem>
+      {isBrief ? null : <MetadataListItem label="終わった状態">{outcome}</MetadataListItem>}
+      <MetadataListItem label="確かめ方">{value(acceptance)}</MetadataListItem>
+      <MetadataListItem label="届く形">{value([deliverableForm])}</MetadataListItem>
     </MetadataList>
   );
 }
 
-export function AskBody({ t }: { t: Task }) {
+/** `isLead`: the question, or what is asked permission for, is the card's strongest text. Nothing is folded. */
+export function AskBody({ t, isLead = false }: { t: Task; isLead?: boolean }) {
   const a = openAsk(t)!;
+  const size = isLead ? "lg" : undefined;
   if (a.kind === "question") {
     const q = questionOf(a);
     return (
-      <Sec title={`${a.agent} の質問(そのまま表示)${q.doing ? ` · ${q.doing}` : ""}`}>
+      <Sec title={`${a.agent} の質問(そのまま表示)${!isLead && q.doing ? ` · ${q.doing}` : ""}`}>
         {q.header ? <Text weight="semibold">{q.header}</Text> : null}
-        <Text>{q.q}</Text>
+        <Text display="block" size={size} weight={isLead ? "semibold" : undefined}>{q.q}</Text>
       </Sec>
     );
   }
   const p = permissionOf(a);
   return (
-    <Sec title={`${a.agent} の許可の依頼(そのまま表示)${p.doing ? ` · ${p.doing}` : ""}`}>
-      <Text weight="semibold">{p.what}</Text>
-      <Card variant="muted" padding={2}><Text type="code"><span style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.cmd}</span></Text></Card>
+    <Sec title={`${a.agent} の許可の依頼(そのまま表示)${!isLead && p.doing ? ` · ${p.doing}` : ""}`}>
+      <Text display="block" size={size} weight="semibold">{p.what}</Text>
+      <Card padding={2}><Text type="code"><span style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.cmd}</span></Text></Card>
       {p.why ? <Text color="secondary">理由: {p.why}</Text> : null}
     </Sec>
   );
@@ -234,7 +243,7 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
     ? { ask: a?.kind === "permission" ? "このコマンドを実行してよいか" : "agent の質問に答える", rev: t.output ? "この output を外に出してよいか" : "output はありません。このまま完了にしてよいか", def: "この output の定義で進めてよいか" }[k]
     : t.landing ? "承認済み。送信中" : t.heldByHand ? "In Progress(手で置いた。agent は起こさない)" : HEAD[colOf(t)]!;
   const dock = k ? (
-    <ActionBar key={t.id} t={t} withLater={withLater} />
+    <VStack gap={2}><ActionBar key={t.id} t={t} withLater={withLater} /></VStack>
   ) : ["doing", "todo", "backlog", "define"].includes(colOf(t)) ? (
     <Instruct key={t.id} t={t} />
   ) : null;

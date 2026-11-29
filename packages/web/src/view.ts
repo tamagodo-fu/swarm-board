@@ -37,17 +37,6 @@ export function splitLinks(text: string): Array<{ text: string; url?: string }> 
   return parts;
 }
 
-/** The first `max` characters with "…", extended to the end of a link the cut would split. */
-export function clipText(text: string, max: number): string {
-  if (text.length <= max) return text;
-  let end = max;
-  for (const m of text.matchAll(URL_IN_TEXT)) {
-    const stop = m.index + trimUrl(m[0]).length;
-    if (m.index < max && stop > max) end = stop;
-  }
-  return `${text.slice(0, end)}…`;
-}
-
 /** Landing cards sit in the Done column as 送信中 (core report §2). */
 export const colOf = (t: Task): Col => (t.landing ? "done" : COL_OF[t.state.name]);
 export const openAsk = (t: Task): Ask | undefined => t.asks.find((a) => a.status === "open");

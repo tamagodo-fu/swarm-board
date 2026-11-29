@@ -5,9 +5,11 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { useState, type KeyboardEvent } from "react";
+import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { act, later } from "./store.ts";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
@@ -21,6 +23,17 @@ export function goLabel(t: Task, has: boolean): string {
 }
 
 const LETTERS = "ABCDEFG";
+
+const styles = stylex.create({
+  // stays at the bottom of the scrolling pane (past its padding) while any of its card is on screen
+  dock: {
+    position: "sticky",
+    bottom: `calc(-1 * ${spacingVars["--spacing-4"]})`,
+    zIndex: 1,
+    paddingBlock: spacingVars["--spacing-2"],
+    backgroundColor: colorVars["--color-background-card"],
+  },
+});
 
 /** The agent's options for a question, as buttons (a〜g on the keyboard). */
 export function Options({ t, comment = "", keys = true }: { t: Task; comment?: string; keys?: boolean }) {
@@ -43,8 +56,12 @@ export function Options({ t, comment = "", keys = true }: { t: Task; comment?: s
   );
 }
 
-/** `keys`: show the keyboard hints (the keys act on the head of the flow only). */
-export function ActionBar({ t, withLater, keys = true }: { t: Task; withLater: boolean; keys?: boolean }) {
+/**
+ * `keys`: show the keyboard hints (the keys act on the head of the flow only).
+ * `isDocked`: in a long card, the comment and the buttons stick to the bottom of the screen (the options of a
+ * question stay in the card: they can be as tall as the screen).
+ */
+export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: { t: Task; withLater: boolean; keys?: boolean; isDocked?: boolean; end?: ReactNode }) {
   const hint = (k: string) => (keys ? <Kbd keys={k} /> : undefined);
   const [comment, setComment] = useState("");
   const has = !!comment.trim();
@@ -55,16 +72,19 @@ export function ActionBar({ t, withLater, keys = true }: { t: Task; withLater: b
     if (e.key === "Escape") e.currentTarget.blur();
   };
   return (
-    <VStack gap={2}>
+    <>
       {isQuestion ? <Options t={t} comment={comment} keys={keys} /> : null}
-      <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
-      <HStack gap={1} wrap="wrap">
-        <Button variant="primary" size="sm" label={goLabel(t, has)} isDisabled={isQuestion && !has} onClick={go} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
-        <Button size="sm" label="棄却" tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
-        <Button size="sm" label="完了済み" tooltip="もう終わっている(外で済んだ)ので Done にする" onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
-        <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
-        {withLater ? <Button size="sm" variant="ghost" label="後回し" onClick={() => void later(t, comment)} endContent={hint("l")} /> : null}
-      </HStack>
-    </VStack>
+      <VStack gap={2} xstyle={isDocked && styles.dock}>
+        <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
+        <HStack gap={1} wrap="wrap" vAlign="center">
+          <Button variant="primary" size="sm" label={goLabel(t, has)} isDisabled={isQuestion && !has} onClick={go} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
+          <Button size="sm" label="棄却" tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
+          <Button size="sm" label="完了済み" tooltip="もう終わっている(外で済んだ)ので Done にする" onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
+          <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
+          {withLater ? <Button size="sm" variant="ghost" label="後回し" onClick={() => void later(t, comment)} endContent={hint("l")} /> : null}
+          {end ? <><StackItem size="fill" />{end}</> : null}
+        </HStack>
+      </VStack>
+    </>
   );
 }

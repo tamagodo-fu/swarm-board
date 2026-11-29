@@ -57,7 +57,9 @@ describe("the output's artifacts", () => {
     // its script runs, but in a sandbox with no access to the board's storage
     await expect.poll(() => page.frameLocator(tid("artifact-html")).locator("#x").textContent()).toBe("ran: no storage");
     expect(await card.locator(tid("artifact-link")).getAttribute("href")).toBe("https://example.com/pr/1");
-    expect(await card.locator("h1, h2, h3, h4").filter({ hasText: "変えたところ" }).count()).toBe(1);
+    // the heading that opens the body is the first point of the decision, the list under it stays formatted
+    expect(await card.locator(tid("decision")).innerText()).toContain("変えたところ");
+    expect(await card.getByRole("listitem").filter({ hasText: "ヒーローの画像" }).count()).toBe(1);
 
     await card.locator(tid("artifact-image")).click();
     await expect.poll(() => page.getByRole("dialog").count()).toBeGreaterThan(0);

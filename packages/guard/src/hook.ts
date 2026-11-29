@@ -1,6 +1,7 @@
 import { SwarmBoardError, type Ask, type Store } from "@swarm-board/core";
 import { leaveLateNote } from "./late.ts";
 import { autonomyStop } from "./autonomy.ts";
+import { configWrite, type Installed } from "./config-write.ts";
 import { selfApproval, type BoardAddress } from "./self-approval.ts";
 import { isOutsideWrite } from "./outside-write.ts";
 import { hasPrefix, isHumanHandled, isSlackConnect, recordSlackSend, sentTo, DEFAULT_SLACK_PREFIX, slackMessage } from "./slack.ts";
@@ -24,6 +25,8 @@ export interface GuardContext {
   agent: string;
   /** Where the ledger and the local server are: an agent reaches them only through `sb`'s agent commands. */
   board: BoardAddress;
+  /** The installed files an agent may not rewrite. */
+  installed: Installed;
   pollMs: number;
   /** How long to wait for the human before giving up (keep below the hook's own `timeout`). */
   timeoutMs: number;
@@ -70,18 +73,25 @@ const OWN_WORK = (what: string) =>
 const UNSEEN_DRAFT = (what: string, task: string) =>
   `swarm-board: ${what} would send a saved draft whose content this call does not carry, so the person cannot approve it by reading it. Do not send it. Leave the draft and submit for review: sb submit ${task} --body - with what the draft says and where it goes. The person sends it.`;
 
-/** The refusal of a call that takes the person's place, or null. Needs no ledger. */
-export function selfApprovalRefusal(input: HookInput, board: BoardAddress): { what: string; reason: string } | null {
+const OWN_FILES = (path: string) =>
+  `swarm-board: refused: writing ${path}. The guard, the hook settings, tools.json, connect.json and the judgement rules are the person's. To change swarm-board itself, edit your worktree's copy; otherwise ask the person with sb ask.`;
+
+/** The refusal of a call that takes the person's place or rewrites what holds the agent. Needs no ledger. */
+export function selfApprovalRefusal(input: HookInput, board: BoardAddress, installed: Installed): { note: string; reason: string } | null {
   const what = selfApproval(input.tool_name, input.tool_input, board);
-  return what ? { what, reason: OWN_WORK(what) } : null;
+  if (what) return { note: `agent の操作を止めた(本人だけの操作): ${what}`, reason: OWN_WORK(what) };
+  // Without the folder, only absolute paths can be told apart.
+  const cwd = typeof input.cwd === "string" ? input.cwd : "/";
+  const path = configWrite(input.tool_name, input.tool_input, cwd, installed);
+  return path ? { note: `agent の書き込みを止めた(本人の設定): ${path}`, reason: OWN_FILES(path) } : null;
 }
 
 /** What is denied outright, with no ask: nothing the person could allow by reading it. */
 async function refusal(input: HookInput, ctx: GuardContext): Promise<string | null> {
-  const own = selfApprovalRefusal(input, ctx.board);
+  const own = selfApprovalRefusal(input, ctx.board, ctx.installed);
   const stop = own ? null : autonomyStop(input.tool_name, input.tool_input);
   if (!own && !stop?.unseenDraft) return null;
-  const note = own ? `agent の操作を止めた(本人だけの操作): ${own.what}` : `下書きの送信を止めた: ${stop!.what}。中身が依頼に載らないので、本人が送る`;
+  const note = own ? own.note : `下書きの送信を止めた: ${stop!.what}。中身が依頼に載らないので、本人が送る`;
   await ctx.store.comment(ctx.taskId, note, { kind: "agent", name: ctx.agent });
   if (own) return own.reason;
   const task = await ctx.store.getTask(ctx.taskId);

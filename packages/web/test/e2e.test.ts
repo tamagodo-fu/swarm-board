@@ -23,7 +23,7 @@ afterEach(async () => {
 afterAll(closeBrowser);
 
 describe("Inbox", () => {
-  it("URLs in the background open in a new tab, also when the text is clipped", async () => {
+  it("URLs in the background open in a new tab, once the background is opened", async () => {
     const page = await start();
     await expect.poll(currentRef).toContain(s.ask);
     const drive = "https://drive.google.com/drive/folders/1H9TUAXfe8LsXd7QA_lCdUnBQjPJbFBH7";
@@ -36,6 +36,7 @@ describe("Inbox", () => {
     await page.keyboard.press("a");
     await expect.poll(currentRef).toContain(t.identifier);
 
+    await current().getByRole("button", { name: /^背景/ }).click();
     const link = current().locator(`${tid("background")} ${tid("text-link")}`);
     expect(await link.getAttribute("href")).toBe(drive);
     expect(await link.getAttribute("target")).toBe("_blank");

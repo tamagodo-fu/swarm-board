@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipText, splitLinks } from "../src/view.ts";
+import { splitLinks } from "../src/view.ts";
 
 const DRIVE = "https://drive.google.com/drive/folders/1H9TUAXfe8LsXd7QA_lCdUnBQjPJbFBH7";
 
@@ -22,13 +22,5 @@ describe("links in written text", () => {
   it("leaves text without links, and non-http schemes, as plain text", () => {
     expect(splitLinks("リンクなし")).toEqual([{ text: "リンクなし" }]);
     expect(splitLinks("javascript:alert(1)")).toEqual([{ text: "javascript:alert(1)" }]);
-  });
-
-  it("clips a long text without cutting a link in half", () => {
-    const text = `${"あ".repeat(270)} ${DRIVE} の続き`;
-    expect(clipText(text, 280)).toBe(`${"あ".repeat(270)} ${DRIVE}…`);
-    expect(splitLinks(clipText(text, 280)).at(-2)).toEqual({ text: DRIVE, url: DRIVE });
-    expect(clipText("短い", 280)).toBe("短い");
-    expect(clipText("あ".repeat(300), 280)).toBe(`${"あ".repeat(280)}…`);
   });
 });
