@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
-import { FROM_SECRETARY_LABEL, NOW_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import { FROM_SECRETARY_LABEL, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
@@ -21,6 +21,9 @@ import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSub
 import { ensureSecretaryTab } from "./secretary-window.ts";
 import { closeEarlierTabs, closeFinishedTabs, forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
 import { DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdir.ts";
+import { ensureWorktree, removeDoneWorktrees } from "./worktree.ts";
+import type { OrgConfig } from "./org-config.ts";
+import { confinedLaunch, fromIntake, removeClosedPanes } from "./sandbox.ts";
 
 export interface RunnerOptions {
   /** Keep the secretary's chat tab in the swarm-board workspace (the resident runner turns it on). */
@@ -52,6 +55,12 @@ export interface RunnerOptions {
   decisionsProposal?: boolean;
   /** tools.json `systemProject`: its agents get the rules for changing swarm-board itself. Default: this repository's folder name. */
   systemProject?: string;
+  /** tools.json `projects`. */
+  projects?: OrgConfig["projects"];
+  /** tools.json `sandbox`. */
+  sandbox?: OrgConfig["sandbox"];
+  /** The OS the panes run on. Default: this process's. */
+  platform?: string;
   /** Default assignment order when a task has no delegate. */
   agents?: readonly string[];
   /** Max tasks running at once in this org. Default 4. */
@@ -157,6 +166,11 @@ export function createRunner(opts: RunnerOptions) {
     }
   }
 
+  /** Its tasks run in a worktree of their own. A judgement-rules proposal changes no code, so it needs none. */
+  const usesWorktree = (task: Task) =>
+    !task.labels.includes(PROPOSAL_LABEL) &&
+    (opts.projects?.[task.project!]?.worktree ?? task.project === (opts.systemProject ?? REPO_NAME));
+
   /** The task's delegate, else the least busy agent in the default order. */
   function pickAgent(task: Task, counts: Map<string, number>): string {
     if (task.delegate) return task.delegate;
@@ -205,7 +219,7 @@ export function createRunner(opts: RunnerOptions) {
     });
   }
 
-  async function start(org: Org, task: Task, agent: string, cwd: string, model: PaneModelChoice | null): Promise<Started> {
+  async function start(org: Org, task: Task, agent: string, dir: string, model: PaneModelChoice | null, confined = false): Promise<Started> {
     const claim: ClaimResult = await store.claimTask(task.id, { agent });
     let place: HerdrPlace | null = null;
     const varsFile = join(opts.stateDir, "launch", `${claim.run.id}.vars.sh`);
@@ -215,32 +229,41 @@ export function createRunner(opts: RunnerOptions) {
       if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
       const { open, secret } = splitSecrets(vars);
       await closeEarlierTabs(herdr, opts.stateDir, task, alert);
-      place = await openTab(task, cwd, open);
+      const worktree = usesWorktree(task) ? await ensureWorktree(env, opts.stateDir, dir, task) : undefined;
+      place = await openTab(task, worktree?.path ?? dir, open);
       rememberTab(opts.stateDir, { tab: place.tab, taskId: task.id, runId: claim.run.id });
       const events = await store.listEvents(task.id);
-      const launch = launchFor(agent, {
-        prompt: agentPrompt({
-          org,
-          claim,
-          orgsDir: opts.orgsDir,
-          agentGuide: opts.agentGuide,
-          slackUserId: opts.slackUserId,
-          slackAutoSend: opts.slackAutoSend,
-          slackPrefix: opts.slackPrefix,
-          internalDomains: opts.internalDomains,
-          person: opts.person,
-          decisionsProposal: opts.decisionsProposal,
-          systemProject: opts.systemProject ?? REPO_NAME,
-          feedback: feedbackSinceSubmission(events),
-          comments: handoverLines(events),
-          goComment: goCommentOf(events),
-          slackReplies: slackRepliesSinceSubmission(events),
-        }),
-        claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")),
-        vars: open,
-        model: model?.model,
-        effort: model?.effort,
+      const prompt = agentPrompt({
+        org,
+        claim,
+        orgsDir: opts.orgsDir,
+        agentGuide: opts.agentGuide,
+        slackUserId: opts.slackUserId,
+        slackAutoSend: opts.slackAutoSend,
+        slackPrefix: opts.slackPrefix,
+        internalDomains: opts.internalDomains,
+        person: opts.person,
+        decisionsProposal: opts.decisionsProposal,
+        systemProject: opts.systemProject ?? REPO_NAME,
+        worktree,
+        feedback: feedbackSinceSubmission(events),
+        comments: handoverLines(events),
+        goComment: goCommentOf(events),
+        slackReplies: slackRepliesSinceSubmission(events),
+        confined,
       });
+      const launch = confined
+        ? await confinedLaunch({
+            env, config: opts.sandbox!, stateDir: opts.stateDir, orgsDir: opts.orgsDir, platform: opts.platform ?? process.platform,
+            cwd: worktree?.path ?? dir, taskId: task.id, runId: claim.run.id, vars, prompt, model: model?.model, effort: model?.effort,
+          })
+        : launchFor(agent, {
+            prompt,
+            claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")),
+            vars: open,
+            model: model?.model,
+            effort: model?.effort,
+          });
       if (model) await store.comment(task.id, launchedLine(agent, model), RUNNER);
       await store.updateRun(claim.run.id, { herdrWorkspace: place.workspace, herdrPane: place.pane, sessionId: launch.sessionId });
       // A long command typed into a pane gets cut, so the pane only runs a short `sh <file>`.
@@ -284,6 +307,10 @@ export function createRunner(opts: RunnerOptions) {
     report.relayed = await relayLateAnswers(store, herdr, opts.stateDir, org.id);
     report.outputs = await recordRunOutputs(store, org.id, { claudeProjectsDir: join(home, ".claude", "projects"), now: now() });
     report.closed = await closeFinishedTabs(store, herdr, opts.stateDir, org.id, alert);
+    removeClosedPanes(opts.stateDir);
+    await removeDoneWorktrees(store, env, opts.stateDir, org.id).catch((err: unknown) => {
+      alert(`could not remove finished worktrees: ${err instanceof Error ? err.message : String(err)}`);
+    });
     if (env.ANTHROPIC_API_KEY) {
       alert("ANTHROPIC_API_KEY is set: agents would bill the API instead of the subscription. Not starting anything.");
       return { ...report, stopped: "anthropic_api_key" };
@@ -302,14 +329,21 @@ export function createRunner(opts: RunnerOptions) {
         report.skipped.push({ task: task.identifier, reason: "no_project_dir" });
         continue;
       }
-      const agent = pickAgent(task, counts);
+      // Text from an intake runs confined, which only Claude Code can: nobody else gets it unless the person says so.
+      const intake = opts.sandbox?.intakeTasks === true && (await fromIntake(store, task));
+      if (intake && !task.delegate && !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code")) {
+        alert(`${task.identifier}: not started: it came from an intake and Claude Code is not one of the agents`);
+        report.skipped.push({ task: task.identifier, reason: "launch_failed" });
+        continue;
+      }
+      const agent = intake && !task.delegate ? "claude-code" : pickAgent(task, counts);
       const model = await modelFor(task, agent);
       if (model === "held") {
         report.skipped.push({ task: task.identifier, reason: "model_limit" });
         continue;
       }
       try {
-        const started = await start(org, task, agent, cwd, model);
+        const started = await start(org, task, agent, cwd, model, intake && agent === "claude-code");
         report.started.push(started);
         // 「今すぐ」 is still on it only at its first start (used up below).
         if (task.labels.includes(FROM_SECRETARY_LABEL) && task.labels.includes(NOW_LABEL)) await sayWhereDevIs(org, task, started);

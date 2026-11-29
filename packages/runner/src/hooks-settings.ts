@@ -8,8 +8,9 @@ import { shq } from "./exec.ts";
 /** Seconds Claude Code lets the guard wait for the human (the guard gives up a little earlier). */
 export const ASK_HOOK_TIMEOUT_S = 3600;
 
-export function claudeHookSettings(nodeBin = process.execPath) {
-  const guard = (timeout: number) => [{ type: "command", command: `${shq(nodeBin)} ${shq(GUARD_BIN)} claude`, timeout }];
+/** `before`: shell run ahead of the guard (a confined pane's guard reads where the ledger is from a file). */
+export function claudeHookSettings(nodeBin = process.execPath, before = "") {
+  const guard = (timeout: number) => [{ type: "command", command: `${before}${shq(nodeBin)} ${shq(GUARD_BIN)} claude`, timeout }];
   return {
     hooks: {
       PreToolUse: [{ matcher: "*", hooks: guard(ASK_HOOK_TIMEOUT_S) }],

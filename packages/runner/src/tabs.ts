@@ -38,6 +38,11 @@ export function tabOfRun(stateDir: string, runId: string): string | null {
   return openedTabs(stateDir).find((t) => t.runId === runId)?.tab ?? null;
 }
 
+/** The runner remembers an open tab of the task. */
+export function hasTab(stateDir: string, taskId: string): boolean {
+  return openedTabs(stateDir).some((t) => t.taskId === taskId);
+}
+
 /** The tab's run is over: it is not the task's current run any more (submitted, expired, stopped, given back,
  * or another run started), or the task is Done / Canceled. */
 function runIsOver(task: Task, runId: string): boolean {

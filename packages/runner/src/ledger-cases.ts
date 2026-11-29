@@ -33,7 +33,7 @@ export interface DecisionCase extends LedgerCase {
 
 /** A close this old that still stands is one the person accepted. */
 const SETTLED_MS = 2 * 24 * 3600_000;
-const INTAKE_ACTOR = /^(slack-intake|intake-.+)$/;
+export const INTAKE_ACTOR = /^(slack-intake|intake-.+)$/;
 const SOURCE = /^🔍 検知元: (.+?) \//m;
 const QUOTE = /^💬 根拠: (.*)$/m;
 const CLOSED = /^自動で完了: (.*) \/ 証拠: (\S+)$/;

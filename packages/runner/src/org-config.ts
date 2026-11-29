@@ -20,6 +20,13 @@ export interface SlackIntakeJob {
 }
 
 export interface OrgConfig {
+  /** `intakeTasks: true`: the Claude Code pane of a task an intake filed runs confined (sandbox.ts). Needs the
+   * server's agent port (SWARM_BOARD_AGENT_PORT). `allowedDomains`: hosts its shell commands may also reach.
+   * Off by default; macOS only. */
+  sandbox?: { intakeTasks?: boolean; allowedDomains?: string[] };
+  /** Per project (repository folder name). `worktree: true`: each task runs in a git worktree of its own, made
+   * from main as `<checkout>.wt/<identifier>`. The default is true for `systemProject` only. */
+  projects?: Record<string, { worktree?: boolean }>;
   /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
   runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number };
   secretary?: Pick<SecretaryOptions, "provider" | "model" | "fallback">;

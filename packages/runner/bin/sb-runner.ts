@@ -38,6 +38,9 @@
 //   projectRoots ["~/src"]                                    a task's project is <root>/<project> (default ~/src)
 //   intake.person { name, email, github, aliases }            the one place your name is set (used by the intakes, reply judging, procedures)
 //   systemProject "swarm-board"                               project of tasks about swarm-board itself (default: this repository's folder name)
+//   sandbox { intakeTasks, allowedDomains }                   confine the Claude Code panes of tasks an intake filed
+//                                                             (needs SWARM_BOARD_AGENT_PORT, also set for the server)
+//   projects { "<project>": { worktree } }                    each task in its own git worktree (default true for systemProject only)
 //   internalDomains ["example.com"]                           your organisation's mail domains (default: the person's own)
 //
 // Env: SWARM_BOARD_DB / SWARM_BOARD_DATABASE_URL (ledger), SWARM_BOARD_ORGS_DIR (orgs/<org>/),
@@ -154,6 +157,8 @@ async function main() {
       person: cfg.intake?.person,
       decisionsProposal: jobs.decisionsProposal !== null,
       systemProject: cfg.systemProject,
+      projects: cfg.projects,
+      sandbox: cfg.sandbox,
       store,
       org: key,
       env,

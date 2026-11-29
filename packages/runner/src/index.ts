@@ -6,6 +6,8 @@ export {
   type DecisionProposer,
   type ProposalInput,
 } from "./decisions-proposal.ts";
+export { issueAgentToken, readAgentGrant, writeAgentGrant, type AgentGrant } from "./agent-token.ts";
+export { forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
 export { createRunner, type RunnerOptions, type Started, type TickReport } from "./runner.ts";
 export { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
 export { claudeHookSettings } from "./hooks-settings.ts";

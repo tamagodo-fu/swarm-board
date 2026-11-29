@@ -1,6 +1,6 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.2.1-informational.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.2.2-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
@@ -313,6 +313,25 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
 | `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
+| `projects.<project>.worktree` | `true` の project は、runner がタスクごとに git worktree(checkout の隣の `<checkout>.wt/<識別子の小文字>`、ブランチ `wk/<同じ名前>`、`main` から)を作り、agent をそこで起こす。同じタスクの次の起動は同じ worktree を使う。Done になり変更が残っていなければ worktree を外す(ブランチは残る)。`systemProject` は既定で `true` | `packages/runner/src/worktree.ts` |
+| `sandbox.intakeTasks`・`sandbox.allowedDomains` | 既定は無効。`true` にすると、取り込み(Slack・Gmail など)が起票したタスクの Claude Code の pane を閉じ込める(下の「取り込み由来のタスクを閉じ込める」)。`allowedDomains` は、その pane のシェルのコマンドが追加でつなげるホスト名 | `packages/runner/src/sandbox.ts` |
+
+#### 取り込み由来のタスクを閉じ込める
+
+取り込みが起票したタスクには、他の人が書いた文(メール、Slack の投稿など)が入ります。`sandbox.intakeTasks: true` にすると、そのタスク(取り込んだ雑務をまとめたタスクも含む)の Claude Code の pane は次の形で起きます。任せる先の指定が無いタスクは、Claude Code が受け持ちます。
+
+- 本人の user 設定・hook・plugin・MCP サーバーを読まず、web を読むツールもありません。ファイルを読むツールは作業フォルダの中に限ります。
+- シェルのコマンドは Claude Code の sandbox の中で動きます。DB、状態フォルダ、`orgs/`、swarm-board のコード、ホームフォルダは読めません。ネットワークは server の agent 用の口と `allowedDomains` だけです。
+- `sb` は `tasks get`・`claim`・`heartbeat`・`comment`・`ask`・`submit` だけで、そのタスクにしか届きません。本人の操作はできません。添付は URL だけです。
+- commit、依存の追加、送信、公開はできません。agent は下書きを output に残します。
+
+準備:
+
+1. server と runner の両方の環境に `SWARM_BOARD_AGENT_PORT`(`SWARM_BOARD_PORT` と別の番号、例 4518)を足します。
+2. `orgs/<key>/tools.json` に `"sandbox": { "intakeTasks": true }` を足します。
+3. server と runner を再起動します。
+
+macOS と Claude Code でだけ働きます(確かめた版は 2.1.332)。準備が足りない時は、そのタスクは起動せず、runner の alert に理由が出ます。Codex など他の agent に任せたタスクは閉じ込めません。agent が作業フォルダに書いたファイルは、後で本人や他の agent が実行する前に中身を見てください。
 
 判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
 

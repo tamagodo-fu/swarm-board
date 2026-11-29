@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openSqliteStore, type Org, type Store, type TaskInput } from "@swarm-board/core";
 import { makeFakes, type Fakes } from "./fakes.ts";
@@ -75,5 +76,19 @@ export const PROPOSING = "You improve the rules triage follows";
 export function mkProject(home: string, parent: string, name: string): string {
   const dir = join(home, parent, name);
   mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export const git = (dir: string, ...args: string[]) =>
+  execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();
+
+/** A project that is a git repository with one commit on main (a pnpm project that ignores node_modules). */
+export function mkRepo(w: World, name: string): string {
+  const dir = mkProject(w.home, "src", name);
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
+  git(dir, "add", "pnpm-lock.yaml", ".gitignore");
+  git(dir, "commit", "-qm", "first");
   return dir;
 }

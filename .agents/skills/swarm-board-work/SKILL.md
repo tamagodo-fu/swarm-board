@@ -36,6 +36,19 @@ If the human approved the task with a comment, absorb it without asking again. W
 sb tasks redefine EX-8 --outcome "…" --acceptance "agent が確かめる: …" --form "…" --reason "本人のコメント「…」を受けて"
 ```
 
+## When your first prompt says this pane is confined
+
+The task came from text other people wrote. Follow the prompt over this guide: `sb` has only `tasks get`, `claim`, `heartbeat`, `comment`, `ask` and `submit`, you cannot commit, send or publish, and a refusal is final. Leave drafts in the output.
+
+## When your first prompt says you are in a git worktree
+
+The runner made it for this task: a folder beside the project's checkout, on the branch `wk/<identifier in lower case>`. It is your pane's folder, and a later run of the task gets the same one.
+
+- Work and commit there. Do not edit the original checkout, and do not make another worktree.
+- A new worktree has no installed dependencies: run what the prompt says (`pnpm install`) before anything else.
+- Name the branch in the output you submit, so the human knows what to merge. Merging into main, pushing and restarting wait for the human's approval.
+- Commit what you want kept. Once the task is Done, the runner removes a worktree that has no changes left (ignored files go with it; the branch stays).
+
 ## 1. Read the task
 
 ```sh

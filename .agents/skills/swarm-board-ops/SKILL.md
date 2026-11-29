@@ -68,6 +68,8 @@ sb judgment scores                               # 判断の規則の点数と�
 
 `orgs/<key>/tools.json` にキーを足すと、その Org で有効になる。runner の再起動の後に効く。使えるキーと意味は README.md の「機能を足す」と、`packages/runner/src/org-config.ts` の `OrgConfig` が正本。足す前に、本人に値(Slack のユーザー ID、取り込む入力元、社内ドメインなど)を聞く。取り込みの詳細は `docs/intake-sources.md`。
 
+`sandbox.intakeTasks`(取り込み由来のタスクの pane を閉じ込める)は、server と runner の両方に `SWARM_BOARD_AGENT_PORT` も要る。準備の手順は README.md の「取り込み由来のタスクを閉じ込める」。起動しない時は、runner の alert に理由が出る。
+
 ## 5. 判断の規則を育てる
 
 定義の下書き・大きさ・重要度・振り分けの判断は、「判断の規則」に従う。雛形は `agents/judgment/`、Org ごとに育った規則は `orgs/<key>/judgment/`。

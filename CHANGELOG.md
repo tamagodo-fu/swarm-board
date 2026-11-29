@@ -2,6 +2,12 @@
 
 version は [Semantic Versioning](https://semver.org/lang/ja/) に従います。1.0 になるまでは、DB の表の形・設定・skill の名前が変わる時に minor を、不具合の直しだけの時に patch を上げます。
 
+## 0.2.2(2026-11-29)
+
+- **取り込みは、本人に向けた依頼だけを起票します。** 判定する LLM が依頼ごとに宛先(本人・他の人・分からない)を返し、本人宛てだけを起票します。他の人の名前で呼びかけた発言や、他の人の発言への返事は起票しません。Org 独自の `orgs/<key>/judgment/intake.md` がある場合は、雛形の宛先の規則を足してください。
+- **swarm-board 自体のタスクは、runner が worktree を作って動かします。** `<checkout>.wt/<識別子>` に `wk/<識別子>` のブランチで作り、Done になって変更が残っていなければ外します。ほかの project も `tools.json` の `projects.<project>.worktree: true` で同じ動きになります。
+- **取り込み由来のタスクの Claude Code の pane を閉じ込められます(既定は無効)。** `tools.json` の `sandbox.intakeTasks: true` と、server・runner の `SWARM_BOARD_AGENT_PORT` で有効になります。その pane は手元の MCP と本人の hook を読まず、sandbox の中で DB・状態フォルダ・install・ホームを読めません。swarm-board とは、その run の資格だけが通る agent 用の口でやり取りします。
+
 ## 0.2.1(2026-11-29)
 
 ### 画面

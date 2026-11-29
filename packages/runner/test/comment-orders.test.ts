@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { handoverLines } from "../src/handover-prompt.ts";
 import { createCommentOrders, createRunner } from "../src/index.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { mkRepo, world, type World } from "./support.ts";
 
 const REPO_NAME = basename(resolve(import.meta.dirname, "../../.."));
 const SOURCE = [{ url: "https://tracker.example.com/task/2", title: "Tracker" }];
@@ -18,7 +18,7 @@ const ordersFor = (w: World) => createCommentOrders({ store: w.store, org: "EX",
 describe("comment orders: instructions in archive and reject comments", () => {
   it("files feedback on swarm-board itself as a Todo task in the system project, and the runner starts it", async () => {
     const w = await world();
-    mkProject(w.home, "src", REPO_NAME);
+    mkRepo(w, REPO_NAME);
     const t = await w.store.createTask(w.org.id, { title: "Board 資料用の OKR 1 枚サマリを作る", project: "example-hub", attachments: SOURCE });
     await w.store.act(t.id, "archive", { comment: "嫌だからタスク分けんな。致命的だからスキルを見直してこい。" });
     judgeSays(w, [{ kind: "system", title: "triage がタスクを細かく分けすぎないようにする", instruction: "分割の基準を見直し、1 つの成果物にまとまる仕事は分けない" }]);

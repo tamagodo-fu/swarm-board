@@ -6,7 +6,7 @@ import { PROPOSAL_LABEL } from "@swarm-board/cli";
 import { describe, expect, it } from "vitest";
 import { createRunner, createSecretary } from "../src/index.ts";
 import { secretaryChatLaunch } from "../src/secretary-window.ts";
-import { mkProject, world, type World } from "./support.ts";
+import { mkProject, mkRepo, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 const orgsDir = (w: World) => join(w.fakes.root, "orgs");
@@ -16,7 +16,7 @@ async function system(): Promise<World> {
   const w = await world();
   mkdirSync(join(orgsDir(w), "ex"), { recursive: true });
   writeFileSync(join(orgsDir(w), "ex", "tools.json"), JSON.stringify({ systemProject: "board-app" }));
-  mkProject(w.home, "src", "board-app");
+  mkRepo(w, "board-app");
   mkProject(w.home, "src", "legal-app");
   return w;
 }

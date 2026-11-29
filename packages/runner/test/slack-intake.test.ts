@@ -8,7 +8,7 @@ import { world, type World } from "./support.ts";
 const URL1 = "https://example.slack.com/archives/C0AAA/p1795683600000100";
 const URL2 = "https://example.slack.com/archives/D0BBB/p1795683700000200";
 const ask = (url = URL1, more: object = {}) => ({
-  url, status: "action", title: "佐藤さんに 30 分の打ち合わせの日程を返す", quote: "30 分ください", kind: "schedule", ...more,
+  url, status: "action", title: "佐藤さんに 30 分の打ち合わせの日程を返す", quote: "30 分ください", kind: "schedule", to: "person", ...more,
 });
 
 const USAGE = { input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 5, cache_read_input_tokens: 1000 };
@@ -105,6 +105,55 @@ describe("Slack intake", () => {
     await intake.tick();
 
     expect(await tasks()).toHaveLength(1);
+  });
+
+  it("files only a request addressed to the person, not one in a conversation they merely read", async () => {
+    const w = await world();
+    const url3 = "https://example.slack.com/archives/C0CCC/p1795683800000300";
+    slackHas(w, [ask(URL1, { to: "other" }), ask(URL2, { to: "unclear" }), ask(url3)]);
+    const { intake, tasks, alerts } = intakeFor(w);
+
+    expect(await intake.tick()).toMatchObject({ filed: 1 });
+
+    expect((await tasks()).map((t) => t.attachments[0]!.url)).toEqual([url3]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("reports an action item that does not say whom it asks, instead of filing it", async () => {
+    const w = await world();
+    slackHas(w, [ask(URL1, { to: undefined })]);
+    const { intake, tasks, alerts } = intakeFor(w);
+
+    await intake.tick();
+
+    expect(await tasks()).toEqual([]);
+    expect(alerts.join("\n")).toContain("unusable item");
+  });
+
+  it("tells the judge what the person is called, so a request to someone else is recognised", async () => {
+    const w = await world();
+    slackHas(w, []);
+    const { intake, prompts } = intakeFor(w, w.fakes.env, { person: { name: "架空花子(hanako.kaku)", aliases: ["はなこ"] } });
+
+    await intake.tick();
+
+    expect(prompts()[0]).toContain("はなこ / 架空花子 / hanako / kaku");
+  });
+
+  it("gives the judge the addressee rule of the org's own intake.md", async () => {
+    const w = await world();
+    const orgs = join(w.fakes.root, "orgs");
+    mkdirSync(join(orgs, "ex", "judgment"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "judgment", "intake.md"), "---\nname: intake\n---\n\nOWN ADDRESSEE RULE\n");
+    slackHas(w, []);
+    const { intake, prompts } = intakeFor(w, { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: orgs });
+
+    await intake.tick();
+
+    expect(prompts()[0]).toContain("OWN ADDRESSEE RULE");
+    // what each "to" means does not depend on the org's file
+    expect(prompts()[0]).toMatch(/"other": .*by name/);
+    expect(prompts()[0]).toMatch(/"unclear": /);
   });
 
   it("counts a request already settled and does not file it", async () => {

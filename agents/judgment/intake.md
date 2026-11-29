@@ -5,20 +5,24 @@ used-by: slack-intake, source intakes (Gmail, GitHub, Apple Notes, Drive, Calend
 ---
 
 ## Every source
-- Nothing moves until the person does something, and it is not settled → "action".
-- It asked something of the person but is settled (they already answered, the date and time are agreed, or the matching event is on their calendar) → "resolved".
+- Unsettled, stuck until the person acts → "action".
+- Asked of the person but settled (answered, date agreed, or the event on their calendar) → "resolved".
 - Otherwise → "none".
-- Something may need the person → read its history to the end before judging.
+- May need the person → read its history to the end first.
 
 ## Slack only
-- Chat, sharing, thanks, announcements, nothing asked of the person → "none".
-- The person's own messages → keep only their promises to do something (「〜します」「〜しておきます」「ToDo:」), judged like a request to them; done in the thread → "resolved".
+- Chat, sharing, thanks, announcements → "none".
+- The person's own messages → only their promises (「〜します」「ToDo:」), as requests to them; done in the thread → "resolved".
+- Reading ≠ being asked. Group DM or channel → read the messages just before: whom does it answer?
+- "to"="person": names them to act, answers them, 1:1 DM, their promise, or asks everyone and they have a part.
+- "to"="other": calls someone else by name, or follows up another's message, even if the person is a member or copied → "none".
+- Cannot tell → "to"="unclear".
 
 ## Not Slack
 - File only the person's own actions not yet started.
-- Only CC'd, someone else is the main owner, a mere notice, acceptance, calendar invite or auto-delivery, already done or replied → do not file.
-- In doubt → do not file (a false positive in the Inbox is worse than a miss).
+- Asked of someone else (by name or reply), only CC'd, notice, acceptance, invite, auto-delivery, done or replied → do not file.
+- In doubt → do not file.
 - GitHub → unstarted things the person should do.
-- Apple Notes → each unfinished task of the person (「やる」「TODO」「〜する」「要対応」).
-- Drive: an action asked of the person (「レビューして」「確認お願い」「@本人」) → file. No comment/mention API and much noise → judge conservatively. Policy announcement shared with many → "none". Share request already granted → "resolved".
-- Calendar: the event itself is not a to-do ("none"). File only if the person hosts or attends and it implies their preparation (homework in the description, 「資料用意」, their 「準備します」).
+- Apple Notes → each unfinished task of theirs (「やる」「TODO」「要対応」).
+- Drive: asked of them (「レビューして」「@本人」) → file. No comment API, much noise → judge strictly. Policy notice to many → "none". Share request granted → "resolved".
+- Calendar: an event itself → "none". File only if they host or attend and it implies preparation (homework, 「資料用意」, their 「準備します」).

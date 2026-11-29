@@ -29,6 +29,12 @@ Chief of Staff は、作業が要る依頼だけを新しいタスクにしま�
 
 起票するか・既に片付いているかの規則は、どの入力元も `agents/judgment/intake.md` を読みます。Org の規則(`orgs/<key>/judgment/intake.md`)があれば、そちらを使います。起票したタスクを本人がアーカイブ・取り消し・Triage で棄却したか、進めたかを正解にして、週次の改善がこの規則を直します(`agents/judgment/README.md`)。
 
+### Slack の決まり
+
+- 読めるだけの発言は起票しません。依頼の宛先を、本人(`person`)・他の人(`other`)・分からない(`unclear`)の 3 つに分けて返させ、runner は `person` だけを起票します。迷う件は起票しません。
+- 他の人の名前で呼びかけた発言と、他の人の発言への返事は `other` です。グループ DM とチャンネルでは、直前の発言も読んで宛先を決めます。
+- 本人の呼ばれ方は `intake.person` から作ります。設定が無いと、名前での見分けは弱くなります。
+
 ### Gemini のメモの決まり
 
 - Drive で名前に「Gemini によるメモ」「Notes by Gemini」を含み、前回以降に更新された Doc を読みます。
