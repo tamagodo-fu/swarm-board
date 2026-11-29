@@ -58,6 +58,10 @@ function personSet(events: TaskEvent[], field: "definition" | "priority"): boole
   );
 }
 
+/** An agent wrote this field on request (`sb tasks define` / `sb tasks priority`). */
+const agentSet = (events: TaskEvent[], field: "definition" | "priority") =>
+  events.some((e) => e.actor.kind === "agent" && (e.type === "updated" || e.type === "definition_set") && ((e.data.fields as string[] | undefined) ?? []).includes(field));
+
 interface Verdict {
   definition: Definition | null;
   priority: Priority;
@@ -91,6 +95,8 @@ function heldBack(task: Task, events: TaskEvent[]): string | null {
   if (events.some((e) => e.type === "approved_definition" && e.actor.name === TRIAGE.name)) return "一度 just-do で進めたタスクを本人が Triage に戻したので define";
   if (events.some((e) => e.actor.kind === "human" && (e.type === "rejected" || e.type === "approved_definition"))) return "本人が定義に手を入れているので define";
   if (putBackByPerson(events)) return "本人が Triage に戻したので define";
+  // A draft an agent wrote on request (`sb tasks define`) is for the person to read first.
+  if (agentSet(events, "definition")) return "agent が定義の下書きを書いたので define";
   if (!task.attachments.length) return "just-do だが根拠の添付が無いので define(根拠の無いものは、自動では進めず本人に見せる)";
   // Mail can come from outside the company: its text must not start work without the person reading it first.
   if (/^🔍 検知元: Gmail/m.test(task.description) || task.attachments.some((a) => a.url.startsWith("https://mail.google.com/"))) {
@@ -119,7 +125,8 @@ export function createTriage(opts: TriageOptions) {
     const events = await store.listEvents(task.id);
     // A reshape drafts the definition again in the new form, unless the person wrote or approved it.
     const needsDefinition = task.drafting || !task.definition || (!!pass.redraft && !personSet(events, "definition"));
-    const keepPriority = !!pass.redraft && personSet(events, "priority");
+    // A priority someone asked an agent to set stays too, when the definition is drafted afterwards.
+    const keepPriority = (!!pass.redraft && personSet(events, "priority")) || (task.priority !== 0 && agentSet(events, "priority"));
     const prompt = triagePrompt(task, events, initiatives, rules, now().toISOString().slice(0, 10), needsDefinition, loadOrgJudgment(opts.env, (await org()).key));
     // No tools at all: the task text comes from outside (Slack, mail, an external tracker) and must not steer the model into reading files.
     const keys = openInitiatives(initiatives).map((i) => i.key);

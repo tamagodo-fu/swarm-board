@@ -318,6 +318,38 @@ export async function redefine(ctx: OpsContext, task: string, agent: string, inp
   return updated;
 }
 
+/** Tasks whose definition and priority are still open to a draft: nobody has approved them for work. */
+const DRAFTABLE: StateName[] = ["Triage", "Backlog"];
+
+async function draftable(ctx: OpsContext, task: string): Promise<Task> {
+  const t = await getTask(ctx, task);
+  if (!DRAFTABLE.includes(t.state.name)) throw new SwarmBoardError("invalid_transition", `${t.identifier} is ${t.state.name}; only a Triage or Backlog task takes a draft`);
+  return t;
+}
+
+/** An agent writes a definition draft on request. It does not approve it: a Triage task waits in the Inbox. */
+export async function define(ctx: OpsContext, task: string, agent: string, input: { outcome?: string; acceptance?: string[]; deliverableForm?: string; reason?: string }) {
+  const { outcome, acceptance, deliverableForm, reason } = input;
+  if (!outcome?.trim() || !acceptance?.length || !deliverableForm?.trim()) throw new SwarmBoardError("validation", "a definition needs --outcome, --acceptance and --form");
+  const t = await draftable(ctx, task);
+  const actor = { kind: "agent", name: agent } as const;
+  const updated = await ctx.store.updateTask(t.id, { definition: { outcome, acceptance, deliverableForm } }, actor);
+  await ctx.store.comment(t.id, `定義の下書きを書いた${reason ? `: ${reason}` : ""}`, actor);
+  return updated;
+}
+
+/** An agent judges the priority on request. Written as the agent's, so it is never taken for the person's answer. */
+export async function prioritize(ctx: OpsContext, task: string, agent: string, priority: number, reason: string | undefined) {
+  if (![1, 2, 3, 4].includes(priority)) throw new SwarmBoardError("validation", "priority must be 1 (Urgent) to 4 (Low)");
+  if (!reason?.trim()) throw new SwarmBoardError("validation", "--reason says why this priority");
+  const t = await getTask(ctx, task);
+  if (["Done", "Canceled"].includes(t.state.name)) throw new SwarmBoardError("invalid_transition", `${t.identifier} is ${t.state.name}`);
+  const actor = { kind: "agent", name: agent } as const;
+  const updated = await ctx.store.updateTask(t.id, { priority: priority as Priority }, actor);
+  await ctx.store.comment(t.id, `優先度 ${t.priority} → ${priority}: ${reason.trim()}`, actor);
+  return updated;
+}
+
 // ---------- initiatives ----------
 
 export async function listInitiatives(ctx: OpsContext) {

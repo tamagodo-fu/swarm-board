@@ -8,6 +8,16 @@ import { join, resolve } from "node:path";
 import { SwarmBoardError } from "@swarm-board/core";
 import { getTask, resolveOrg, type OpsContext } from "./ops.ts";
 
+/** The shipped template folder (`sb` and the runner run from the repository). */
+export const DEFAULT_JUDGMENT_DIR = join(import.meta.dirname, "..", "..", "..", "agents", "judgment");
+
+/** A file's text without its `---` front matter and trailing blank lines. */
+export const skillBody = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n\n?/, "").replace(/\s+$/, "");
+
+/** The org's own judgement folder; null without SWARM_BOARD_ORGS_DIR. */
+export const orgJudgmentDir = (env: Record<string, string | undefined>, orgKey: string) =>
+  env.SWARM_BOARD_ORGS_DIR ? resolve(env.SWARM_BOARD_ORGS_DIR, orgKey.toLowerCase(), "judgment") : null;
+
 export const PROPOSAL_LABEL = "judgment-proposal";
 
 export interface ScoreCell {
@@ -94,6 +104,27 @@ export function loadEvalsOf(stateDir: string, org: string): SavedEval[] {
   } catch {
     return [];
   }
+}
+
+export interface Rule {
+  name: string;
+  /** The file in use: the org's own, else the template's. */
+  file: string;
+  body: string;
+}
+
+/** The rules in force for the org, as triage reads them: what the standalone skills (define, prioritize) follow. */
+export async function rules(ctx: OpsContext, env: Record<string, string | undefined>, names: string[]): Promise<Rule[]> {
+  const org = await resolveOrg(ctx);
+  const own = orgJudgmentDir(env, org.key);
+  if (!names.length) throw new SwarmBoardError("validation", "name the rules to read, e.g. definition or priority");
+  return names.map((name) => {
+    const found = /^[a-z-]+$/.test(name)
+      ? [own, env.SWARM_BOARD_JUDGMENT_DIR || DEFAULT_JUDGMENT_DIR].flatMap((d) => (d ? [join(d, `${name}.md`)] : [])).find(existsSync)
+      : undefined;
+    if (!found) throw new SwarmBoardError("not_found", `no judgment rules ${name}`);
+    return { name, file: found, body: skillBody(readFileSync(found, "utf8")) };
+  });
 }
 
 export interface ScoreRow {

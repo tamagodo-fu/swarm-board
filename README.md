@@ -171,7 +171,7 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 
 ### 判断の skill(毎週水曜): Chief of Staff と triage の規則を、採点してから直す
 
-Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。
+Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。定義と優先度は、Claude Code に「EX-12 の定義を書いて」「優先度を付けて」と頼んで単独でも使えます(skill `swarm-board-define`・`swarm-board-prioritize`)。skill は triage と同じ規則の文を読み、定義は下書きとして書くので、承認するのはあなたです。
 
 この規則を、次の手順で毎週直します。
 
@@ -302,15 +302,17 @@ Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は 
 
 ## 同梱の skill
 
-`.agents/skills/` に 3 つの skill があります。Codex はここを読み、Claude Code は `.claude/skills`(同じフォルダへの symlink)から読みます。
+`.agents/skills/` に 5 つの skill があります。Codex はここを読み、Claude Code は `.claude/skills`(同じフォルダへの symlink)から読みます。
 
 | skill | 使う人 | 中身 |
 |---|---|---|
 | `swarm-board-setup` | 導入する人 | 前提の確認から、試しのタスクを 1 件流すまで |
 | `swarm-board-ops` | 運用する人 | 起票、Inbox の片付け、機能の追加、判断の規則を育てる、ログと再起動、止まった時の切り分け |
 | `swarm-board` | タスクを進める agent | DB の読み方、確保(lease)と心拍、人への質問、output の提出 |
+| `swarm-board-define` | 本人と agent | タスクの定義(成果・受け入れ基準・形)の下書き。承認は本人 |
+| `swarm-board-prioritize` | 本人と agent | タスクの優先度付けと、その理由の記録 |
 
-agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所を渡します。
+agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所を渡します。`swarm-board-define` と `swarm-board-prioritize` を他のフォルダの Claude Code でも使う時は、同じように張り、`SWARM_BOARD_ORGS_DIR` をシェルにも設定します。
 
 ## いまの制約
 

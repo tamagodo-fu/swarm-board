@@ -154,3 +154,15 @@ async function systemOrderProject(systemProject?: string) {
   const [filed] = await createCommentOrders({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, systemProject, now: () => w.clock.now }).tick();
   return (await w.store.getTask(filed!))!.project;
 }
+
+describe("an applied improvement and the standalone skills", () => {
+  it("is what `sb judgment rules` shows the skill next", async () => {
+    const w = await world();
+    const orgs = mkdtempSync(join(tmpdir(), "orgs-"));
+    await improveAndApply(w, "EX", copyTemplate(), orgs);
+    let out = "";
+    await runCli(["judgment", "rules", "priority"], { store: w.store, env: { SWARM_BOARD_ORGS_DIR: orgs, SWARM_BOARD_ORG: "EX" }, stdout: (s) => (out += s), stderr: () => undefined, readStdin: async () => "" });
+    expect(out).toContain(rule("EX"));
+    expect(out).toContain(join(orgs, "ex", "judgment", "priority.md"));
+  });
+});

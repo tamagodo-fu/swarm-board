@@ -73,6 +73,7 @@ sb judgment scores                               # 判断の規則の点数と�
 
 - `shapingReview` を有効にすると、週に 1 回、規則を採点し、点が上がる改善案だけを Triage に起票する。
 - 本人が改善案を進めると、agent が `sb judgment apply <proposal id>` で `orgs/<key>/judgment/` に書く。雛形は書き換わらない。
+- 定義の下書きや優先度付けだけを頼まれたら、`swarm-board-define`・`swarm-board-prioritize` を使う。
 - 規則を手で直したい時は、`orgs/<key>/judgment/` の同じ名前のファイルを直す。
 
 ## 6. ログと再起動

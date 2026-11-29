@@ -59,6 +59,9 @@ const flag = { type: "boolean" } as const;
 
 const agentOf = (a: Args) => ops.agentName(str(a, "agent") ?? a.io.env.SWARM_BOARD_AGENT);
 
+/** Commands a person's own session runs too (no SWARM_BOARD_AGENT there). */
+const askedAgent = (a: Args) => str(a, "agent") ?? a.io.env.SWARM_BOARD_AGENT ?? "claude-code";
+
 function seconds(a: Args, k: string): number | undefined {
   const v = str(a, k);
   if (v === undefined) return undefined;
@@ -276,6 +279,15 @@ const reportCommands: Record<string, Command> = {
       };
     },
   },
+  "judgment rules": {
+    usage: "<name>… [--json]   (the rules in force for the org, e.g. definition priority: its own file, else the template's)",
+    run: async (a) => {
+      const found = await judgment.rules(a.ctx, a.io.env, a.positionals);
+      const warning = a.io.env.SWARM_BOARD_ORGS_DIR ? null : "SWARM_BOARD_ORGS_DIR is not set: the org's own rules cannot be seen; these are the template's";
+      const text = [...(warning ? [`warning: ${warning}`] : []), ...found.map((r) => `# ${r.name} (${r.file})\n${r.body}\n`)].join("\n");
+      return { value: { rules: found, warning }, text };
+    },
+  },
   "judgment apply": {
     usage: "<proposal id> [--dir DIR] [--json]   (writes the approved proposal into the org's orgs/<key>/judgment/; nothing is committed)",
     options: { dir: one },
@@ -357,6 +369,24 @@ export const COMMANDS: Record<string, Command> = {
       });
       return { value: t, text: taskLine(t) };
     },
+  },
+  "tasks define": {
+    usage: "<EX-8> --outcome O --acceptance C… --form F [--reason R] [--agent A] [--json]   (a definition draft for a Triage or Backlog task; the person approves it)",
+    options: { outcome: one, acceptance: many, form: one, reason: one, agent: one },
+    run: async (a) =>
+      taskOut(
+        await ops.define(a.ctx, need(a, 0, "task"), askedAgent(a), {
+          outcome: str(a, "outcome"),
+          acceptance: list(a, "acceptance"),
+          deliverableForm: str(a, "form"),
+          reason: str(a, "reason"),
+        }),
+      ),
+  },
+  "tasks priority": {
+    usage: "<EX-8> 1|2|3|4 --reason R [--agent A] [--json]   (1 Urgent, 2 High, 3 Medium, 4 Low)",
+    options: { reason: one, agent: one },
+    run: async (a) => taskOut(await ops.prioritize(a.ctx, need(a, 0, "task"), askedAgent(a), Number(need(a, 1, "priority")), str(a, "reason"))),
   },
   "tasks go": actCommand("go", "<EX-8> [--comment C] [--option a|0] [--ask ASK_ID] [--json]"),
   "tasks reject": actCommand("reject", "<EX-8> [--comment C] [--ask ASK_ID] [--json]"),

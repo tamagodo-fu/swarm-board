@@ -3,12 +3,10 @@
 // improvement takes effect on the next call. The code keeps only the reply's shape and the safety rules.
 // agents/judgment/ is the shipped template; an org's own files, orgs/<key>/judgment/, replace it one by one.
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { DEFAULT_JUDGMENT_DIR, orgJudgmentDir, skillBody } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
-export { readSkillFiles, skillHash } from "@swarm-board/cli";
-
-/** The shipped template folder (the runner runs from the repository). */
-export const DEFAULT_JUDGMENT_DIR = join(import.meta.dirname, "..", "..", "..", "agents", "judgment");
+export { DEFAULT_JUDGMENT_DIR, orgJudgmentDir, readSkillFiles, skillBody, skillHash } from "@swarm-board/cli";
 
 /** Triage's prompt is these files' bodies, in this order ("definition" only when a definition is drafted). */
 export const TRIAGE_PARTS = ["triage", "initiative", "size", "definition", "priority", "model-effort", "routing"] as const;
@@ -22,9 +20,6 @@ export interface JudgmentSkill {
   /** The body of `<name>.md`. */
   part(name: string): string;
 }
-
-/** A file's text without its `---` front matter and trailing blank lines. */
-export const skillBody = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n\n?/, "").replace(/\s+$/, "");
 
 export function skillFromFiles(files: Record<string, string>): JudgmentSkill {
   return {
@@ -42,10 +37,6 @@ export const loadJudgment = (dir: string = process.env.SWARM_BOARD_JUDGMENT_DIR 
 
 /** The template folder: the shipped one, or SWARM_BOARD_JUDGMENT_DIR. Never written. */
 export const templateDir = (env: Env) => env.SWARM_BOARD_JUDGMENT_DIR || DEFAULT_JUDGMENT_DIR;
-
-/** The org's own judgement folder; null without SWARM_BOARD_ORGS_DIR. */
-export const orgJudgmentDir = (env: Env, orgKey: string) =>
-  env.SWARM_BOARD_ORGS_DIR ? resolve(env.SWARM_BOARD_ORGS_DIR, orgKey.toLowerCase(), "judgment") : null;
 
 /** The org's rules, read at each call: its own file where there is one, else the template's. */
 export function loadOrgJudgment(env: Env, orgKey: string): JudgmentSkill {

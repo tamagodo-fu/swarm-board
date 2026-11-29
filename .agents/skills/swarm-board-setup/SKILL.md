@@ -109,6 +109,8 @@ mkdir -p ~/.agents/skills && ln -s "<repo>/.agents/skills/swarm-board" ~/.agents
 
 張ったら、`ls -l ~/.claude/skills/swarm-board/SKILL.md`(Codex は `~/.agents/` の方)で読めることを確かめる。
 
+定義の下書きと優先度付けを、他のフォルダのセッションでも頼みたい人には、`swarm-board-define` と `swarm-board-prioritize` も同じ場所に張る(了承を取ってから)。この 2 つは `sb` が Org の規則を読むので、対話シェルにも `SWARM_BOARD_ORGS_DIR` を設定する。
+
 ## 4. 起動して確かめる
 
 herdr の中で、2 つの pane を使う。

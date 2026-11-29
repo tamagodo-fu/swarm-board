@@ -8,6 +8,8 @@
 |---|---|
 | 導入する、起動できない | `.agents/skills/swarm-board-setup/` |
 | 運用する(起票、Inbox の片付け、機能の追加、ログと再起動、止まった時の切り分け) | `.agents/skills/swarm-board-ops/` |
+| タスクの定義(受け入れ基準)の下書きを頼まれた | `.agents/skills/swarm-board-define/` |
+| タスクの優先度付けを頼まれた | `.agents/skills/swarm-board-prioritize/` |
 | swarm-board のタスクを進める agent として起動された(`SWARM_BOARD_TASK` がある) | `.agents/skills/swarm-board/` |
 | このリポジトリのコードを直す | `docs/development.md` |
 | triage と Chief of Staff の判断の規則を読む・直す | `agents/judgment/README.md` |
