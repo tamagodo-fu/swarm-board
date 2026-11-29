@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterAll } from "vitest";
 import { openSqliteStore, type Ask, type Store } from "@swarm-board/core";
 
 const BIN = join(import.meta.dirname, "..", "bin", "sb-guard.ts");
@@ -15,9 +16,17 @@ export interface Board {
   runId: string;
 }
 
+// Every temp dir this test file made; removed once the file's tests are done.
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
+
 /** A temp SQLite ledger with one In Progress task claimed by `agent`. */
 export async function workingBoard(agent = "claude-code"): Promise<Board> {
-  const dbPath = join(mkdtempSync(join(tmpdir(), "sb-guard-")), "board.db");
+  const dir = mkdtempSync(join(tmpdir(), "sb-guard-"));
+  dirs.push(dir);
+  const dbPath = join(dir, "board.db");
   const store = await openSqliteStore(dbPath);
   const org = await store.createOrg({ key: "EX", name: "Example" });
   const t = await store.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", state: "Todo", attachments: [{ url: "https://example.com/source", title: "source" }] });

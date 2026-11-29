@@ -1,8 +1,9 @@
 // Fake `herdr` / `claude` / `codex` executables placed on PATH. Each logs its argv (and the env vars
 // swarm-board passes) as one JSON line, and prints a canned reply.
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterAll } from "vitest";
 
 export interface Call {
   bin: string;
@@ -192,8 +193,15 @@ const DEFAULT_REPLIES: Record<string, Array<{ prefix: string; stdout?: string; e
   grok: [],
 };
 
+// Every temp root this test file made; removed once the file's tests are done.
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+});
+
 export function makeFakes(): Fakes {
   const root = mkdtempSync(join(tmpdir(), "sb-runner-"));
+  roots.push(root);
   const binDir = join(root, "bin");
   mkdirSync(binDir);
   const logPath = join(root, "calls.jsonl");
