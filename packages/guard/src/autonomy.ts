@@ -1,10 +1,14 @@
-// The last step the person takes themselves (mail, purchases, publishing, deploying to production): a Claude Code
-// pane stops before it and leaves a draft for review. This is swarm-board's flow, not a permission rule: what may
-// run at all is decided by Claude Code's own permissions (~/.claude/settings.json). Slack is checked in slack.ts.
+// The last step in the person's name (mail, purchases, publishing, deploying to production): a Claude Code pane
+// takes it only with the person's permission for that content, else it leaves a draft for review. This is
+// swarm-board's flow, not a permission rule: what may run at all is decided by Claude Code's own permissions
+// (~/.claude/settings.json). Slack is checked in slack.ts.
 import { commands } from "./shell-write.ts";
+import { slackMessage } from "./slack.ts";
 
 export interface Stop {
   what: string;
+  /** It sends a saved draft whose content the call does not carry, so nobody can approve it by reading it. */
+  unseenDraft?: boolean;
 }
 
 const SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "run_terminal_command"]);
@@ -31,15 +35,39 @@ const PAY_VERBS = new Set(["buy", "purchase", "pay", "checkout", "order"]);
 const MAIL_SERVER = /gmail|mail|outlook|microsoft_365/i;
 const MAIL_SEND = new Set(["send", "reply", "forward"]);
 const OWN_SERVERS = new Set(["swarm-board", "swarm_board"]);
+const READS = new Set(["get", "list", "read", "search", "fetch"]);
+/** A date in one of these makes the call send or publish later by itself (a plan date does not, so it is not here). */
+const SCHEDULE_KEYS = ["publish_at", "publishAt", "scheduled_at", "scheduledAt", "schedule_at", "send_at", "sendAt", "post_at", "scheduled_publish_time"];
+const DRAFT_ID_KEYS = ["draftId", "draft_id"];
 
-function mcpStop(toolName: string): string | null {
+/** Whether the input, at any depth, gives one of the keys a value. */
+function has(input: unknown, keys: string[]): boolean {
+  if (!input || typeof input !== "object") return false;
+  return Object.entries(input).some(([k, v]) => (keys.includes(k) && v !== null && v !== "" && v !== false && v !== undefined) || has(v, keys));
+}
+
+function mcpStop(toolName: string, input: Record<string, unknown> | undefined): Stop | null {
   const [, server = "", ...op] = toolName.split("__");
-  if (OWN_SERVERS.has(server)) return null;
+  // Slack messages and drafts have their own rules (slack.ts).
+  if (OWN_SERVERS.has(server) || slackMessage(toolName, input)) return null;
   const ws = words(op.join("_"));
-  if (MAIL_SERVER.test(server) && ws.some((w) => MAIL_SEND.has(w)) && !ws.includes("draft")) return `sending mail (${toolName})`;
-  if (ws.some((w) => PAY_VERBS.has(w))) return `a purchase or payment (${toolName})`;
-  if (ws.includes("publish")) return `publishing (${toolName})`;
-  return null;
+  const reading = ws.some((w) => READS.has(w));
+  const draftWord = ws.includes("draft") || ws.includes("drafts");
+  const sendWord = !reading && ws.includes("send");
+  const what =
+    !reading && has(input, SCHEDULE_KEYS)
+      ? `a scheduled send or post (${toolName})`
+      : MAIL_SERVER.test(server) && ws.some((w) => MAIL_SEND.has(w)) && (!draftWord || sendWord)
+        ? `sending mail (${toolName})`
+        : sendWord
+          ? `sending (${toolName})`
+          : ws.some((w) => PAY_VERBS.has(w))
+            ? `a purchase or payment (${toolName})`
+            : ws.includes("publish")
+              ? `publishing (${toolName})`
+              : null;
+  if (!what) return null;
+  return has(input, DRAFT_ID_KEYS) || (sendWord && draftWord) ? { what, unseenDraft: true } : { what };
 }
 
 function shellStop(line: string): string | null {
@@ -53,10 +81,11 @@ function shellStop(line: string): string | null {
   return null;
 }
 
-/** The person's final step this tool call would take, or null. */
+/** The final step this tool call would take in the person's name, or null. */
 export function autonomyStop(toolName: string | undefined, input: Record<string, unknown> | undefined): Stop | null {
   if (!toolName) return null;
   const c = input?.command;
-  const what = toolName.startsWith("mcp__") ? mcpStop(toolName) : SHELL_TOOLS.has(toolName) ? shellStop(Array.isArray(c) ? c.join(" ") : typeof c === "string" ? c : "") : null;
+  if (toolName.startsWith("mcp__")) return mcpStop(toolName, input);
+  const what = SHELL_TOOLS.has(toolName) ? shellStop(Array.isArray(c) ? c.join(" ") : typeof c === "string" ? c : "") : null;
   return what ? { what } : null;
 }

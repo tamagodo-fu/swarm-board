@@ -14,7 +14,7 @@
 - **Chief of Staff**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、Chief of Staff が DB を書き換え、判断のカードを会話に出します。Chief of Staff が自分の判断でタスクを決めることはありません。
 - **Board と List**: Linear に近い見た目で、全タスクを状態ごとに見られます。状態は手でどこへでも動かせます。
 - **runner**: あなたが承認したタスクを、空きを見て herdr の tab で agent に渡します。心拍が途切れた agent のタスクは自動で戻します。
-- **guard**: agent がメール・投稿・公開などの外への書き込みをしようとすると止め、あなたへの許可の質問に変えます。
+- **guard**: agent があなたの名前でメール・投稿・公開をしようとすると、送る中身と宛先を Inbox に出し、あなたが許可した中身だけを実行させます。
 - **育つ判断**: あなたの承認・FB・回答から、agent と Chief of Staff の判断の規則が毎日・毎週育ちます([育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる))。
 
 ## 画面
@@ -40,7 +40,7 @@ Claude Code の作者の Boris Cherny は、手元の 5 セッションに web �
 | 何を作るか | output の定義(何ができたら終わりか)を決める | 定義の下書きを作り、足りない前提を質問にする |
 | 進め方 | — | 調べる・作る・自分で確かめる(受け入れ基準のうち「agent が確かめる」行) |
 | 良し悪し | 出てきた output に FB を返す | FB をそのまま次の指示として読み、直して出し直す |
-| 外への影響 | 送信・投稿・公開を承認する | 送りたい内容を下書きとして出し、承認まで待つ(guard の hook が外への書き込みを止める) |
+| 外への影響 | 送信・投稿・公開を承認する | 送る時は中身と宛先を示して許可を待つ。許可が無ければ下書きにして出す(guard の hook が確かめる) |
 | 記憶 | — | 人の過去の判断を「判断ルール」として検索し、同じ質問を繰り返さない |
 
 [Vercel Board](https://vercel.com/blog/introducing-vercel-board) と同じく、agent がタスクを取り・進め・報告する DB を持ちます。swarm-board はそれを手元の SQLite 1 ファイルで動かし、人の承認を流れの真ん中に置きます。
@@ -111,7 +111,20 @@ stateDiagram-v2
 
 - ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
 - ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
-- ③ **納品前レビュー**: output を見て、承認するか FB を返します。v0.1 の swarm-board は、承認しても外へは何も送りません。Slack への投稿などの外への書き込みは、agent が下書きに残して本人が送るか、`sb ask --kind permission` で許可を取ってから agent が自分で送ります。
+- ③ **納品前レビュー**: output を見て、承認するか FB を返します。v0.1 の swarm-board は、承認しても外へは何も送りません。メール・Slack・公開などは、納品を待たずに作業の途中で扱います([外への送信](#外への送信-許可した中身だけを-agent-が送る))。
+
+### 外への送信: 許可した中身だけを agent が送る
+
+agent がメールの送信・返信・転送、Slack の送信・予約、Slack Connect(社外)への投稿、購入、公開、本番への deploy、main への push をしようとすると、guard が止めて Inbox に許可の依頼を出します。依頼には、ツール名・宛先・本文(コマンドなら実行するフォルダも)がそのまま載ります。
+
+- 許可すると、agent がそのまま実行します。許可は中身に結び付き、本文や宛先が変わると依頼し直します。
+- 拒否すると、agent は下書きを残して納品前レビューに回し、本人が自分で送ります。
+- 保存済みの下書きを ID で送る操作は、依頼に中身が載らないので止めます。本人が自分で送ります。
+- `tools.json` の `slack.autoSend: true` の Org では、社内の Slack は許可なしで送れます。文頭の `prefix` が無い送信は止めます。Slack Connect と、本人が引き取った会話は、許可が要ります。
+
+Codex と Grok では、上の操作に限らず、外への書き込みすべてが許可の依頼になります。
+
+agent が自分の依頼を自分で承認できないように、guard は pane からの次の操作を依頼なしで止めます。手元の server への書き込み、本人だけが使う `sb` のコマンド、DB のファイルへの直接の読み書きです。guard はコマンドの文字列を調べるだけなので、sandbox の代わりにはなりません。
 
 ### 例外: 人はどの状態へも手で動かせる
 
@@ -198,7 +211,7 @@ Chief of Staff との会話で swarm-board 自身への要望や不具合を話�
 | `mcp` | `sb` と同じ操作を MCP のツールとして出す |
 | `runner` | 常駐の実行役。起動・回収・Chief of Staff・定義の下書き・取り込み |
 | `slack` | Inbox を Slack の DM で 1 件ずつ回す bot(任意) |
-| `guard` | agent の hook(Claude Code・Codex・Grok で共通)。外へ書き込むツール呼び出し(メール・投稿・公開・MCP の書き込み)を止め、人への質問に変える。Claude Code には runner が起動のたびに `--settings` で渡すので、手で登録する必要はない |
+| `guard` | agent の hook(Claude Code・Codex・Grok で共通)。外へ書き込むツール呼び出しを、人が許可した中身だけ通す(Claude Code は送信・公開などの本人の名前で出るもの、Codex・Grok は MCP の書き込みを含むすべて)。Claude Code には runner が起動のたびに `--settings` で渡すので、手で登録する必要はない |
 | `handoff` | 人の判断を「判断ルール」に蒸留する |
 
 ## 必要なもの
@@ -291,7 +304,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `shapingReview` | 週に 1 回、その週の数字を数えて判断の規則を採点し、点が上がる改善案だけを Triage に出す | 同上 |
 | `oneonone` | 平日 18 時に、翌営業日の 1on1 の準備のタスクを 1 件起票する | `docs/intake-sources.md` |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
-| `slack.autoSend`・`slack.prefix` | agent が社内の Slack に自分で送れるようにする。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
+| `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
 | `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |

@@ -1,6 +1,6 @@
 // The real `sb` process against a temporary SQLite file (SWARM_BOARD_DB).
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -56,5 +56,26 @@ describe("sb (process)", () => {
     const r = await sbIn(dir)("nope");
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/usage:[\s\S]*sb tasks list/);
+  });
+
+  it.each([[["--help"]], [["-h"]], [["tasks", "list", "--help"]], [["ask", "-h"]]])("prints help for %j without opening the ledger", async (args) => {
+    const dir = mkdtempSync(join(tmpdir(), "sb-bin-"));
+    dirs.push(dir);
+    const r = await sbIn(dir)(...args);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/sb (tasks list|ask)/);
+    expect(existsSync(join(dir, "state"))).toBe(false);
+  });
+
+  it("creates a new ledger readable and writable by its owner only, and leaves an existing one's mode alone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sb-bin-"));
+    dirs.push(dir);
+    const sb = sbIn(dir);
+    const db = join(dir, "state", "board.db");
+    expect((await sb("orgs", "create", "--key", "EX", "--name", "Example")).code).toBe(0);
+    expect(statSync(db).mode & 0o777).toBe(0o600);
+    chmodSync(db, 0o640);
+    expect((await sb("tasks", "list")).code).toBe(0);
+    expect(statSync(db).mode & 0o777).toBe(0o640);
   });
 });

@@ -1,14 +1,14 @@
 // Slack sent from the person's own account by an agent. Files under <stateDir>/slack/:
 // - sent.jsonl: where each message went (the Slack intake links replies to the task with it),
 // - human/<key>.json: conversations the person took over (the guard stops sends there without approval),
-// - connect.json: Slack Connect channel ids (people outside the company), where nothing is sent.
+// - connect.json: Slack Connect channel ids (people outside the company), sent to only with the person's approval.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
  * With tools.json `slack.autoSend: true`, every Slack message an agent sends opens with one line (`slack.prefix`,
- * else this one), so the reader knows it is not the person typing. By default agents only draft, and a draft must
- * not carry it (the person sends it).
+ * else this one), so the reader knows it is not the person typing. By default every send needs the person's
+ * permission, and a draft must not carry the line (the person sends it).
  */
 export const DEFAULT_SLACK_PREFIX = "AIアシスタントによる代理の連絡です";
 

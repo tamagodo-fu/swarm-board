@@ -18,6 +18,7 @@ describe("startServer", () => {
       expect(((await api.json()) as Array<{ key: string }>).map((o: { key: string }) => o.key)).toEqual(["EX"]);
       const page = await fetch(`${server.url}/board`);
       expect(await page.text()).toContain("<title>swarm-board</title>");
+      expect(page.headers.get("content-security-policy")).toContain("img-src 'self' data:");
       expect((await fetch(`${server.url}/api/nope`)).status).toBe(404);
     } finally {
       await server.close();

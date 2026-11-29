@@ -94,12 +94,41 @@ export function questionOf(a: Ask): QuestionView {
     doing: str(p.doing),
   };
 }
+/** Fields a shell tool carries besides the command: not part of what runs. */
+const SHELL_EXTRAS = new Set(["command", "description", "timeout", "run_in_background"]);
+
+/** Fields that say where a send goes: always shown first, so a long text cannot push them out of sight. */
+const DESTINATIONS = ["to", "cc", "bcc", "recipients", "channel_id", "channel", "thread_ts", "messageId", "draftId"];
+const rank = (name: string) => (DESTINATIONS.includes(name) ? DESTINATIONS.indexOf(name) : DESTINATIONS.length);
+
+const code = (c: string) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+/** Every line terminator as a newline (so it gets indented), and characters that hide or reorder text as codes. */
+const visible = (s: string) =>
+  s.replace(/\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g, "\n").replace(/[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, code);
+
+/**
+ * What a permission is asked for, readable: a command as it is (with its folder), else every field of the call,
+ * destinations first and then shortest first, each long text indented under its name.
+ */
+function callText(p: Record<string, unknown>): string {
+  const input = p.tool_input ?? p.input;
+  if (!input || typeof input !== "object") return str(p.command) || str(p.cmd) || JSON.stringify(p, null, 2);
+  const fields = input as Record<string, unknown>;
+  const folder = str(p.cwd) ? `\n(フォルダ: ${visible(str(p.cwd))})` : "";
+  if (str(fields.command) && Object.keys(fields).every((k) => SHELL_EXTRAS.has(k))) return `${visible(str(fields.command))}${folder}`;
+  const lines = Object.entries(fields)
+    // An unusual name is quoted: the agent chooses it, and a line break in it would pose as another field.
+    .map(([name, v]) => [/^[\w.-]+$/.test(name) ? name : JSON.stringify(name).replace(/[^\x20-\x7e]/g, code), visible(typeof v === "string" ? v : JSON.stringify(v))] as const)
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].length - b[1].length)
+    .map(([name, v]) => (v.includes("\n") ? `${name}:\n  ${v.replace(/\n/g, "\n  ")}` : `${name}: ${v}`));
+  return `${lines.join("\n")}${folder}`;
+}
+
 export function permissionOf(a: Ask): PermissionView {
   const p = a.payload;
-  const input = (p.tool_input ?? p.input) as { command?: unknown } | undefined;
   return {
     what: str(p.what) || str(p.tool_name) || str(p.tool) || "コマンドの実行",
-    cmd: str(p.command) || str(p.cmd) || str(input?.command) || JSON.stringify(p, null, 2),
+    cmd: callText(p),
     why: str(p.reason) || str(p.why) || str(p.description),
     doing: str(p.doing),
   };

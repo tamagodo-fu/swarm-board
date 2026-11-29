@@ -33,7 +33,7 @@ sb tasks create --title "..." --description "..." --due 2026-12-05 --attachment 
 |---|---|
 | 定義 | 何ができたら終わりか(成果・受け入れ基準・形)を見て、進めるか直す |
 | 質問 | agent が決められなかったことに答える |
-| 納品前レビュー | output を見て承認するか、FB を書いて差し戻す。外への送信は承認の後に実行される |
+| 納品前レビュー | output を見て承認するか、FB を書いて差し戻す。承認しても swarm-board は何も送らない(残った下書きは本人が送る) |
 
 画面の操作は ↵(進める)・r(棄却)・x(アーカイブ)。コメントを付けて進めると、そのまま agent への次の指示になる。Slack の bot を入れていれば、同じ Inbox を DM で回せる。
 
@@ -99,4 +99,4 @@ sb judgment scores                               # 判断の規則の点数と�
 | 確保(lease)が切れて戻る | agent が `sb heartbeat` を出しているか。`sb: command not found` なら、PATH に `sb` が無い |
 | 画面と `sb` で中身が違う | `SWARM_BOARD_DATABASE_URL`・`SWARM_BOARD_DB`・`SWARM_BOARD_PG_SCHEMA` が server と `sb` で同じか |
 | 取り込みが動かない | `tools.json` の `intake` と `intake.person`、使うコネクタ(Gmail など)と `gh` のログイン。ログの `ALERT` 行 |
-| 外への送信が止まる | guard の hook が、承認の無い外への書き込みを止めている。Inbox の質問か、納品前レビューで許可する |
+| 外への送信が止まる | guard の hook が、許可の無い送信を止めて Inbox に許可の依頼を出している。中身と宛先を読んで、許可か拒否を答える。拒否した時と下書きの指定の時は、納品前レビューの下書きを本人が送る |

@@ -142,6 +142,21 @@ describe("Inbox", () => {
     await expect.poll(() => page.locator(tid("chat-card")).textContent()).toContain(s.def2);
   });
 
+  it("a send waiting for permission reads as its destination and text, line by line", async () => {
+    h = await open(async (store) => {
+      s = await seed(store);
+      await store.act((await store.getTask(s.ask))!.id, "go", { option: 0 });
+      const t = await store.createTask(s.orgId, {
+        title: "送信の許可を待つタスク", project: "example-hub", delegate: "codex", state: "Todo", priority: 1,
+        attachments: [{ url: "https://example.com/p", title: "p" }],
+        definition: { outcome: "o", acceptance: ["c"], deliverableForm: "f" },
+      });
+      await store.claimTask(t.id, { agent: "codex" });
+      await store.openAsk(t.id, { agent: "codex", kind: "permission", payload: { tool_name: "mcp__claude_ai_Slack__slack_send_message", tool_input: { channel_id: "C0DEST", message: "一行目\n二行目" } } });
+    });
+    await expect.poll(() => current().innerText()).toContain("channel_id: C0DEST\nmessage:\n  一行目\n  二行目");
+  });
+
   it("↵ allows a permission ask (it has no options)", async () => {
     let id = "";
     h = await open(async (store) => {

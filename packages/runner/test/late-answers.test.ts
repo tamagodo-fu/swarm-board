@@ -103,4 +103,24 @@ describe("runner: answers that came after the hook stopped waiting", () => {
     expect(text).toContain("allowed");
     expect(text).toContain("git push");
   });
+
+  it("tells the agent to leave a draft and submit when the human rejected a permission late", async () => {
+    const w = await world();
+    const { runner, stateDir, task, run } = await startedTask(w);
+    const ask = await w.store.openAsk(task.id, {
+      agent: "claude-code",
+      kind: "permission",
+      runId: run.id,
+      payload: { tool_name: "mcp__claude_ai_Gmail__send_message", tool_input: { to: ["a@example.com"], body: "hi" } },
+    });
+    leaveLateNote(stateDir, { askId: ask.id, taskId: task.id, runId: run.id, event: "PreToolUse" });
+    await w.store.act(task.id, "reject", { comment: "自分で送る" });
+
+    await runner.tick();
+
+    const text = prompts(w)[0]!.args[3]!;
+    expect(text).toContain("自分で送る");
+    expect(text).toContain("Do not retry it");
+    expect(text).toContain("sb submit");
+  });
 });

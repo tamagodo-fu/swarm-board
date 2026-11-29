@@ -29,12 +29,41 @@ export const questionOf = (a: Ask) => {
   };
 };
 
+/** Fields a shell tool carries besides the command: not part of what runs. */
+const SHELL_EXTRAS = new Set(["command", "description", "timeout", "run_in_background"]);
+
+/** Fields that say where a send goes: always shown first, so a long text cannot push them out of sight. */
+const DESTINATIONS = ["to", "cc", "bcc", "recipients", "channel_id", "channel", "thread_ts", "messageId", "draftId"];
+const rank = (name: string) => (DESTINATIONS.includes(name) ? DESTINATIONS.indexOf(name) : DESTINATIONS.length);
+
+const code = (c: string) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+/** Every line terminator as a newline (so it gets indented), and characters that hide or reorder text as codes. */
+const visible = (s: string) =>
+  s.replace(/\r\n?|[\u000B\u000C\u0085\u2028\u2029]/g, "\n").replace(/[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, code);
+
+/**
+ * What a permission is asked for, readable: a command as it is (with its folder), else every field of the call,
+ * destinations first and then shortest first, each long text indented under its name.
+ */
+function callText(p: Record<string, unknown>): string {
+  const input = p.tool_input ?? p.input;
+  if (!input || typeof input !== "object") return str(p.command) || str(p.cmd) || JSON.stringify(p, null, 2);
+  const fields = input as Record<string, unknown>;
+  const folder = str(p.cwd) ? `\n(フォルダ: ${visible(str(p.cwd))})` : "";
+  if (str(fields.command) && Object.keys(fields).every((k) => SHELL_EXTRAS.has(k))) return `${visible(str(fields.command))}${folder}`;
+  const lines = Object.entries(fields)
+    // An unusual name is quoted: the agent chooses it, and a line break in it would pose as another field.
+    .map(([name, v]) => [/^[\w.-]+$/.test(name) ? name : JSON.stringify(name).replace(/[^\x20-\x7e]/g, code), visible(typeof v === "string" ? v : JSON.stringify(v))] as const)
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].length - b[1].length)
+    .map(([name, v]) => (v.includes("\n") ? `${name}:\n  ${v.replace(/\n/g, "\n  ")}` : `${name}: ${v}`));
+  return `${lines.join("\n")}${folder}`;
+}
+
 export const permissionOf = (a: Ask) => {
   const p = a.payload;
-  const input = (p.tool_input ?? p.input) as { command?: unknown } | undefined;
   return {
     what: str(p.what) || str(p.tool_name) || str(p.tool) || "コマンドの実行",
-    cmd: str(p.command) || str(p.cmd) || str(input?.command) || JSON.stringify(p, null, 2),
+    cmd: callText(p),
     why: str(p.reason) || str(p.why) || str(p.description),
   };
 };
@@ -78,11 +107,15 @@ function bodyOf(item: InboxItem): { text: string; cut: boolean } {
   return { text: `*output の定義*\n${esc(body.text)}`, cut: body.cut };
 }
 
+/** A permission the DM had to cut is allowed only on the screen, where all of it shows. */
+const cutPermission = (item: InboxItem) => item.ask?.kind === "permission" && bodyOf(item).cut;
+
 function buttons(item: InboxItem, key: string): Block[] {
   const ask = item.ask;
   const later = button("後回し", "sb_later", key);
   if (ask?.kind === "permission") {
-    return [button("許可", "sb_go", key, "primary"), button("拒否", "sb_reject", key, "danger"), button("コメントして拒否", "sb_reject_comment", key), later];
+    const allow = cutPermission(item) ? [] : [button("許可", "sb_go", key, "primary")];
+    return [...allow, button("拒否", "sb_reject", key, "danger"), button("コメントして拒否", "sb_reject_comment", key), later];
   }
   if (ask) {
     const opts = questionOf(ask).options.map((o, i) => button(`${String.fromCharCode(97 + i)}. ${o.label}`.slice(0, 75), `sb_opt_${i}`, key));
@@ -109,7 +142,7 @@ export function itemMessage(item: InboxItem, key: string, webUrl: string): { tex
     context(esc(waitingFor(item))),
     section(body.text),
     ...(links ? [context(`根拠: ${links}`)] : []),
-    ...(body.cut ? [context(`長いので途中で切りました。続きは ${open}(Mac の上でだけ開けます)`)] : []),
+    ...(body.cut ? [context(`長いので途中で切りました。続きは ${open}(Mac の上でだけ開けます)${cutPermission(item) ? "。許可は画面で全文を見てから" : ""}`)] : []),
     { type: "actions", elements: buttons(item, key) },
   ];
   return { text: `${t.identifier} ${t.title}: ${waitingFor(item)}`, blocks };
@@ -157,8 +190,10 @@ const CHOICE_LABELS = {
 } as const;
 const STYLES: Record<string, "primary" | "danger"> = { sb_cgo: "primary", sb_creject: "danger" };
 
-const choicesFor = (item: InboxItem): Record<string, string> =>
-  item.ask?.kind === "permission" ? CHOICE_LABELS.permission : item.ask ? CHOICE_LABELS.question : CHOICE_LABELS.other;
+const choicesFor = (item: InboxItem): Record<string, string> => {
+  if (cutPermission(item)) return { sb_creject: CHOICE_LABELS.permission.sb_creject };
+  return item.ask?.kind === "permission" ? CHOICE_LABELS.permission : item.ask ? CHOICE_LABELS.question : CHOICE_LABELS.other;
+};
 
 /** What a choice reads for this item ("このコメントで許可" …). */
 export const choiceLabel = (item: InboxItem, actionId: string): string => choicesFor(item)[actionId] ?? actionId;

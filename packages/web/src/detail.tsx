@@ -157,7 +157,7 @@ export function AskBody({ t }: { t: Task }) {
   return (
     <Sec title={`${a.agent} の許可の依頼(そのまま表示)${p.doing ? ` · ${p.doing}` : ""}`}>
       <Text weight="semibold">{p.what}</Text>
-      <Card variant="muted" padding={2}><Text type="code">{p.cmd}</Text></Card>
+      <Card variant="muted" padding={2}><Text type="code"><span style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.cmd}</span></Text></Card>
       {p.why ? <Text color="secondary">理由: {p.why}</Text> : null}
     </Sec>
   );

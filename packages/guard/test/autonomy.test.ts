@@ -1,13 +1,12 @@
-// In Claude Code panes the guard makes no permission decision of its own: Claude Code's permissions
-// (~/.claude/settings.json) decide what runs. The guard only stops the final step that the person takes (mail
-// outside, Slack Connect, publishing) and, by default, every Slack send (drafts only). With tools.json
-// `slack.autoSend: true` it instead stops Slack messages without the AI opening line and conversations the
-// person took over.
+// In Claude Code panes the guard leaves permissions to Claude Code (~/.claude/settings.json). It only holds the
+// sends that go out in the person's name (mail, publishing, Slack Connect and, by default, every Slack send) until
+// the person allows that exact content. With tools.json `slack.autoSend: true`, internal Slack goes without asking,
+// but must open with the AI line, and conversations the person took over still ask.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { markHumanHandled, readSlackSends, DEFAULT_SLACK_PREFIX as SLACK_PREFIX } from "../src/index.ts";
+import { markHumanHandled, readSlackSends, STILL_WAITING, DEFAULT_SLACK_PREFIX as SLACK_PREFIX } from "../src/index.ts";
 import { nextOpenAsk, runGuard, workingBoard, type Board } from "./support.ts";
 
 const pre = (tool_name: string, tool_input: Record<string, unknown>) => ({ session_id: "s-1", hook_event_name: "PreToolUse", tool_name, tool_use_id: "tu-1", tool_input });
@@ -53,52 +52,113 @@ describe("Claude Code panes: permissions are left to Claude Code", () => {
   });
 });
 
-describe("Claude Code panes: the final step stops for the person (In Review)", () => {
-  it("denies sending mail and publishing, and tells the agent to leave a draft and submit for review", async () => {
+/** Runs a call that must raise a permission ask, answers it like the person would, and returns both. */
+async function answered(board: Board, run: Promise<{ stdout: string }>, action: "go" | "reject", comment?: string) {
+  const ask = await nextOpenAsk(board);
+  await board.store.act(board.taskId, action, comment ? { comment } : {});
+  return { ask, out: decision((await run).stdout) };
+}
+const WAIT = { SWARM_BOARD_GUARD_TIMEOUT_MS: "5000" };
+const connectChannel = (stateDir: string, id: string) => {
+  mkdirSync(join(stateDir, "slack"), { recursive: true });
+  writeFileSync(join(stateDir, "slack", "connect.json"), JSON.stringify([id]));
+};
+const MAIL = "mcp__claude_ai_Gmail__send_message";
+const mail = (body: string) => pre(MAIL, { to: ["client@example.com"], subject: "見積", body });
+
+describe("Claude Code panes: a send in the person's name waits for their permission", () => {
+  it.each([
+    ["mail send", mail("本文")],
+    ["mail reply", pre("mcp__claude_ai_Gmail__reply", { messageId: "m1", body: "本文" })],
+    ["mail forward", pre("mcp__claude_ai_Gmail__forward", { messageId: "m1", to: ["a@example.com"] })],
+    ["Slack send", pre(SEND, { channel_id: "C1", message: "本文" })],
+    ["Slack schedule", pre(SCHEDULE, { channel_id: "C1", message: "本文", post_at: 1 })],
+  ])("%s: asks with the tool, destination and text, and runs once allowed", async (_name, input) => {
     const { board, guard } = await setup();
-    for (const input of [
-      pre("mcp__claude_ai_Gmail__send_message", { to: ["client@example.com"], subject: "見積", body: "..." }),
-      pre("mcp__claude_ai_Gmail__reply", { messageId: "m1", body: "..." }),
-      pre("mcp__claude_ai_Gmail__forward", { messageId: "m1", to: ["a@example.com"] }),
-      bash("npm publish"),
-      bash("vercel deploy --prod"),
-      bash("git push origin main"),
-    ]) {
-      const out = await guard(input);
-      const d = decision(out.stdout);
-      expect(d, JSON.stringify(input)).toMatchObject({ permissionDecision: "deny" });
-      expect(d.permissionDecisionReason).toContain("sb submit");
-    }
-    expect((await comments(board)).filter((c) => c.startsWith("最後の一手"))).toHaveLength(6);
+    const { ask, out } = await answered(board, guard(input, WAIT), "go");
+    expect(ask).toMatchObject({ kind: "permission", payload: { tool_name: input.tool_name, tool_input: input.tool_input } });
+    expect(out).toMatchObject({ permissionDecision: "allow" });
   });
 
-  it("denies a Slack send to a Slack Connect channel even with the opening line", async () => {
-    const { board, stateDir, guard } = await setup();
-    mkdirSync(join(stateDir, "slack"), { recursive: true });
-    writeFileSync(join(stateDir, "slack", "connect.json"), JSON.stringify(["CEXT1"]));
-    const out = await guard(pre(SEND, { channel_id: "CEXT1", message: OK_TEXT }));
-    expect(decision(out.stdout)).toMatchObject({ permissionDecision: "deny" });
-    expect(decision(out.stdout).permissionDecisionReason).toContain("Slack Connect");
-    expect((await comments(board)).join("\n")).toContain("Slack Connect");
+  it.each(["npm publish", "vercel deploy --prod", "git push origin main"])("%s: asks with the command and the folder it runs in", async (command) => {
+    const { board, guard } = await setup();
+    const { ask, out } = await answered(board, guard({ ...bash(command), cwd: "/work/app" }, WAIT), "go");
+    expect(ask.payload).toEqual({ tool_name: "Bash", tool_input: { command }, cwd: "/work/app" });
+    expect(out).toMatchObject({ permissionDecision: "allow" });
   });
-});
 
-describe("Claude Code panes: Slack stops at a draft by default", () => {
-  it("denies a Slack send or schedule, even with the AI line, and tells the agent to leave a draft and submit", async () => {
-    const { board, stateDir, guard } = await setup();
-    for (const tool of [SEND, SCHEDULE]) {
-      for (const message of [OK_TEXT, "来週の 1on1、火曜 15 時はいかがでしょうか。"]) {
-        const out = await guard(pre(tool, { channel_id: "C1", message, post_at: 1 }));
-        const d = decision(out.stdout);
-        expect(d, tool).toMatchObject({ permissionDecision: "deny" });
-        expect(d.permissionDecisionReason).toContain("slack_send_message_draft");
-        expect(d.permissionDecisionReason).toContain("sb submit");
-      }
+  it("asks again for the same command in another folder", async () => {
+    const { board, guard } = await setup();
+    await answered(board, guard({ ...bash("npm publish"), cwd: "/work/app" }, WAIT), "go");
+    const { ask } = await answered(board, guard({ ...bash("npm publish"), cwd: "/work/other" }, WAIT), "reject");
+    expect(ask.payload).toMatchObject({ cwd: "/work/other" });
+  });
+
+  it("covers the same content without asking again, and asks again once the text or the destination changes", async () => {
+    const { board, guard } = await setup();
+    const first = await answered(board, guard(mail("本文"), WAIT), "go");
+    expect(decision((await guard(mail("本文"), WAIT)).stdout)).toMatchObject({ permissionDecision: "allow" });
+    expect(await board.store.listOpenAsks(board.orgId)).toEqual([]);
+
+    for (const changed of [mail("本文を直した"), pre(MAIL, { to: ["other@example.com"], subject: "見積", body: "本文" })]) {
+      const { ask, out } = await answered(board, guard(changed, WAIT), "reject");
+      expect(ask.id).not.toBe(first.ask.id);
+      expect(out).toMatchObject({ permissionDecision: "deny" });
     }
-    expect((await comments(board)).filter((c) => c.startsWith("最後の一手"))).toHaveLength(4);
+  });
+
+  it("when the person rejects, tells the agent to leave a draft and submit, with their comment", async () => {
+    const { board, guard } = await setup();
+    const { out } = await answered(board, guard(mail("本文"), WAIT), "reject", "自分で送る");
+    expect(out).toMatchObject({ permissionDecision: "deny" });
+    expect(out.permissionDecisionReason).toContain("自分で送る");
+    expect(out.permissionDecisionReason).toContain("sb submit");
+    expect((await comments(board)).join("\n")).toContain("送信は許可されなかった");
+  });
+
+  it("a rejected Slack send is told to save a Slack draft", async () => {
+    const { board, stateDir, guard } = await setup();
+    const { out } = await answered(board, guard(pre(SEND, { channel_id: "C1", message: "本文" }), WAIT), "reject");
+    expect(out.permissionDecisionReason).toContain("slack_send_message_draft");
+    expect(out.permissionDecisionReason).toContain("sb submit");
     expect(readSlackSends(stateDir)).toEqual([]);
   });
 
+  it("denies and leaves the ask open when the person has not answered yet", async () => {
+    const { board, guard } = await setup();
+    const out = await guard(mail("本文"), { SWARM_BOARD_GUARD_TIMEOUT_MS: "200" });
+    expect(decision(out.stdout)).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: STILL_WAITING });
+    expect(await board.store.listOpenAsks(board.orgId)).toHaveLength(1);
+  });
+
+  it.each([
+    ["by default", {}],
+    ["with slack.autoSend", AUTO_SEND],
+  ])("a Slack Connect send asks %s, and says people outside the company will read it", async (_name, env) => {
+    const { board, stateDir, guard } = await setup(env);
+    connectChannel(stateDir, "CEXT1");
+    const { ask, out } = await answered(board, guard(pre(SEND, { channel_id: "CEXT1", message: OK_TEXT }), WAIT), "go");
+    expect(ask.payload).toMatchObject({ tool_input: { channel_id: "CEXT1", message: OK_TEXT } });
+    expect(String(ask.payload.reason)).toContain("Slack Connect");
+    expect(out).toMatchObject({ permissionDecision: "allow" });
+  });
+
+  it("with slack.autoSend, a Slack Connect send without the AI line is denied before anyone is asked", async () => {
+    const { board, stateDir, guard } = await setup(AUTO_SEND);
+    connectChannel(stateDir, "CEXT1");
+    const out = await guard(pre(SEND, { channel_id: "CEXT1", message: "本文" }), WAIT);
+    expect(decision(out.stdout).permissionDecisionReason).toContain(SLACK_PREFIX);
+    expect(await board.store.listOpenAsks(board.orgId)).toEqual([]);
+  });
+
+  it("a draft into a Slack Connect channel is only a draft", async () => {
+    const { stateDir, guard } = await setup();
+    connectChannel(stateDir, "CEXT1");
+    expect((await guard(pre(DRAFT, { channel_id: "CEXT1", message: "本文" }))).stdout).toBe("");
+  });
+});
+
+describe("Claude Code panes: Slack drafts by default", () => {
   it("lets a draft without the AI line through", async () => {
     const { board, guard } = await setup();
     const out = await guard(pre(DRAFT, { channel_id: "C1", message: "来週の 1on1、火曜 15 時はいかがでしょうか。" }));
@@ -111,16 +171,6 @@ describe("Claude Code panes: Slack stops at a draft by default", () => {
     const d = decision((await guard(pre(DRAFT, { channel_id: "C1", message: OK_TEXT }))).stdout);
     expect(d).toMatchObject({ permissionDecision: "deny" });
     expect(d.permissionDecisionReason).toContain(`Remove the line "${SLACK_PREFIX}"`);
-  });
-
-  it("lets a draft into a conversation the person took over through, and still stops the send without asking", async () => {
-    const { board, stateDir, guard } = await setup();
-    markHumanHandled(stateDir, { channels: ["C1"], threadTs: "1795585675.259709", taskId: board.taskId, reason: "異論" });
-    const draft = await guard(pre(DRAFT, { channel_id: "C1", thread_ts: "1795585675.259709", message: "ご指摘ありがとうございます" }));
-    expect(draft.stdout).toBe("");
-    const send = await guard(pre(SEND, { channel_id: "C1", thread_ts: "1795585675.259709", message: OK_TEXT }));
-    expect(decision(send.stdout)).toMatchObject({ permissionDecision: "deny" });
-    expect(await board.store.listOpenAsks(board.orgId)).toEqual([]);
   });
 });
 

@@ -36,7 +36,7 @@ function sub(t: Task): string {
   const a = attention(t);
   const ask = openAsk(t);
   if (a === "rev") return !t.output ? "レビュー待ち(output はありません)" : t.output.to ? "送る文面ができました。レビューしてください" : "output ができました。レビューしてください";
-  if (a === "wait" && ask) return ask.kind === "question" ? questionOf(ask).q : `${permissionOf(ask).what}の許可: ${permissionOf(ask).cmd.split(" ").slice(0, 3).join(" ")} …`;
+  if (a === "wait" && ask) return ask.kind === "question" ? questionOf(ask).q : `${permissionOf(ask).what}の許可: ${permissionOf(ask).cmd.split(/\s+/).slice(0, 3).join(" ")} …`;
   if (a === "wait") return "定義を下書きしました。この定義で進めてよいか";
   if (a === "land") return "承認済み。送信中";
   if (t.state.name === "Triage") return "定義を下書き中";

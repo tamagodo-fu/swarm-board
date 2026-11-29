@@ -4,13 +4,13 @@
 // - when a network tool appears inside text we cannot read (sh -c, eval, source), the line counts as a write.
 
 const NETWORK_TOOLS = /\b(git|gh|curl|wget|npm|pnpm|yarn|bun|gcloud|vercel|ssh|scp|sftp|rsync|nc|ncat|http|https|aws|gsutil)\b/;
-const OPAQUE =
+export const OPAQUE =
   /\b(sh|bash|zsh|dash|fish)\s+(-\w*c\b)|\b(node|python[\d.]*|perl|ruby|deno|bun|php|osascript)\s+(-\w*[ec]\b|--eval\b)|\beval\b|\bsource\b|(^|\s)\.\s/;
 const WRAPPERS = new Set(["sudo", "doas", "env", "command", "exec", "time", "nohup", "nice", "timeout", "xargs", "stdbuf", "ionice", "caffeinate"]);
 const SEPARATORS = /;|&&|\|\||\||&|\n|\(|\)|\{|\}|`|\$\(/;
 
 /** What the shell makes of a word: quotes and backslashes join into it (`g"i"t`, `gi''t`, `g\\it` → git). */
-const unquote = (w: string) => w.replace(/\\(.)/g, "$1").replace(/['"]/g, "");
+export const unquote = (w: string) => w.replace(/\\(.)/g, "$1").replace(/['"]/g, "");
 
 /** Words of each command, with leading env assignments and wrappers (and their options) removed. */
 export function commands(line: string): string[][] {
@@ -60,7 +60,7 @@ function clusterHas(cluster: string, c: string): boolean {
   return false;
 }
 
-function curlWrites(args: string[]): boolean {
+export function curlWrites(args: string[]): boolean {
   const method = methodOf(args, ["--request"]);
   if (method && method !== "GET" && method !== "HEAD") return true;
   // -K / --config: the config file can carry a method and a body we cannot see.

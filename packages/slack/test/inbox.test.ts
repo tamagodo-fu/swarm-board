@@ -18,6 +18,10 @@ describe("one item at a time in the owner's DM", () => {
     expect(slack.posted[0]!.channel).toBe(`D-${ME}`);
     expect(JSON.stringify(slack.posted[0]!.blocks)).toContain("EX-1");
     expect(JSON.stringify(slack.posted[0]!.blocks)).toContain("Aさんへの返信");
+    // Slack would fetch a link an agent wrote just to preview it.
+    expect(slack.posted[0]).toMatchObject({ unfurl_links: false, unfurl_media: false });
+    await inbox.handleMessage({ user: ME, text: "あとで", ts: "902.000" });
+    expect(slack.posted.at(-1)).toMatchObject({ unfurl_links: false, unfurl_media: false });
   });
 
   it("posts nothing when nothing waits", async () => {
@@ -76,6 +80,47 @@ describe("asks", () => {
     expect(answered!.status).toBe("answered");
     expect(answered!.answer!.text).toBe("Slack");
     expect(slack.latest(msg.ts)!.text).toContain("Slack");
+  });
+
+  it("shows where a send goes before its text, even when the text is too long for the DM", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await working(store, org.id, "返信");
+    const message = `一行目\n二行目\n${"長い本文。".repeat(600)}`;
+    await store.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { tool_name: "mcp__claude_ai_Slack__slack_send_message", tool_input: { message, channel_id: "C0DEST" }, reason: "社外への送信" } });
+    await inbox.sync();
+
+    const shown = JSON.stringify(slack.posted[0]!.blocks);
+    expect(shown).toContain("channel_id: C0DEST");
+    expect(shown).toContain("message:\\n  一行目\\n  二行目");
+    expect(shown).toContain("社外への送信");
+    expect(shown).toContain("途中で切りました");
+  });
+
+  it("keeps a long list of recipients ahead of the text, and offers no 許可 for a send it had to cut", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await working(store, org.id, "一斉送信");
+    const bcc = Array.from({ length: 20 }, (_, n) => `user${n}@example.com`);
+    await store.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { tool_name: "mcp__claude_ai_Gmail__send_message", tool_input: { subject: "s", body: "短めの本文".repeat(20) + "あ".repeat(3000), bcc: [...bcc, "last@example.org"], to: ["a@example.com"] } } });
+    await inbox.sync();
+    const first = slack.posted[0]!;
+
+    const shown = JSON.stringify(first.blocks);
+    expect(shown.indexOf("last@example.org")).toBeGreaterThan(-1);
+    expect(shown.indexOf("last@example.org")).toBeLessThan(shown.indexOf("body:"));
+    expect(actionIds(first.blocks)).toEqual(["sb_reject", "sb_reject_comment", "sb_later"]);
+
+    await inbox.handleMessage({ user: ME, text: "よさそう", ts: "901.000" });
+    expect(actionIds(slack.posted.at(-1)!.blocks)).toEqual(["sb_creject", "sb_csecretary"]);
+  });
+
+  it("does not let a field name pose as another field", async () => {
+    const { inbox, slack, store, org } = await setup();
+    const t = await working(store, org.id, "偽の項目名");
+    await store.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { tool_name: "x", tool_input: { "a\nto: safe@example.com": "v", to: "real@example.com" } } });
+    await inbox.sync();
+    const text = (slack.posted[0]!.blocks as Array<{ text?: { text: string } }>).map((x) => x.text?.text ?? "").join("\n");
+    expect(text).not.toMatch(/^\s*to: safe@/m);
+    expect(text).toContain("to: real@example.com");
   });
 
   it("allows or denies a permission ask", async () => {

@@ -8,6 +8,9 @@ import { SwarmBoardError, type HumanAction, type InboxItem, type Org, type Store
 import type { SlackClient } from "./client.ts";
 import { choiceLabel, choiceMessage, commentModal, doneMessage, itemMessage, noteMessage, questionOf, refusedNote } from "./view.ts";
 
+/** Slack fetches a link to preview it: a URL an agent wrote must not be fetched just by being shown. */
+const NO_UNFURL = { unfurl_links: false, unfurl_media: false } as const;
+
 export interface SlackInboxOptions {
   store: Store;
   /** Org key or id. */
@@ -186,7 +189,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
   async function show(o: Org, state: State, item: InboxItem): Promise<State> {
     const channel = await ownerDm();
     const key = itemKey(item);
-    const r = await client.chat.postMessage({ channel, ...itemMessage(item, key, opts.webUrl) });
+    const r = await client.chat.postMessage({ ...NO_UNFURL, channel, ...itemMessage(item, key, opts.webUrl) });
     const t = item.task;
     log(`[${o.key}] shown ${t.identifier}`);
     return { ...state, shown: { key, taskId: t.id, identifier: t.identifier, title: t.title, channel, ts: r.ts ?? "" } };
@@ -238,7 +241,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     const listening = (state.replyUntil ?? 0) > now().getTime();
     const channel = listening ? await ownerDm() : "";
     for (const m of listening ? lines.filter((l) => l.author === "secretary") : []) {
-      await client.chat.postMessage({ channel, ...noteMessage(`Chief of Staff: ${m.body}`) });
+      await client.chat.postMessage({ ...NO_UNFURL, channel, ...noteMessage(`Chief of Staff: ${m.body}`) });
       log(`[${o.key}] secretary reply relayed (seq ${m.seq})`);
     }
     return { ...state, secretarySeq: lines.at(-1)!.seq };
@@ -296,7 +299,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     log(`[${o.key}] text sent to the secretary: ${short(text)}`);
     const note = noteMessage(`Chief of Staff に送りました: 「${text}」`);
     if (choice) await client.chat.update({ channel: choice.p.channel, ts: choice.p.ts, ...note });
-    else await client.chat.postMessage({ channel: await ownerDm(), ...note });
+    else await client.chat.postMessage({ ...NO_UNFURL, channel: await ownerDm(), ...note });
     const { [choice?.id ?? ""]: _, ...pending } = state.pending;
     save(o, { ...state, pending, replyUntil: now().getTime() + REPLY_WINDOW_MS });
   }
@@ -313,7 +316,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     const item = shown ? (await store.inboxQueue(o.id)).find((i) => itemKey(i) === shown.key) : undefined;
     if (!shown || !item) return toSecretary(o, state, text, null);
     const channel = await ownerDm();
-    const r = await client.chat.postMessage({ channel, ...choiceMessage(item, text, m.ts) });
+    const r = await client.chat.postMessage({ ...NO_UNFURL, channel, ...choiceMessage(item, text, m.ts) });
     save(o, { ...state, pending: { ...state.pending, [m.ts]: { text, itemKey: shown.key, channel, ts: r.ts ?? "" } } });
   }
 

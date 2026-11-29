@@ -11,6 +11,13 @@ export interface ServerOptions extends AppOptions {
   staticDir?: string;
 }
 
+/**
+ * The screen shows text an agent wrote (Markdown images, links, report frames): nothing on it may load from, or
+ * frame, anywhere but this server.
+ */
+const SCREEN_CSP =
+  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'";
+
 export interface RunningServer {
   host: "127.0.0.1";
   port: number;
@@ -23,6 +30,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const app = createApp(opts);
   app.all("/api/*", (c) => c.json({ error: "not_found", message: `${c.req.path} not found` }, 404));
   if (opts.staticDir) {
+    app.use("/*", async (c, next) => {
+      await next();
+      if (!c.req.path.startsWith("/api/")) c.header("content-security-policy", SCREEN_CSP);
+    });
     app.use("/*", serveStatic({ root: opts.staticDir }));
     app.get("*", serveStatic({ path: join(opts.staticDir, "index.html") }));
   }

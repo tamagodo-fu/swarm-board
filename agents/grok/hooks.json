@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$SWARM_BOARD_TASK\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts grok",
+            "command": "[ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts grok",
             "timeout": 3600,
             "failClosed": true
           }
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$SWARM_BOARD_TASK\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts grok",
+            "command": "[ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts grok",
             "timeout": 15
           }
         ]

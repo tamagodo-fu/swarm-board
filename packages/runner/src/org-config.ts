@@ -46,7 +46,7 @@ export interface OrgConfig {
   initiatives?: { import?: { command: string }; updates?: { enabled?: boolean; model?: string; hour?: number } };
   autoClose?: { enabled?: boolean; hours?: number[]; limit?: number; model?: string };
   slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
-  /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: Slack stops at a draft the person sends. */
+  /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: each send needs the person's permission, else it stays a draft the person sends. */
   slack?: { autoSend?: boolean; prefix?: string };
   oneonone?: { enabled?: boolean } & OneOnOneJob;
   /** The weekly shaping review (Wednesday 10:00 Japan time). Off by default. */

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$SWARM_BOARD_TASK\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts codex",
+            "command": "[ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts codex",
             "timeout": 3600,
             "statusMessage": "swarm-board: checking with the board"
           }
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$SWARM_BOARD_TASK\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts codex",
+            "command": "[ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts codex",
             "timeout": 3600,
             "statusMessage": "swarm-board: waiting for the human"
           }
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$SWARM_BOARD_TASK\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts codex",
+            "command": "[ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ] || exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts codex",
             "timeout": 15
           }
         ]

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Hook entry for Claude Code / Codex / Grok: `sb-guard <claude|codex|grok>` reads the hook JSON on stdin.
 // Env: SWARM_BOARD_DB (or SWARM_BOARD_DATABASE_URL), SWARM_BOARD_TASK, SWARM_BOARD_RUN, SWARM_BOARD_AGENT, HERDR_PANE_ID.
-import { openStoreFromEnv } from "../src/env.ts";
-import { handleHook, type HookInput } from "../src/hook.ts";
+import { boardAddress, openStoreFromEnv } from "../src/env.ts";
+import { deny, handleHook, selfApprovalRefusal, type HookInput } from "../src/hook.ts";
 
 const AGENT_OF: Record<string, string> = { claude: "claude-code", codex: "codex", grok: "grok" };
 
@@ -17,8 +17,15 @@ async function main(): Promise<number> {
   const env = process.env;
   const taskId = env.SWARM_BOARD_TASK;
   // Outside a swarm-board run there is nothing to guard: let the agent's own flow decide.
-  if (!taskId) return 0;
+  if (!taskId && !env.SWARM_BOARD_AGENT) return 0;
   const input = JSON.parse(await readStdin()) as HookInput;
+  const board = boardAddress(env);
+  if (!taskId) {
+    // An agent's pane without a task: there is nothing to ask on, but it still may not take the person's place.
+    const refused = input.hook_event_name === "PreToolUse" || input.hook_event_name === "PermissionRequest" ? selfApprovalRefusal(input, board) : null;
+    if (refused) process.stdout.write(JSON.stringify(deny(input, refused.reason)));
+    return 0;
+  }
   const store = await openStoreFromEnv(env);
   try {
     const out = await handleHook(input, {
@@ -26,6 +33,7 @@ async function main(): Promise<number> {
       taskId,
       runId: env.SWARM_BOARD_RUN || null,
       pane: env.HERDR_PANE_ID || null,
+      board,
       agent: env.SWARM_BOARD_AGENT || AGENT_OF[dialect] || dialect,
       pollMs: Number(env.SWARM_BOARD_GUARD_POLL_MS || 1000),
       timeoutMs: Number(env.SWARM_BOARD_GUARD_TIMEOUT_MS || 3_500_000),

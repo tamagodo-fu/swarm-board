@@ -14,7 +14,7 @@ export function lateAnswerText(ask: Ask): string {
   }
   const what = JSON.stringify(p.tool_input ?? p);
   if (ask.status === "allowed") return `swarm-board: the human allowed your earlier request (${String(p.tool_name ?? "")} ${what}). Run it again now.${comment}`;
-  return `swarm-board: the human ${ask.status} your earlier request (${String(p.tool_name ?? "")} ${what}).${comment} Do not retry it.`;
+  return `swarm-board: the human ${ask.status} your earlier request (${String(p.tool_name ?? "")} ${what}).${comment} Do not retry it. If it was a send or a publish, leave it as a draft (the exact text and where it goes) and submit it for review with sb submit.`;
 }
 
 /** Relays answered asks whose hook gave up. Returns the ask ids relayed. */

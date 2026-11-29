@@ -405,7 +405,10 @@ export function createApp(opts: AppOptions): App {
     if (!found) return fail404("artifact");
     return c.body(new Uint8Array(found.body), 200, {
       "content-type": found.type,
-      "content-security-policy": "sandbox allow-scripts",
+      // A report an agent wrote runs its own inline script and style, and loads nothing from anywhere.
+      "content-security-policy": /^(text\/html|image\/svg)/.test(found.type)
+        ? "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:"
+        : "sandbox allow-scripts",
       "x-content-type-options": "nosniff",
     });
   });

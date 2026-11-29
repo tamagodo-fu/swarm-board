@@ -25,6 +25,11 @@ const OPTIONS = {
 
 export async function runCli(argv: string[], io: CliIo): Promise<number> {
   const json = argv.includes("--json");
+  const help = helpText(argv);
+  if (help !== null) {
+    io.stdout(help);
+    return 0;
+  }
   try {
     const { name, command, rest } = findCommand(argv);
     const { values, positionals } = parseArgs({
@@ -38,10 +43,6 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       ctx: { store: io.store, org: (values.org as string | undefined) ?? io.env.SWARM_BOARD_ORG, run: io.env.SWARM_BOARD_RUN, pane: io.env.HERDR_PANE_ID },
       io,
     };
-    if (values.help) {
-      io.stdout(`sb ${name} ${command.usage}\n`);
-      return 0;
-    }
     // An agent must not approve its own work: human operations are refused where an agent runs.
     if (command.human && io.env.SWARM_BOARD_AGENT) {
       throw new SwarmBoardError("validation", `sb ${name} is a human operation; it is refused while SWARM_BOARD_AGENT is set`);
@@ -59,6 +60,18 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       return 1;
     }
     throw e;
+  }
+}
+
+/** The help argv asks for, or null. Needs no ledger, so `sb` prints it without opening one. */
+export function helpText(argv: string[]): string | null {
+  if (argv[0] === "--help" || argv[0] === "-h") return `${usage()}\n`;
+  try {
+    const { name, command, rest } = findCommand(argv);
+    const { values } = parseArgs({ args: rest, allowPositionals: true, options: { ...OPTIONS, ...command.options } });
+    return values.help ? `sb ${name} ${command.usage}\n` : null;
+  } catch {
+    return null; // runCli reports what is wrong with the line.
   }
 }
 

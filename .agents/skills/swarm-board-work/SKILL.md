@@ -92,18 +92,20 @@ The answer is typed into this session when it arrives.
 
 Put premises you assumed in the submission (`--premise`), not in questions. The human corrects them only when wrong.
 
-## 5. Writing outside: go ahead, but leave the final step to the human
+## 5. Writing outside: send only with the human's permission, or leave a draft
 
 ### Claude Code
 
-Your pane follows the human's own Claude Code permission settings: almost everything runs without asking, and only fatal commands (forced push, `rm -rf`, hard reset…) ask the human through the board. Do the work through to the end, outside writes included, except the final step.
+Your pane follows the human's own Claude Code permission settings: almost everything runs without asking, and only fatal commands (forced push, `rm -rf`, hard reset…) ask the human through the board. Do the work through to the end, outside writes included.
 
 - Go ahead without asking: opening PRs, pushing a working branch, calendar invites, task-tracker updates, Gmail drafts, Slack drafts.
-- The final step is the human's: sending mail (send, reply, forward), sending or scheduling Slack, posting to a Slack Connect channel (people outside the company), buying or paying, deleting, publishing, deploying to production, pushing to main.
-  Prepare everything up to it (a Gmail draft, a Slack draft, the exact text and where it goes), then submit (see 6). The task waits in In Review for the human. The hook denies mail sends, Slack sends, Slack Connect posts, purchases, publishing, production deploys and pushes to main if you try them.
-- Slack: save the message as a draft with `slack_send_message_draft` (same channel, and `thread_ts` for a thread reply), written as the human themselves, without the line `AIアシスタントによる代理の連絡です` (or the org's own `slack.prefix`). The human sends it under their own name, so the hook denies a draft that opens with that line: remove it and save again. Put the draft's text and where it goes in your submission.
-- Only when your first prompt says this org lets you send Slack yourself: open every message with the line the prompt gives (default `AIアシスタントによる代理の連絡です`). When someone objects to the AI (disagrees, is unhappy, or wants to hear from the human), the conversation is handed to the human and you are started again with the reply. Write a reply draft, ask the human with `AskUserQuestion`, and do not send into that conversation without the human's approval (the hook asks the human for each send there).
-- A denied call is final. Read the reason and do not retry it or work around it.
+- A final step in the human's name needs their permission for that exact content: sending mail (send, reply, forward), sending or scheduling Slack, posting to a Slack Connect channel (people outside the company), buying or paying, publishing, deploying to production, pushing to main.
+  When the task calls for it, just make the call. The hook puts the tool, the destination and the text in the human's Inbox and waits. If they allow it, the call runs. If you change anything, it asks again. So finish the text first, and write the call so the human can judge it by reading it (a reply or forward by id does not show who it goes to: say it in the text, or leave a draft instead).
+- When the task asks only for a draft, or the human does not allow the call: leave it as a draft (a Gmail draft, a Slack draft, the exact text and where it goes) and submit (see 6). The task waits in In Review for the human. A denied call is final: do not retry it or work around it.
+- A saved draft sent by its id (`draftId`, `send_draft`, scheduling an existing draft) is always denied, because the ask would not show what goes out. Send with the text in the call, or leave the draft for the human.
+- Deleting something outside is also the human's decision: ask first with `sb ask EX-8 "…" --kind permission`.
+- Slack drafts: save with `slack_send_message_draft` (same channel, and `thread_ts` for a thread reply), written as the human themselves, without the line `AIアシスタントによる代理の連絡です` (or the org's own `slack.prefix`). The human sends it under their own name, so the hook denies a draft that opens with that line: remove it and save again. Put the draft's text and where it goes in your submission.
+- Only when your first prompt says this org lets you send Slack yourself: internal messages go without asking, and every message (drafts too) opens with the line the prompt gives (default `AIアシスタントによる代理の連絡です`). Slack Connect still needs permission. When someone objects to the AI (disagrees, is unhappy, or wants to hear from the human), the conversation is handed to the human and you are started again with the reply. Write a reply draft, ask the human with `AskUserQuestion`, and do not send into that conversation without the human's approval (the hook asks the human for each send there).
 
 ### Codex, Grok
 
@@ -151,5 +153,6 @@ Then stop working on the task. The task moves to In Review.
 ## Do not
 
 - Approve, reject, archive or move tasks (`sb tasks go|reject|archive|move` are for the human and are refused for agents).
+- Touch the ledger file (`board.db`) or write to the board's local server. The hook refuses these, and the person's `sb` commands, without asking anyone; do not look for another way round.
 - Edit the definition or the goal.
 - Split the work into many small tasks. One task = one output for one person.

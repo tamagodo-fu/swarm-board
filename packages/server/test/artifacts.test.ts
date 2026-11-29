@@ -37,6 +37,14 @@ describe("artifacts are served from the task's folder only", () => {
     expect(await res.text()).toBe("png");
   });
 
+  it.each(["r.html", "r.svg"])("lets %s load nothing from anywhere", async (name) => {
+    const task = await taskWithFiles({ [name]: "<svg/>" });
+
+    const res = await get(`/api/tasks/${task.id}/artifacts/${name}`);
+
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+  });
+
   it("serves HTML sandboxed (its scripts never run with the board's rights) and by identifier too", async () => {
     const task = await taskWithFiles({ "r.html": "<script>fetch('/api/orgs')</script>" });
 

@@ -8,7 +8,7 @@ export interface SlackClient {
     open(args: { users: string }): Promise<{ channel?: { id?: string } }>;
   };
   chat: {
-    postMessage(args: { channel: string; text: string; blocks: Block[] }): Promise<{ ts?: string; channel?: string }>;
+    postMessage(args: { channel: string; text: string; blocks: Block[]; unfurl_links?: boolean; unfurl_media?: boolean }): Promise<{ ts?: string; channel?: string }>;
     update(args: { channel: string; ts: string; text: string; blocks: Block[] }): Promise<unknown>;
   };
   views: {
