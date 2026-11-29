@@ -222,7 +222,7 @@ const catalogCommands: Record<string, Command> = {
   },
   init: {
     usage:
-      "[--yes] [--key KEY] [--name NAME] [--agent claude-code|codex|grok]… [--internal-domain D]… [--project-root DIR]… [--orgs-dir DIR] [--force] [--json]   (sets up an org: checks prerequisites, writes orgs/<key>/, creates it in the ledger; asks what the flags leave open, --yes takes the defaults)",
+      "[--yes] [--key KEY] [--name NAME] [--agent claude-code|codex|grok]… [--internal-domain D]… [--project-root DIR]… [--orgs-dir DIR] [--force] [--json]   (sets up an org: checks prerequisites, writes orgs/<key>/, creates it in the DB; asks what the flags leave open, --yes takes the defaults)",
     options: { yes: flag, force: flag, key: one, name: one, agent: many, "internal-domain": many, "project-root": many, "orgs-dir": one },
     human: true,
     run: async (a) => {

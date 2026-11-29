@@ -265,7 +265,7 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
     return (
       <ChatSystemMessage {...tid("report-line")}>
         <VStack gap={1}>
-          <Text type="supporting" color="secondary">秘書の報告(台帳の変化) · {stampJst(e.at)}</Text>
+          <Text type="supporting" color="secondary">秘書の報告(DB の変化) · {stampJst(e.at)}</Text>
           {e.refs.length ? <Refs refs={e.refs} /> : null}
           <Text textWrap="pretty" color="secondary">{e.h}</Text>
         </VStack>
@@ -290,7 +290,7 @@ function Waiting() {
       <ChatMessageBubble variant="ghost">
         <HStack gap={2} vAlign="center">
           <Spinner size="sm" />
-          <Text color="secondary">秘書が調べています…(台帳を見るので数十秒かかります)</Text>
+          <Text color="secondary">秘書が調べています…(DB を見るので数十秒かかります)</Text>
         </HStack>
       </ChatMessageBubble>
     </ChatMessage>

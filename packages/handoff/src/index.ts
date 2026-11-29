@@ -9,13 +9,3 @@ export {
   distillProject,
   type HandoffProposal,
 } from "./distill.ts";
-export {
-  type BrainPage,
-  brainSink,
-  exportHandoffs,
-  type HandoffSink,
-  handoffContext,
-  markdownSink,
-  renderHandoffsMarkdown,
-  type SinkResult,
-} from "./sinks.ts";

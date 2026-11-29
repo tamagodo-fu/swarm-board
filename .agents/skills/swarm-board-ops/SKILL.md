@@ -5,13 +5,13 @@ description: 導入済みの swarm-board を日々運用する人を手伝う。
 
 # swarm-board の運用
 
-導入が済んだ swarm-board を、本人と一緒に回す。台帳(board)が正本なので、状態は推測せず `sb` で読んでから答える。
+導入が済んだ swarm-board を、本人と一緒に回す。DB が正本なので、状態は推測せず `sb` で読んでから答える。
 
 ## 守ること
 
 - 人の判断(定義の承認・FB・output の承認・外への送信の許可)は、本人の言葉が無い限り代わりに下さない。`sb tasks go` / `reject` / `archive` は、本人がそう言った時だけ使う。
 - `tools.json` を書き換える前と、常駐プロセスを再起動する前に、何をするかを見せて了承を取る。
-- `sb` は `SWARM_BOARD_DATABASE_URL`(Postgres)、無ければ `SWARM_BOARD_DB` の台帳を見る。server も runner も同じ規則なので、これらの値が server と同じか先に確かめる(違うと別の台帳を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。
+- `sb` は `SWARM_BOARD_DATABASE_URL`(Postgres)、無ければ `SWARM_BOARD_DB` の DB を見る。server も runner も同じ規則なので、これらの値が server と同じか先に確かめる(違うと別の DB を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。
 
 ## 1. 仕事を足す
 

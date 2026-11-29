@@ -26,7 +26,7 @@ export function unbackedClaims(say: string, acts: Act[], routedTo: string | null
 
 export function noteUnbacked(say: string, claims: string[]): string {
   if (!claims.length) return say;
-  return `${say}\n\n(注: この返事の「${claims.join("」「")}」は、台帳への書き込みが確認できていません。実際には行われていない可能性があります)`;
+  return `${say}\n\n(注: この返事の「${claims.join("」「")}」は、DB への書き込みが確認できていません。実際には行われていない可能性があります)`;
 }
 
 /** A call dir for one message: the human's words (`said.txt`) that `sb secretary` checks its --said against. */

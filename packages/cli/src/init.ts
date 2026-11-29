@@ -92,7 +92,7 @@ function nextSteps(env: InitIo["env"], o: { key: string; orgsDir: string; orgDir
   // The Postgres URL carries a password: it is named, never printed.
   const db =
     ledgerFromEnv(env).kind === "postgres"
-      ? `# 台帳は、設定済みの ${env.SWARM_BOARD_DATABASE_URL ? "SWARM_BOARD_DATABASE_URL" : "SWARM_BOARD_DB"}(Postgres)を使います`
+      ? `# DB は、設定済みの ${env.SWARM_BOARD_DATABASE_URL ? "SWARM_BOARD_DATABASE_URL" : "SWARM_BOARD_DB"}(Postgres)を使います`
       : `export SWARM_BOARD_DB=${quote(env.SWARM_BOARD_DB ? resolve(env.SWARM_BOARD_DB) : DEFAULT_DB)}`;
   return [
     "",
@@ -156,7 +156,7 @@ export async function init(ctx: ops.OpsContext, io: InitIo, input: InitInput) {
   io.stdout(
     [
       `Org の設定を書きました: ${orgDir}`,
-      existing ? `台帳には ${key}(${org.name})がすでにあるので、作っていません` : `台帳に Org を作りました: ${key}(${org.name})`,
+      existing ? `DB には ${key}(${org.name})がすでにあるので、作っていません` : `DB に Org を作りました: ${key}(${org.name})`,
       ...(internalDomains.length ? [] : [`社内のメールドメインは未設定です。${DOMAIN_HELP}`]),
       ...(missingCli.length ? [`CLI が見つからない agent があります: ${missingCli.join(", ")}`] : []),
       `タスクの project は、${projectRoots.join(" か ")} の下の同じ名前のフォルダで動きます`,

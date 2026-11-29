@@ -301,7 +301,7 @@ describe("what the DM says", () => {
 
   it("says so in the message when the ledger refuses, and keeps the item", async () => {
     const { inbox, slack, store, triage } = await setup();
-    await triage("台帳が断る件");
+    await triage("DB が断る件");
     await inbox.sync();
     const msg = slack.posted[0]!;
     vi.spyOn(store, "act").mockRejectedValueOnce(new SwarmBoardError("invalid_transition", "the task changed on the board"));

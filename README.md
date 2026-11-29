@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の台帳と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
+**Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
 [はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [いまの制約](#いまの制約)
 
@@ -11,7 +11,7 @@
 ## できること
 
 - **Inbox**: agent が判断を待っているもの(定義の承認・作業中の質問・納品前レビュー)が 1 件ずつ並びます。進める・棄却・完了・アーカイブ・後回しを、ボタンかキーボードで選びます。
-- **秘書**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、秘書が台帳を動かし、判断のカードを会話に出します。秘書が自分の判断でタスクを決めることはありません。
+- **秘書**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、秘書が DB を書き換え、判断のカードを会話に出します。秘書が自分の判断でタスクを決めることはありません。
 - **Board と List**: Linear に近い見た目で、全タスクを状態ごとに見られます。状態は手でどこへでも動かせます。
 - **runner**: あなたが承認したタスクを、空きを見て herdr の tab で agent に渡します。心拍が途切れた agent のタスクは自動で戻します。
 - **guard**: agent がメール・投稿・公開などの外への書き込みをしようとすると止め、あなたへの許可の質問に変えます。
@@ -19,7 +19,7 @@
 
 ## 画面
 
-画像は、同梱のデモ用の台帳(`packages/web/scripts/screenshots.ts`)で撮ったものです。
+画像は、同梱のデモ用の DB(`packages/web/scripts/screenshots.ts`)で撮ったものです。
 
 | Inbox: 判断待ちを 1 件ずつ片付ける | Board: 全タスクを状態ごとに見る |
 |---|---|
@@ -31,7 +31,7 @@
 
 Claude Code の作者の Boris Cherny は、手元の 5 セッションに web の 5〜10 セッションを足して、並列で Claude を回していると語っています([InfoQ](https://www.infoq.com/news/2026/01/claude-code-creator-workflow))。1 人の orchestrator が 10 体前後を見る運用です。
 
-これを 100 体の規模に広げると、詰まるのは agent ではなく人です。どの pane が何を待っているか、どれを承認したか、何を前に言ったかを、人の頭では追い切れません。swarm-board は、人と最先端の AI の得手不得手を次のように分け、その境目を台帳とプロトコルにしました。
+これを 100 体の規模に広げると、詰まるのは agent ではなく人です。どの pane が何を待っているか、どれを承認したか、何を前に言ったかを、人の頭では追い切れません。swarm-board は、人と最先端の AI の得手不得手を次のように分け、その境目を DB とプロトコルにしました。
 
 | | 人が得意で、責任を持つこと | AI が得意なこと |
 |---|---|---|
@@ -41,7 +41,7 @@ Claude Code の作者の Boris Cherny は、手元の 5 セッションに web �
 | 外への影響 | 送信・投稿・公開を承認する | 送りたい内容を下書きとして出し、承認まで待つ(guard の hook が外への書き込みを止める) |
 | 記憶 | — | 人の過去の判断を「判断ルール」として検索し、同じ質問を繰り返さない |
 
-[Vercel Board](https://vercel.com/blog/introducing-vercel-board) と同じく、agent がタスクを取り・進め・報告する台帳を持ちます。swarm-board はそれを手元の SQLite 1 ファイルで動かし、人の承認を流れの真ん中に置きます。
+[Vercel Board](https://vercel.com/blog/introducing-vercel-board) と同じく、agent がタスクを取り・進め・報告する DB を持ちます。swarm-board はそれを手元の SQLite 1 ファイルで動かし、人の承認を流れの真ん中に置きます。
 
 > Vercel とは関係のない個人の OSS です。考え方は参考にしていますが、コードと名前は流用していません。
 
@@ -58,7 +58,7 @@ flowchart TB
 
   subgraph local["手元の Mac"]
     server["server<br/>API・配信"]
-    store[("台帳<br/>SQLite<br/>Postgres")]
+    store[("DB<br/>SQLite<br/>Postgres")]
     runner["runner<br/>(常駐)"]
     subgraph herdr["herdr"]
       cc["Claude Code"]
@@ -81,9 +81,9 @@ flowchart TB
   sources -. "起票" .-> runner
 ```
 
-- **台帳(store)** が唯一の正本です。タスク・経緯・質問・承認・判断ルールを全部ここに持ちます。
+- **DB(store)** が唯一の正本です。タスク・経緯・質問・承認・判断ルールを全部ここに持ちます。
 - **runner** は常駐して、承認されたタスクを herdr の tab に起動し、心拍が途切れたタスクを戻し、Inbox の変化を秘書に伝えます。
-- **agent** は `sb` CLI(または同じ操作の MCP サーバー)で台帳を読み書きします。agent の種類が違っても、手順は同じです。
+- **agent** は `sb` CLI(または同じ操作の MCP サーバー)で DB を読み書きします。agent の種類が違っても、手順は同じです。
 - **Org** は世界を分ける単位です。指示・コンテキスト・外部ツールを `orgs/<org>/` のファイルで持ち、Org をまたいで情報を混ぜません。
 
 ## タスクの一生: 人が入るのは 3 か所だけ
@@ -105,7 +105,7 @@ stateDiagram-v2
   Done --> [*]
 ```
 
-画面では、Triage を **Draft**(定義の承認待ち)、Backlog を **On Hold**(今はやらないと決めて置いてある。agent は動かず、Inbox にも出ない)と表示します。`sb` と台帳の状態名は図のとおりです。Todo に入ったタスクは、runner が空きを見て agent を起動します。
+画面では、Triage を **Draft**(定義の承認待ち)、Backlog を **On Hold**(今はやらないと決めて置いてある。agent は動かず、Inbox にも出ない)と表示します。`sb` と DB の状態名は図のとおりです。Todo に入ったタスクは、runner が空きを見て agent を起動します。
 
 - ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
 - ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
@@ -113,7 +113,7 @@ stateDiagram-v2
 
 ### 例外: 人はどの状態へも手で動かせる
 
-画面(状態のボタンかドラッグ)と `sb tasks move` では、どの状態からどの状態へも動かせます。状態のボタンは、ふつうの次の状態を区切りの上に、それ以外を下に並べます。定義が無いタスクも Todo にでき、agent は題と説明から始めます。台帳の整合のために、次のことが一緒に起きます。
+画面(状態のボタンかドラッグ)と `sb tasks move` では、どの状態からどの状態へも動かせます。状態のボタンは、ふつうの次の状態を区切りの上に、それ以外を下に並べます。定義が無いタスクも Todo にでき、agent は題と説明から始めます。DB の整合のために、次のことが一緒に起きます。
 
 | 動かし方 | 起きること |
 |---|---|
@@ -134,7 +134,7 @@ swarm-board は、あなたが Inbox や秘書との会話で答えた記録を�
 ```mermaid
 flowchart TB
   you(("人"))
-  log[("台帳の経緯")]
+  log[("DB の経緯")]
   rules["判断ルール"]
   key["正解データ"]
   draft["改善案<br/>(採点済み)"]
@@ -155,7 +155,7 @@ flowchart TB
 
 ### 判断ルール(毎日): 一度答えたことは、二度聞かない
 
-runner は 1 日 1 回、project ごとに、あなたの判断のうち言葉が付いたもの(承認や棄却に添えたコメント、レビューの FB、質問への答え、アーカイブの理由)を読み、短い規則にまとめて台帳に足します。どの規則も元になった判断を指しているので、根拠を辿れます。
+runner は 1 日 1 回、project ごとに、あなたの判断のうち言葉が付いたもの(承認や棄却に添えたコメント、レビューの FB、質問への答え、アーカイブの理由)を読み、短い規則にまとめて DB に足します。どの規則も元になった判断を指しているので、根拠を辿れます。
 
 agent と triage は、あなたに質問する前に `sb rules search` で規則を探す決まりです。例えば、事例集の資料作りで「効果の数字が無い事例は外す」と一度答えたとします。次に似た資料を作る agent はこの規則を見つけて従うので、同じ質問は Inbox に来ません。
 
@@ -181,7 +181,7 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 
 | パッケージ | 役割 |
 |---|---|
-| `core` | 台帳。SQLite(既定)と Postgres(共有)で同じ API |
+| `core` | DB。SQLite(既定)と Postgres(共有)で同じ API |
 | `server` | HTTP API と、Web UI への変化の配信 |
 | `web` | Inbox・Board・Goals・Summary の画面(React) |
 | `cli` | `sb` コマンド。人も agent も使う |
@@ -212,7 +212,7 @@ Claude Code は、サブスクリプションのログインで使います。`A
 | Codex・Grok | その agent も並べたい時 |
 | Slack アプリ | Inbox を Slack の DM で回したい時(`docs/slack-app-setup.md`) |
 | claude.ai のコネクタ・`gh` | Gmail・GitHub・Calendar などから起票したい時 |
-| Postgres | 台帳をチームで共有したい時 |
+| Postgres | DB をチームで共有したい時 |
 | launchd(macOS) | server・runner・Slack bot を常駐させたい時 |
 
 ## はじめかた
@@ -228,7 +228,7 @@ pnpm install
 node packages/cli/src/bin.ts init
 ```
 
-`sb init` は、前提の確認、`orgs/<key>/` の作成(`instructions.md`・`context/`・`tools.json`)、台帳への Org の登録を 1 回で行います。聞かれるのは、Org のキー・表示名・使う agent・社内のメールドメイン・リポジトリを置くフォルダの 5 つです。社内のメールドメインは、agent が「社外の人が関わるか」を判断する時に使います。空のままなら、本人のメールのドメインが使われます。
+`sb init` は、前提の確認、`orgs/<key>/` の作成(`instructions.md`・`context/`・`tools.json`)、DB への Org の登録を 1 回で行います。聞かれるのは、Org のキー・表示名・使う agent・社内のメールドメイン・リポジトリを置くフォルダの 5 つです。社内のメールドメインは、agent が「社外の人が関わるか」を判断する時に使います。空のままなら、本人のメールのドメインが使われます。
 
 質問なしで流す時は、フラグで渡します。
 
@@ -262,7 +262,7 @@ node packages/server/src/main.ts            # http://127.0.0.1:4517
 node packages/runner/bin/sb-runner.ts --org ACME
 ```
 
-server・runner・CLI・guard・Slack の bot は、同じ規則で台帳を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。
+server・runner・CLI・guard・Slack の bot は、同じ規則で DB を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。
 
 画面からタスクに送った指示と「止める」(作業中のタスクを別の状態へ動かした時を含む)は、server が `herdr` で agent の pane に届けます。server も、`herdr` が見える `PATH` と runner と同じ `SWARM_BOARD_STATE_DIR` で起動してください。
 
@@ -298,7 +298,7 @@ Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は 
 |---|---|---|
 | `swarm-board-setup` | 導入する人 | 前提の確認から、試しのタスクを 1 件流すまで |
 | `swarm-board-ops` | 運用する人 | 起票、Inbox の片付け、機能の追加、判断の規則を育てる、ログと再起動、止まった時の切り分け |
-| `swarm-board` | タスクを進める agent | 台帳の読み方、確保(lease)と心拍、人への質問、output の提出 |
+| `swarm-board` | タスクを進める agent | DB の読み方、確保(lease)と心拍、人への質問、output の提出 |
 
 agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所を渡します。
 

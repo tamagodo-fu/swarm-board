@@ -59,7 +59,7 @@ node packages/cli/src/bin.ts init --yes --key ACME --name "Acme Inc" \
 
 ## 3. 環境変数と `sb` を用意する
 
-server・runner・`sb`・agent が同じ台帳を見るように、3 つの環境変数を本人のシェルの設定ファイルに足す(了承を取ってから)。
+server・runner・`sb`・agent が同じ DB を見るように、3 つの環境変数を本人のシェルの設定ファイルに足す(了承を取ってから)。
 
 ```bash
 export SWARM_BOARD_DB="$HOME/.local/state/swarm-board/board.db"
@@ -67,7 +67,7 @@ export SWARM_BOARD_ORGS_DIR="<repo>/orgs"
 export SWARM_BOARD_AGENT_GUIDE="<repo>/.agents/skills/swarm-board/SKILL.md"
 ```
 
-agent は `sb` コマンドで台帳を読み書きする。PATH の通ったフォルダにラッパーを置く(了承を取ってから)。
+agent は `sb` コマンドで DB を読み書きする。PATH の通ったフォルダにラッパーを置く(了承を取ってから)。
 
 ```bash
 mkdir -p ~/.local/bin

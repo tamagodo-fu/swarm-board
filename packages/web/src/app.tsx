@@ -36,7 +36,7 @@ function Header() {
         startContent={<Text type="label">{crumb}</Text>}
         endContent={
           <HStack gap={2} vAlign="center">
-            <StatusDot variant={S.live ? "success" : "neutral"} label={S.live ? "live" : "offline"} tooltip="台帳の変化をその場で受け取っています" />
+            <StatusDot variant={S.live ? "success" : "neutral"} label={S.live ? "live" : "offline"} tooltip="DB の変化をその場で受け取っています" />
             <Text type="supporting" color="secondary">live</Text>
             <IconButton variant="ghost" size="sm" label="ヘルプ(?)" icon={<Icon icon={QuestionMarkCircleIcon} size="sm" />} onClick={() => set({ helpOpen: !S.helpOpen })} />
             <IconButton variant="ghost" size="sm" label="ライト / ダーク" icon={<Icon icon={MoonIcon} size="sm" />} onClick={toggleMode} />

@@ -252,7 +252,7 @@ function orderCases(orgKey: string, orgName: string, l: Ledger, decisions: Decis
       at: start,
       input: { orgName, views, text: null, recent: [] },
       said: fromLog ? { order: logged!.order } : {},
-      gold: { order: { value: picked.map((h) => h.t.identifier), source: fromLog ? "本人が裁いた順(秘書の記録の受信箱)" : "本人が裁いた順(受信箱は台帳から復元)" } },
+      gold: { order: { value: picked.map((h) => h.t.identifier), source: fromLog ? "本人が裁いた順(秘書の記録の受信箱)" : "本人が裁いた順(受信箱は DB から復元)" } },
       notes,
     }];
   });
