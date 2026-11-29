@@ -6,6 +6,7 @@ import { checkMove } from "./board-model.ts";
 import { draftWeeks, type DraftWeek } from "./initiative-model.ts";
 import { pushedIn, resumedAt } from "./chat-cards.ts";
 import type { Outgoing } from "./chat-model.ts";
+import { parseRoute, routeUrl, type Route } from "./route.ts";
 import { kindOf, openAsk, type Col } from "./view.ts";
 
 export type View = "queue" | "board" | "initiatives" | "pulse";
@@ -98,7 +99,49 @@ let version = 0;
 const listeners = new Set<() => void>();
 export function changed(): void {
   version++;
+  syncUrl();
   listeners.forEach((l) => l());
+}
+
+// ---- the URL: where the screen is (route.ts), kept in step both ways ----
+/** On while the screen follows the URL, and until it first has: the URL is not written back meanwhile. */
+let following = true;
+
+const shownRoute = (): Route => ({
+  org: S.org?.key,
+  view: S.view,
+  initiative: S.initiative ?? undefined,
+  task: S.cur ? taskById(S.cur)?.identifier : undefined,
+});
+
+/** A new page in the browser's history for another view, org or initiative; opening a task only rewrites it. */
+function syncUrl(): void {
+  if (following || !S.org || typeof location === "undefined") return;
+  const url = routeUrl(shownRoute());
+  if (url === location.pathname + location.search) return;
+  const samePage = url.split("?")[0] === location.pathname || location.pathname === "/";
+  history[samePage ? "replaceState" : "pushState"](null, "", url);
+}
+
+/** Puts the screen where the URL says: on load, and on the browser's back and forward. Unknown parts are ignored. */
+export async function followUrl(r: Route = parseRoute(location.pathname, location.search)): Promise<void> {
+  following = true;
+  try {
+    const org = r.org ? S.orgs.find((o) => o.key.toLowerCase() === r.org!.toLowerCase()) : undefined;
+    if (org && org.id !== S.org?.id) {
+      resetFor(org);
+      await refresh();
+    }
+    const view = r.view ?? "queue";
+    const initiative = view === "initiatives" && r.initiative && S.initiatives.some((i) => i.key === r.initiative) ? r.initiative : null;
+    const task = view === "board" && r.task ? S.tasks.find((t) => t.identifier.toLowerCase() === r.task!.toLowerCase()) : undefined;
+    const history = initiative && S.org ? (await api.initiative(S.org.key, initiative)).updates : [];
+    if (task) S.events.set(task.id, (await api.task(task.id)).events);
+    Object.assign(S, { view, initiative, history, cur: task?.id ?? (view === "board" ? null : S.cur) });
+  } finally {
+    following = false;
+  }
+  changed();
 }
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 /** Re-renders the caller whenever the screen state changes. */
@@ -340,7 +383,12 @@ export async function createTask(input: { title: string; url: string; project: s
 export async function switchOrg(id: string): Promise<void> {
   const o = S.orgs.find((x) => x.id === id);
   if (!o) return;
-  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, flowAt: null, seenSeq: null });
+  resetFor(o);
   await refresh();
   toast(`${o.name} に切り替えました`);
+}
+
+/** Another org on screen: nothing of the last one's stays. */
+function resetFor(o: OrgRow): void {
+  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, flowAt: null, seenSeq: null });
 }
