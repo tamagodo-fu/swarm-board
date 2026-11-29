@@ -26,7 +26,7 @@ async function openTab(w: World, status: AgentStatus = "idle", started = true): 
   await createRunner({ store: w.store, org: "EX", env: env(w), stateDir: stateDir(w), now: () => w.clock.now, secretaryTab: true }).tick();
   const { pane } = JSON.parse(readFileSync(`${stateDir(w)}/secretary/chat/EX-tab.json`, "utf8")) as { pane: string };
   w.fakes.setAgent(pane, "claude", status);
-  w.fakes.setProcess(pane, ["claude", ...w.fakes.calls("claude").find((c) => c.args.includes("秘書 EX"))!.args]);
+  w.fakes.setProcess(pane, ["claude", ...w.fakes.calls("claude").find((c) => c.args.includes("Chief of Staff EX"))!.args]);
   if (started) onWindowSession(stateDir(w), "EX", "start", { session_id: "chat-1" });
   return pane;
 }
@@ -121,7 +121,7 @@ describe("the secretary's tab is open: it answers the Inbox and Slack", () => {
     await youSay(w, `${t.identifier} 今すぐ進めて`);
     await secretary(w).catchUp();
     await receive(w);
-    const call = w.fakes.calls("claude").find((c) => c.args.includes("秘書 EX"))!.env.SWARM_BOARD_SECRETARY_CALL!;
+    const call = w.fakes.calls("claude").find((c) => c.args.includes("Chief of Staff EX"))!.env.SWARM_BOARD_SECRETARY_CALL!;
     execFileSync(`${stateDir(w)}/bin/sb`, ["secretary", "now", t.identifier, "--said", "今すぐ進めて"], {
       env: { ...process.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_ORG: "EX", SWARM_BOARD_SECRETARY_CALL: call },
       stdio: "pipe",

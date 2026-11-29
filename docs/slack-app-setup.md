@@ -93,11 +93,11 @@ node packages/slack/bin/sb-slack.ts
 - 押すと、そのメッセージが「済: <操作>」に変わり、次の 1 件が届く。直前の操作は「元に戻す」で取り消せる。
 - 本文が長いときは途中で切り、「画面で開く」のリンクを付ける。このリンクは Mac の上でだけ開ける。
 - DM の入力欄に書いた文は、出ている 1 件へのコメントになる。bot が「「<文>」をどうしますか」と返し、選ぶボタンを並べる。
-  - 定義・レビュー: 「このコメントで進める」「このコメントで棄却」「このコメントでアーカイブ」「秘書に送る」
-  - 許可の依頼: 「このコメントで許可」「このコメントで拒否」「秘書に送る」
-  - 問い合わせ: 「これで答える」「秘書に送る」
+  - 定義・レビュー: 「このコメントで進める」「このコメントで棄却」「このコメントでアーカイブ」「Chief of Staff に送る」
+  - 許可の依頼: 「このコメントで許可」「このコメントで拒否」「Chief of Staff に送る」
+  - 問い合わせ: 「これで答える」「Chief of Staff に送る」
 - 押すと、モーダルのコメントと同じように DB に書く。文はタスクのコメントにも残る。書いた後に別の 1 件へ移っていたら、古い選択肢のボタンは何もしない。
-- 1 件も出ていないときに書いた文と、「秘書に送る」を押した文は秘書に渡る。画面の Inbox のチャットと同じ会話に入り、runner の秘書が拾って返事をする。秘書の返事は「秘書: …」として DM に届く。
+- 1 件も出ていないときに書いた文と、「Chief of Staff に送る」を押した文は Chief of Staff に渡る。画面の Inbox のチャットと同じ会話に入り、runner の Chief of Staff が拾って返事をする。Chief of Staff の返事は「Chief of Staff: …」として DM に届く。
 - bot が受け取ったボタン・文・モーダルの送信は、成功したものも 1 行ずつログに残る(`received action …` / `received text …` / `received comment …`)。ほかの人の文とボタンは無視して、そのこともログに残す。
 
 ## 変えられる設定(環境変数)
@@ -105,6 +105,6 @@ node packages/slack/bin/sb-slack.ts
 | 変数 | 既定 | 中身 |
 |---|---|---|
 | `SWARM_BOARD_DB` / `SWARM_BOARD_DATABASE_URL` | `~/.local/state/swarm-board/board.db` | DB(runner と同じ) |
-| `SWARM_BOARD_STATE_DIR` | `~/.local/state/swarm-board` | 表示中の 1 件の記録と、秘書の並びの読み取り先 |
+| `SWARM_BOARD_STATE_DIR` | `~/.local/state/swarm-board` | 表示中の 1 件の記録と、Chief of Staff の並びの読み取り先 |
 | `SWARM_BOARD_WEB_URL` | `http://127.0.0.1:4517` | 「画面で開く」のリンク先 |
 | `SWARM_BOARD_SLACK_INTERVAL_MS` | `3000` | DB の変化を見に行く間隔 |

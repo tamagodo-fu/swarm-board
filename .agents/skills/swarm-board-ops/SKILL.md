@@ -83,9 +83,9 @@ sb judgment scores                               # 判断の規則の点数と�
 | server | `~/.local/state/swarm-board/server.log` | `com.swarm-board.server` |
 | Slack bot | `~/.local/state/swarm-board/slack.log` | `com.swarm-board.slack` |
 
-- runner のログは、1 周ごとに 1 行の JSON(`started` / `stalled` / `expired` / `closed` など)と、取り込み・triage・秘書の行が出る。起動の直後に `tools.json` の設定の問題が出ていないかを見る。
+- runner のログは、1 周ごとに 1 行の JSON(`started` / `stalled` / `expired` / `closed` など)と、取り込み・triage・Chief of Staff の行が出る。起動の直後に `tools.json` の設定の問題が出ていないかを見る。
 - 再起動(了承を取ってから): `launchctl kickstart -k gui/$(id -u)/com.swarm-board.runner`。手で起動している時は、その pane で止めて起動し直す。
-- runner を再起動しても、動いている agent の pane は閉じない。秘書の chat の tab は、開き直すと新しい規則を読む。
+- runner を再起動しても、動いている agent の pane は閉じない。Chief of Staff の chat の tab は、開き直すと新しい規則を読む。
 - コードを更新した後は、`pnpm install` と `pnpm --filter @swarm-board/web build` の後に、3 つとも再起動する。
 
 ## 7. 止まった時の切り分け

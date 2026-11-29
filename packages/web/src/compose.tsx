@@ -18,7 +18,7 @@ interface Target {
 }
 function targets(): Target[] {
   const c = currentItem()?.task;
-  const xs: Target[] = [{ id: "sec", label: "秘書", sub: "依頼・指示・質問を振り分ける(既定)", stat: "待機中" }];
+  const xs: Target[] = [{ id: "sec", label: "Chief of Staff", sub: "依頼・指示・質問を振り分ける(既定)", stat: "待機中" }];
   if (c) xs.push({ id: c.id, label: `今の件 → ${agentOf(c)}`, sub: c.title, stat: openAsk(c) ? "あなたの答え待ちで停止中" : c.state.name === "In Review" ? "レビュー待ち" : "定義の承認待ち" });
   S.tasks
     .filter((t) => t.state.name === "In Progress" && t.id !== c?.id)
@@ -62,7 +62,7 @@ export function Compose() {
       <HStack gap={2} vAlign="center">
         <StackItem size="fill"><Text type="supporting" color="secondary">{tg.stat}</Text></StackItem>
         {toSec ? (
-          <Selector label="秘書のモデル" isLabelHidden size="sm" variant="ghost" value={S.model} onChange={(m) => m && set({ model: m })} options={MODELS} />
+          <Selector label="Chief of Staff のモデル" isLabelHidden size="sm" variant="ghost" value={S.model} onChange={(m) => m && set({ model: m })} options={MODELS} />
         ) : (
           <Text type="supporting" color="secondary">{agentOf(taskById(tg.id)!)}</Text>
         )}

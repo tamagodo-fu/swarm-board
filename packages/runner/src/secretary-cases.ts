@@ -168,7 +168,7 @@ function routeCases(orgKey: string, orgName: string, messages: OrgMessage[], l: 
     const gold: SecretaryCase["gold"] = {};
     const notes: string[] = [];
     if (corrected) {
-      gold.say = { correction: resaid!.body, source: "本人が秘書の返事を訂正した" };
+      gold.say = { correction: resaid!.body, source: "本人が Chief of Staff の返事を訂正した" };
       notes.push(`訂正: ${resaid!.body}`);
     }
     if (said.kind === "new_task") {
@@ -252,7 +252,7 @@ function orderCases(orgKey: string, orgName: string, l: Ledger, decisions: Decis
       at: start,
       input: { orgName, views, text: null, recent: [] },
       said: fromLog ? { order: logged!.order } : {},
-      gold: { order: { value: picked.map((h) => h.t.identifier), source: fromLog ? "本人が裁いた順(秘書の記録の受信箱)" : "本人が裁いた順(受信箱は DB から復元)" } },
+      gold: { order: { value: picked.map((h) => h.t.identifier), source: fromLog ? "本人が裁いた順(Chief of Staff の記録の受信箱)" : "本人が裁いた順(受信箱は DB から復元)" } },
       notes,
     }];
   });

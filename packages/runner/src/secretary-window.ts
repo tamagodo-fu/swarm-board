@@ -24,7 +24,7 @@ import { afterActs, applyRoute, parseRoute, runningPane, type Route } from "./se
 import { ACT_TOOLS, actAccess, lookupTools, rootsText, unattendedBash } from "./secretary-tools.ts";
 import { markSaidInWindow } from "./window-said.ts";
 
-export const SECRETARY_TAB = "秘書";
+export const SECRETARY_TAB = "Chief of Staff";
 /** Same models as the Inbox secretary (secretary.ts): Fable 5.2, then Opus when Fable is busy or unavailable. */
 const MODEL = "claude-fable-5-2";
 const FALLBACK = "opus";
@@ -39,7 +39,7 @@ const HOOK_BIN = fileURLToPath(new URL("../bin/sb-secretary-hook.ts", import.met
 /** The final step stays the human's (as the guard rules for agents): the chat never pushes, publishes, deploys or deletes. */
 const DENY = ["Bash(rm *)", "Bash(git push *)", "Bash(npm publish *)", "Bash(pnpm publish *)", "Bash(vercel *)", "Bash(gcloud *)", "Bash(firebase *)"];
 
-const RULES = `You are the secretary of the "{org}" org on swarm-board. This chat is the human's herdr tab. The same secretary also answers the human in the Inbox and on Slack: the three windows are one conversation (the org's). Before each message you get what was said in the other windows since your last turn; take it as your own conversation.
+const RULES = `You are the Chief of Staff of the "{org}" org on swarm-board. This chat is the human's herdr tab. The same secretary also answers the human in the Inbox and on Slack: the three windows are one conversation (the org's). Before each message you get what was said in the other windows since your last turn; take it as your own conversation.
 Answer from facts. When the human asks about a task, a project or what is going on, look it up first (the ledger through sb, files under {roots}) and answer with what you found: which state each task is in, who works on it and what it is stuck on, where the output is. Never guess or fill gaps; if you cannot find it, say you do not know (and what you checked).
 Put the task identifier (e.g. EX-8) next to every task you mention.
 A question you can answer by looking things up is answered on the spot, not filed as a task. Keep answers short.
@@ -211,7 +211,7 @@ export async function onWindowPrompt(store: Store, stateDir: string, orgKey: str
     // Your own line while an Inbox turn had not ended: it was interrupted (Esc fires no Stop).
     if (inflight?.received) {
       chat.clearInflight();
-      await store.addOrgMessage(org.id, { author: "secretary", body: `秘書の tab で中断したので、このメッセージには答えていません: ${inflight.text}` });
+      await store.addOrgMessage(org.id, { author: "secretary", body: `Chief of Staff の tab で中断したので、このメッセージには答えていません: ${inflight.text}` });
     }
     chat.endInboxTurn();
     say(text);

@@ -60,7 +60,7 @@ export function preflight(env: InitIo["env"], nodeVersion: string) {
   const missing: string[] = [];
   if (!nodeOk) missing.push(`Node ${MIN_NODE.join(".")} 以上(今は ${nodeVersion}): .ts を直接実行します`);
   if (!onPath(env, "herdr")) missing.push("herdr: runner が agent を pane で動かします");
-  if (!onPath(env, "claude")) missing.push("claude: agent・秘書・triage が Claude Code を使います");
+  if (!onPath(env, "claude")) missing.push("claude: agent・Chief of Staff・triage が Claude Code を使います");
   if (env.ANTHROPIC_API_KEY) missing.push("ANTHROPIC_API_KEY を外すこと: 設定されていると runner は agent を起動しません(API への課金を防ぐため)");
   const usable = ["codex", "grok", "gh"].filter((c) => onPath(env, c));
   const agents = Object.keys(AGENT_CLI).filter((a) => onPath(env, AGENT_CLI[a]!));

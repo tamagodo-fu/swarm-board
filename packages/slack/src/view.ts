@@ -166,7 +166,7 @@ export const choiceLabel = (item: InboxItem, actionId: string): string => choice
 export function choiceMessage(item: InboxItem, said: string, id: string): { text: string; blocks: Block[] } {
   const choices = [
     ...Object.entries(choicesFor(item)).map(([actionId, label]) => button(label, actionId, id, STYLES[actionId])),
-    button("秘書に送る", "sb_csecretary", id),
+    button("Chief of Staff に送る", "sb_csecretary", id),
   ];
   const quote = cut(said).text;
   const text = `「${quote}」をどうしますか(${item.task.identifier} ${item.task.title})`;

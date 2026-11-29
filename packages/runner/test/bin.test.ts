@@ -18,7 +18,7 @@ describe("sb-runner executable", () => {
     });
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
-    expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier, "秘書"]);
+    expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier, "Chief of Staff"]);
     // The secretary is woken once (claude -p); the task's claude runs in its pane.
     expect(w.fakes.calls("claude").filter((c) => c.args[0] === "-p")).toHaveLength(1);
   });

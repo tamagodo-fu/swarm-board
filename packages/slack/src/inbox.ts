@@ -85,7 +85,7 @@ const EMPTY: State = { shown: null, lastDone: null, pending: {}, secretarySeq: n
 /** `exact`: the label is shown as is (a choice already names 許可 / 拒否). */
 type Op = { action: HumanAction; label: string; option?: number; exact?: boolean } | { action: "later"; label: string };
 
-/** Choices for a DM text and the action each one takes. 秘書に送る (sb_csecretary) goes to the secretary instead. */
+/** Choices for a DM text and the action each one takes. Chief of Staff に送る (sb_csecretary) goes to the secretary instead. */
 const CHOICES: Record<string, "go" | "reject" | "archive"> = { sb_cgo: "go", sb_creject: "reject", sb_carchive: "archive" };
 
 const OPS: Record<string, Op> = {
@@ -238,7 +238,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     const listening = (state.replyUntil ?? 0) > now().getTime();
     const channel = listening ? await ownerDm() : "";
     for (const m of listening ? lines.filter((l) => l.author === "secretary") : []) {
-      await client.chat.postMessage({ channel, ...noteMessage(`秘書: ${m.body}`) });
+      await client.chat.postMessage({ channel, ...noteMessage(`Chief of Staff: ${m.body}`) });
       log(`[${o.key}] secretary reply relayed (seq ${m.seq})`);
     }
     return { ...state, secretarySeq: lines.at(-1)!.seq };
@@ -294,7 +294,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
   async function toSecretary(o: Org, state: State, text: string, choice: { id: string; p: Pending } | null): Promise<void> {
     await store.addOrgMessage(o.id, { author: "you", body: text });
     log(`[${o.key}] text sent to the secretary: ${short(text)}`);
-    const note = noteMessage(`秘書に送りました: 「${text}」`);
+    const note = noteMessage(`Chief of Staff に送りました: 「${text}」`);
     if (choice) await client.chat.update({ channel: choice.p.channel, ts: choice.p.ts, ...note });
     else await client.chat.postMessage({ channel: await ownerDm(), ...note });
     const { [choice?.id ?? ""]: _, ...pending } = state.pending;

@@ -6,16 +6,16 @@
 
 [はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [いまの制約](#いまの制約)
 
-![秘書に「担当者リストの件を優先して」と頼むと、優先度を上げて、その判断のカードを会話の中に出す](docs/images/secretary-chat.png)
+![Chief of Staff に「担当者リストの件を優先して」と頼むと、優先度を上げて、その判断のカードを会話の中に出す](docs/images/secretary-chat.png)
 
 ## できること
 
 - **Inbox**: agent が判断を待っているもの(定義の承認・作業中の質問・納品前レビュー)が 1 件ずつ並びます。進める・棄却・完了・アーカイブ・後回しを、ボタンかキーボードで選びます。
-- **秘書**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、秘書が DB を書き換え、判断のカードを会話に出します。秘書が自分の判断でタスクを決めることはありません。
+- **Chief of Staff**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、Chief of Staff が DB を書き換え、判断のカードを会話に出します。Chief of Staff が自分の判断でタスクを決めることはありません。
 - **Board と List**: Linear に近い見た目で、全タスクを状態ごとに見られます。状態は手でどこへでも動かせます。
 - **runner**: あなたが承認したタスクを、空きを見て herdr の tab で agent に渡します。心拍が途切れた agent のタスクは自動で戻します。
 - **guard**: agent がメール・投稿・公開などの外への書き込みをしようとすると止め、あなたへの許可の質問に変えます。
-- **育つ判断**: あなたの承認・FB・回答から、agent と秘書の判断の規則が毎日・毎週育ちます([育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる))。
+- **育つ判断**: あなたの承認・FB・回答から、agent と Chief of Staff の判断の規則が毎日・毎週育ちます([育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる))。
 
 ## 画面
 
@@ -82,7 +82,7 @@ flowchart TB
 ```
 
 - **DB(store)** が唯一の正本です。タスク・経緯・質問・承認・判断ルールを全部ここに持ちます。
-- **runner** は常駐して、承認されたタスクを herdr の tab に起動し、心拍が途切れたタスクを戻し、Inbox の変化を秘書に伝えます。
+- **runner** は常駐して、承認されたタスクを herdr の tab に起動し、心拍が途切れたタスクを戻し、Inbox の変化を Chief of Staff に伝えます。
 - **agent** は `sb` CLI(または同じ操作の MCP サーバー)で DB を読み書きします。agent の種類が違っても、手順は同じです。
 - **Org** は世界を分ける単位です。指示・コンテキスト・外部ツールを `orgs/<org>/` のファイルで持ち、Org をまたいで情報を混ぜません。
 
@@ -125,11 +125,11 @@ stateDiagram-v2
 
 理由はコメントで経緯に残せます(`--comment`)。直前の操作は `z`(`sb tasks undo`)で戻せます。ただし、止めた agent の tab を runner が閉じた後は、戻しても pane は復活しません。
 
-秘書(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブまで行います。秘書の書き込みは、本人の発言の言葉を引用できる時だけ通り、秘書が自分の判断で決めることはありません。判断にあたる操作は、タスクの番号を含む発言(例:「ACME-8 承認して」)が要ります。agent と runner が行える移動は、図のルートのままです。
+Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブまで行います。Chief of Staff の書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。判断にあたる操作は、タスクの番号を含む発言(例:「ACME-8 承認して」)が要ります。agent と runner が行える移動は、図のルートのままです。
 
 ## 育つ仕組み: あなたの答え方が次の判断になる
 
-swarm-board は、あなたが Inbox や秘書との会話で答えた記録を捨てずに、agent と秘書の判断の材料にします。育つものは 2 つです。どちらも、ふだんの操作のほかに追加の作業は要りません。
+swarm-board は、あなたが Inbox や Chief of Staff との会話で答えた記録を捨てずに、agent と Chief of Staff の判断の材料にします。育つものは 2 つです。どちらも、ふだんの操作のほかに追加の作業は要りません。
 
 ```mermaid
 flowchart TB
@@ -139,7 +139,7 @@ flowchart TB
   key["正解データ"]
   draft["改善案<br/>(採点済み)"]
   skill["判断の skill<br/>(Org ごと)"]
-  agents["agent・triage<br/>秘書"]
+  agents["agent・triage<br/>Chief of Staff"]
 
   you -- "承認・FB・回答<br/>付け替え・言い直し" --> log
   log -- "毎日" --> rules
@@ -159,13 +159,13 @@ runner は 1 日 1 回、project ごとに、あなたの判断のうち言葉�
 
 agent と triage は、あなたに質問する前に `sb rules search` で規則を探す決まりです。例えば、事例集の資料作りで「効果の数字が無い事例は外す」と一度答えたとします。次に似た資料を作る agent はこの規則を見つけて従うので、同じ質問は Inbox に来ません。
 
-### 判断の skill(毎週水曜): 秘書と triage の規則を、採点してから直す
+### 判断の skill(毎週水曜): Chief of Staff と triage の規則を、採点してから直す
 
-秘書と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。秘書の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Goal・大きさ・モデルと effort を決めます。
+Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Goal・大きさ・モデルと effort を決めます。
 
 この規則を、次の手順で毎週直します。
 
-1. 過去 4 週の判断ごとに、あなたの扱いを正解とします。秘書の場合は、作ったタスクをあなたがアーカイブした、同じことを言い直した、秘書の並べ順と違う順に片付けた、といった扱いが正解の材料です。「違う」という訂正も材料になります。
+1. 過去 4 週の判断ごとに、あなたの扱いを正解とします。Chief of Staff の場合は、作ったタスクをあなたがアーカイブした、同じことを言い直した、Chief of Staff の並べ順と違う順に片付けた、といった扱いが正解の材料です。「違う」という訂正も材料になります。
 2. 今の規則で同じ場面を判断し直し、採点します。
 3. model が、外した場面を読んで規則を書き換え(足す・まとめる・消す)、同じ場面で採点し直します。
 4. 点が上がった案(または、同じ点でより短い案)だけを、1 件のタスクとして Inbox に出します。点が上がらなければ何も出しません。
@@ -173,9 +173,9 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 
 規則が勝手に書き換わることはありません。採点の推移は `sb judgment scores` で見られます。この週次の改善は、`tools.json` の `shapingReview` で有効にします。
 
-### 秘書への要望は、その場で直させる
+### Chief of Staff への要望は、その場で直させる
 
-秘書との会話で swarm-board 自身への要望や不具合を話すと、秘書はそれを `systemProject` のタスクにします。要望がはっきりしていれば、定義の承認を待たずに agent が起き、直した結果は納品前レビューとして Inbox に来ます。棄却やアーカイブのコメントに書いた指示も、同じようにタスクになります。
+Chief of Staff との会話で swarm-board 自身への要望や不具合を話すと、Chief of Staff はそれを `systemProject` のタスクにします。要望がはっきりしていれば、定義の承認を待たずに agent が起き、直した結果は納品前レビューとして Inbox に来ます。棄却やアーカイブのコメントに書いた指示も、同じようにタスクになります。
 
 ## パッケージ
 
@@ -186,7 +186,7 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 | `web` | Inbox・Board・Goals・Summary の画面(React) |
 | `cli` | `sb` コマンド。人も agent も使う |
 | `mcp` | `sb` と同じ操作を MCP のツールとして出す |
-| `runner` | 常駐の実行役。起動・回収・秘書・定義の下書き・取り込み |
+| `runner` | 常駐の実行役。起動・回収・Chief of Staff・定義の下書き・取り込み |
 | `slack` | Inbox を Slack の DM で 1 件ずつ回す bot(任意) |
 | `guard` | agent の hook(Claude Code・Codex・Grok で共通)。外へ書き込むツール呼び出し(メール・投稿・公開・MCP の書き込み)を止め、人への質問に変える。Claude Code には runner が起動のたびに `--settings` で渡すので、手で登録する必要はない |
 | `handoff` | 人の判断を「判断ルール」に蒸留する |
@@ -201,7 +201,7 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 | Node.js | 22.18 以上 | `.ts` をそのまま実行する |
 | pnpm | 11 | 依存の導入 |
 | [herdr](https://github.com/ogulcancelik/herdr) | 0.8 で確認 | runner が agent を tab と pane に起動する |
-| Claude Code | 2.1 で確認 | agent、秘書、定義の下書き、取り込み |
+| Claude Code | 2.1 で確認 | agent、Chief of Staff、定義の下書き、取り込み |
 
 Claude Code は、サブスクリプションのログインで使います。`ANTHROPIC_API_KEY` が設定されていると、runner は agent を起動しません。
 
@@ -284,7 +284,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に自分で送れるようにする。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `goals` | OKR の yaml から Goal を読み込む | `orgs/example/` |
-| `systemProject` | 判断の規則の改善案、システムへの FB、秘書に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
+| `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 
 判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
 

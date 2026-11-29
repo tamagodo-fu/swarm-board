@@ -127,7 +127,7 @@ function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean }) {
     <Card padding={4} elevation="low" {...tid(inChat ? "chat-card" : "current")}>
       <VStack gap={3}>
         <HStack hAlign="between" vAlign="center">
-          <Text type="supporting" color="secondary" {...(inChat ? {} : tid("remaining"))}>{inChat ? "秘書 · あなたの判断待ち" : `秘書 · あと ${S.inbox.length} 件`}</Text>
+          <Text type="supporting" color="secondary" {...(inChat ? {} : tid("remaining"))}>{inChat ? "Chief of Staff · あなたの判断待ち" : `Chief of Staff · あと ${S.inbox.length} 件`}</Text>
           {kindOf(t) ? <KindBadge k={kindOf(t)!} /> : null}
         </HStack>
         <Link onClick={() => void openInBoard(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""} · ${t.title}`}</Link>
@@ -251,7 +251,7 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
         <ChatMessageBubble style={MINE}>{e.h}</ChatMessageBubble>
         <ChatMessageMetadata timestamp={stampJst(e.at)} status={e.sending ? STATUS[e.sending] : undefined} />
         {e.sending === "failed" ? <Note testid="send-failed">送れませんでした。もう一度送ってください</Note> : null}
-        {timedOut(e as ChatLine, now) ? <Note testid="sec-failed">秘書から 5 分たっても返事がありません。返事を書けなかったようです。もう一度送ってください</Note> : null}
+        {timedOut(e as ChatLine, now) ? <Note testid="sec-failed">Chief of Staff から 5 分たっても返事がありません。返事を書けなかったようです。もう一度送ってください</Note> : null}
       </ChatMessage>
     );
   if (e.kind === "done")
@@ -265,14 +265,14 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
     return (
       <ChatSystemMessage {...tid("report-line")}>
         <VStack gap={1}>
-          <Text type="supporting" color="secondary">秘書の報告(DB の変化) · {stampJst(e.at)}</Text>
+          <Text type="supporting" color="secondary">Chief of Staff の報告(DB の変化) · {stampJst(e.at)}</Text>
           {e.refs.length ? <Refs refs={e.refs} /> : null}
           <Text textWrap="pretty" color="secondary">{e.h}</Text>
         </VStack>
       </ChatSystemMessage>
     );
   return (
-    <ChatMessage sender="assistant" name="秘書" {...tid("sec-line")}>
+    <ChatMessage sender="assistant" name="Chief of Staff" {...tid("sec-line")}>
       <ChatMessageBubble>
         <VStack gap={1}>
           {e.refs.length ? <Refs refs={e.refs} /> : null}
@@ -286,11 +286,11 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
 
 function Waiting() {
   return (
-    <ChatMessage sender="assistant" name="秘書" {...tid("sec-waiting")}>
+    <ChatMessage sender="assistant" name="Chief of Staff" {...tid("sec-waiting")}>
       <ChatMessageBubble variant="ghost">
         <HStack gap={2} vAlign="center">
           <Spinner size="sm" />
-          <Text color="secondary">秘書が調べています…(DB を見るので数十秒かかります)</Text>
+          <Text color="secondary">Chief of Staff が調べています…(DB を見るので数十秒かかります)</Text>
         </HStack>
       </ChatMessageBubble>
     </ChatMessage>
@@ -335,7 +335,7 @@ function Conversation() {
             {history.recent.map((e, n) => <Line key={`r${n}`} e={e} now={now} />)}
             {!cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard i={cur} />}
             {chat.length ? (
-              <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="秘書との会話" {...tid("chat")}>
+              <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="Chief of Staff との会話" {...tid("chat")}>
                 {chat.map((e, n) => (
                   <Fragment key={`c${n}`}>
                     <Line e={e} now={now} />

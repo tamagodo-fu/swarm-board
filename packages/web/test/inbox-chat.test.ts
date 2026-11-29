@@ -29,11 +29,11 @@ const order = (ids: string[]) =>
 
 describe("Inbox chat with the secretary", () => {
   it("shows what you sent as a bubble right away, with no snackbar, and that the secretary is looking it up", async () => {
-    const page = await sendToSecretary("秘書、EX-1 の状況を教えて");
+    const page = await sendToSecretary("Chief of Staff、EX-1 の状況を教えて");
 
-    await page.locator(tid("you-line"), { hasText: "秘書、EX-1 の状況を教えて" }).waitFor();
+    await page.locator(tid("you-line"), { hasText: "Chief of Staff、EX-1 の状況を教えて" }).waitFor();
     await page.locator(tid("sec-waiting")).waitFor();
-    expect(await page.getByText("秘書 に送りました").count()).toBe(0);
+    expect(await page.getByText("Chief of Staff に送りました").count()).toBe(0);
     // the exchange sits under the current item, next to the compose box
     expect(await order(["current", "you-line", "sec-waiting"])).toEqual(["current", "you-line", "sec-waiting"]);
   });

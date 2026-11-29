@@ -42,7 +42,7 @@ function said(a: Args): { text: string; message: string; log: (entry: Record<str
   return { text, message: message.trim(), log: (entry) => appendFileSync(join(dir, "acts.jsonl"), JSON.stringify({ ...entry, said: text }) + "\n") };
 }
 
-const mark = (words: string) => `(秘書経由: 本人「${words}」)`;
+const mark = (words: string) => `(Chief of Staff 経由: 本人「${words}」)`;
 const out = (t: Task): Result => ({ value: t, text: `${t.identifier}\t${t.state.name}\tpriority ${t.priority}\n` });
 
 function need(a: Args, i: number, what: string): string {
@@ -69,7 +69,7 @@ export const secretaryCommands: Record<string, Command> = {
       const summary = ((a.values.body as string | undefined) ?? "").trim();
       // The human's whole message first; the secretary's summary is marked as its own.
       const asked = `本人の発言:\n「${words.message}」`;
-      const description = summary ? `${asked}\n\n秘書のまとめ:\n${summary}` : asked;
+      const description = summary ? `${asked}\n\nChief of Staff のまとめ:\n${summary}` : asked;
       // The same message sent again (an answer that got lost) does not file the request twice.
       const before = (await a.ctx.store.listTasks(org.id, { project })).find(
         (t) => t.title === title && t.description?.startsWith(asked) && t.labels.includes(FROM_SECRETARY_LABEL) && !CLOSED.includes(t.state.name),

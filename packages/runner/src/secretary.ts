@@ -80,11 +80,11 @@ const ABANDON_MS = 60_000;
 /** Said once when the answer takes long: the screen gives up after 5 minutes. */
 const SLOW_MS = 4 * 60_000;
 const WAITS = {
-  working: "秘書の tab が作業中なので、終わってから答えます。",
-  blocked: "秘書の tab が許可待ちなので、tab で許可か拒否を選んだ後に答えます。",
+  working: "Chief of Staff の tab が作業中なので、終わってから答えます。",
+  blocked: "Chief of Staff の tab が許可待ちなので、tab で許可か拒否を選んだ後に答えます。",
 };
-const SLOW = "秘書の tab で処理中です。終わり次第ここに答えます。";
-const LOST = (text: string) => `秘書の tab で答えが出ないまま終わりました。もう一度送ってください: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`;
+const SLOW = "Chief of Staff の tab で処理中です。終わり次第ここに答えます。";
+const LOST = (text: string) => `Chief of Staff の tab で答えが出ないまま終わりました。もう一度送ってください: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`;
 /** The secretary thinks on Fable 5.2; the latest Opus takes over when Fable is busy or at its limit. */
 export const SECRETARY_MODEL = "claude-fable-5-2";
 const OPUS: ModelChoice = { provider: "claude", model: "opus" };

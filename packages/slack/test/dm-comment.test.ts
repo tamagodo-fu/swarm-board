@@ -137,10 +137,10 @@ describe("texts the secretary gets", () => {
     await inbox.handleMessage(said("今日の予定を教えて"));
 
     expect((await store.listOrgMessages(org.id)).map((m) => [m.author, m.body])).toEqual([["you", "今日の予定を教えて"]]);
-    expect(lastPost(slack).text).toContain("秘書に送りました");
+    expect(lastPost(slack).text).toContain("Chief of Staff に送りました");
   });
 
-  it("秘書に送る hands the text to the secretary and leaves the item alone", async () => {
+  it("Chief of Staff に送る hands the text to the secretary and leaves the item alone", async () => {
     const { inbox, slack, store, org, triage } = await setup();
     await triage("Aさんへの返信");
     await inbox.sync();
@@ -151,7 +151,7 @@ describe("texts the secretary gets", () => {
 
     expect((await store.listOrgMessages(org.id)).map((m) => [m.author, m.body])).toEqual([["you", "これは後で相談"]]);
     expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
-    expect(slack.latest(choice.ts)!.text).toContain("秘書に送りました");
+    expect(slack.latest(choice.ts)!.text).toContain("Chief of Staff に送りました");
   });
 
   it("brings the secretary's reply to the DM once", async () => {

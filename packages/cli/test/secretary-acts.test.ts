@@ -32,7 +32,7 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(r.json().state.name).toBe("Todo");
     const moved = (await store.listEvents(t.id)).find((e) => e.type === "state_changed")!;
     expect(moved.actor).toMatchObject({ kind: "human", name: "you" });
-    expect(moved.body).toContain("秘書経由");
+    expect(moved.body).toContain("Chief of Staff 経由");
     expect(moved.body).toContain("Todo に戻して");
     expect(c.acts()).toEqual([expect.objectContaining({ command: "move", task: "EX-1", to: "Todo" })]);
   });
@@ -65,7 +65,7 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(r.code).toBe(0);
     const comment = (await store.listEvents(t.id)).filter((e) => e.type === "comment").at(-1)!;
     expect(comment.actor).toMatchObject({ kind: "human", name: "you" });
-    expect(comment.body).toMatch(/^出力はスプシに\n\(秘書経由/);
+    expect(comment.body).toMatch(/^出力はスプシに\n\(Chief of Staff 経由/);
     expect(c.acts()).toHaveLength(1);
   });
 

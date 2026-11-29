@@ -89,7 +89,7 @@ describe("runner: starting Todo tasks", () => {
 
     const { workspaces, tabs } = w.fakes.herdr();
     expect(workspaces.map((x) => x.label)).toEqual(["swarm-board"]);
-    expect(tabs.map((x) => x.label)).toEqual([a.identifier, "秘書", b.identifier, c.identifier, d.identifier]);
+    expect(tabs.map((x) => x.label)).toEqual([a.identifier, "Chief of Staff", b.identifier, c.identifier, d.identifier]);
     const sec = w.fakes.calls("herdr").find((x) => x.args[0] === "pane" && x.args[1] === "run" && x.args.join(" ").includes("secretary"));
     expect(sec).toBeTruthy();
     const runs = await Promise.all([a, b, c, d].map(async (x) => (await w.store.getTask(x.id))!.runs[0]!.herdrPane));

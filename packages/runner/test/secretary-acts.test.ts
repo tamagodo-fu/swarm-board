@@ -44,7 +44,7 @@ describe("secretary: acts on what the human says in the message", () => {
     expect(after).toMatchObject({ priority: 1, labels: ["今すぐ"] });
     const note = (await w.store.listEvents(t.id)).filter((e) => e.type === "comment").at(-1)!;
     expect(note.actor).toMatchObject({ kind: "human", name: "you" });
-    expect(note.body).toContain("秘書経由");
+    expect(note.body).toContain("Chief of Staff 経由");
     expect(r.acts).toEqual([expect.objectContaining({ command: "now", task: t.identifier })]);
     expect(r.unbacked).toEqual([]);
     expect(r.say).not.toMatch(/確認できていません/);

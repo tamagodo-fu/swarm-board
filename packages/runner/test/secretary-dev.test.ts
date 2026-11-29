@@ -42,14 +42,14 @@ const secretaryLines = async (w: World) => (await w.store.listOrgMessages(w.org.
 /** The first prompt the agent started in a pane got. */
 const agentPrompts = (w: World) => w.fakes.calls().filter((c) => c.bin !== "herdr" && c.env.SWARM_BOARD_TASK).map((c) => c.args.join("\n"));
 
-const ASK = "秘書とのやり取りの画面で、返事が二重に出る。直して";
+const ASK = "Chief of Staff とのやり取りの画面で、返事が二重に出る。直して";
 const dev = (title: string, said: string, extra = "") => `sb secretary dev --title '${title}' --said '${said}' ${extra}`;
 
 describe("secretary: a request about swarm-board itself", () => {
   it("files it in the system project as Todo with 今すぐ, on the human's own words, and the next tick starts dev first", async () => {
     const w = await system();
     const other = await w.todo({ priority: 1 });
-    replies(w, "EX-2 を起票しました。次の確認で dev を起こします。", { run: dev("返事が二重に出るのを直す", "直して", "--body '秘書の返事が画面に 2 回出る'") });
+    replies(w, "EX-2 を起票しました。次の確認で dev を起こします。", { run: dev("返事が二重に出るのを直す", "直して", "--body 'Chief of Staff の返事が画面に 2 回出る'") });
 
     const r = await says(w, ASK);
 
@@ -57,10 +57,10 @@ describe("secretary: a request about swarm-board itself", () => {
     expect(made).toMatchObject({ title: "返事が二重に出るのを直す", project: "board-app", priority: 1, state: { name: "Todo" } });
     expect(made.labels).toEqual(expect.arrayContaining(["今すぐ"]));
     expect(made.description).toContain(ASK);
-    expect(made.description).toContain("秘書の返事が画面に 2 回出る");
+    expect(made.description).toContain("Chief of Staff の返事が画面に 2 回出る");
     const events = await w.store.listEvents(made.id);
     expect(events.find((e) => e.type === "created")!.actor).toMatchObject({ kind: "human", name: "you" });
-    expect(events.find((e) => e.type === "comment")!.body).toContain("(秘書経由: 本人「直して」)");
+    expect(events.find((e) => e.type === "comment")!.body).toContain("(Chief of Staff 経由: 本人「直して」)");
     expect(r).toMatchObject({ routedTo: made.identifier, unbacked: [] });
     expect(r.acts).toEqual([expect.objectContaining({ command: "dev", task: made.identifier })]);
 

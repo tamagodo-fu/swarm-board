@@ -367,7 +367,7 @@ export interface TaskEvent {
   createdAt: string;
 }
 
-// ---------- org conversation (秘書との会話) ----------
+// ---------- org conversation (Chief of Staff との会話) ----------
 
 /** Who speaks in the org conversation: you, or the secretary agent answering you. */
 export type OrgMessageAuthor = "you" | "secretary";

@@ -22,9 +22,9 @@ function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> 
   });
 }
 
-const secretaryTabs = (w: World) => w.fakes.herdr().tabs.filter((t) => t.label === "秘書");
+const secretaryTabs = (w: World) => w.fakes.herdr().tabs.filter((t) => t.label === "Chief of Staff");
 /** The interactive claude the secretary's tab started (not a task's agent, not `claude -p`). */
-const chats = (w: World) => w.fakes.calls("claude").filter((c) => c.args.includes("秘書 EX"));
+const chats = (w: World) => w.fakes.calls("claude").filter((c) => c.args.includes("Chief of Staff EX"));
 
 describe("the secretary's tab runs a Claude Code chat", () => {
   it("starts the chat once, with the log in a small pane below it", async () => {
@@ -103,7 +103,7 @@ describe("the secretary's tab runs a Claude Code chat", () => {
     expect(valuesOf(args, "--permission-mode")).toEqual(["default"]);
     expect(valuesOf(args, "--disallowedTools")).toContain("Bash(git push *)");
     const rules = readFileSync(valuesOf(args, "--append-system-prompt-file")[0]!, "utf8");
-    expect(rules).toContain('secretary of the "Example" org');
+    expect(rules).toContain('Chief of Staff of the "Example" org');
     expect(rules).toContain("sb tasks get");
     expect(rules).toContain("sb tasks create");
     const settings = JSON.parse(readFileSync(valuesOf(args, "--settings")[0]!, "utf8"));

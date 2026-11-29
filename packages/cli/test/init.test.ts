@@ -142,7 +142,7 @@ describe("sb init: prerequisites", () => {
 
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/足りない[\s\S]*herdr.*pane/);
-    expect(r.stdout).toMatch(/足りない[\s\S]*claude.*秘書/);
+    expect(r.stdout).toMatch(/足りない[\s\S]*claude.*Chief of Staff/);
     expect(r.stdout).toMatch(/足りない[\s\S]*ANTHROPIC_API_KEY.*起動しません/);
     expect(r.stdout).toContain("gh: 使える");
     expect(r.stdout).not.toContain("codex: 使える");

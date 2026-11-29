@@ -6,10 +6,10 @@ Triage に載るタスクの入口を、この 1 か所にまとめます。経�
 
 | 経路 | 流れ | 設定 |
 |---|---|---|
-| Inbox のチャット | 画面の入力欄 → 秘書 → 既存タスクへのコメント、または新しい Triage タスク | 常に有効 |
-| Slack の bot との DM | DM の文 → 出ている項目へのコメント、無ければ秘書 → Triage | Slack app が動いていれば有効 |
+| Inbox のチャット | 画面の入力欄 → Chief of Staff → 既存タスクへのコメント、または新しい Triage タスク | 常に有効 |
+| Slack の bot との DM | DM の文 → 出ている項目へのコメント、無ければ Chief of Staff → Triage | Slack app が動いていれば有効 |
 
-秘書は、作業が要る依頼だけを新しいタスクにします。質問には返事だけを返します(`packages/runner/src/secretary-prompt.ts`)。
+Chief of Staff は、作業が要る依頼だけを新しいタスクにします。質問には返事だけを返します(`packages/runner/src/secretary-prompt.ts`)。
 
 ## runner が拾う経路
 
