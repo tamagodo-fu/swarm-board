@@ -72,11 +72,11 @@ describe("sb init --yes", () => {
 
     expect(stdout).toContain(`export SWARM_BOARD_DB='${w.env.SWARM_BOARD_DB}'`);
     expect(stdout).toContain(`export SWARM_BOARD_ORGS_DIR='${w.orgs}'`);
-    expect(stdout).toMatch(/export SWARM_BOARD_AGENT_GUIDE='.*\/\.agents\/skills\/swarm-board\/SKILL\.md'/);
+    expect(stdout).toMatch(/export SWARM_BOARD_AGENT_GUIDE='.*\/\.agents\/skills\/swarm-board-work\/SKILL\.md'/);
     expect(stdout).toContain("@swarm-board/web build");
     expect(stdout).toContain("packages/server/src/main.ts");
     expect(stdout).toMatch(/packages\/runner\/bin\/sb-runner\.ts' --org ACME/);
-    for (const s of ["slackIntake", "intake", "oneonone", "docs/slack-app-setup.md", "docs/intake-sources.md"]) expect(stdout).toContain(s);
+    for (const s of ["slackIntake", "intake", "docs/slack-app-setup.md", "docs/intake-sources.md"]) expect(stdout).toContain(s);
   });
 
   it("does not print the Postgres URL", async () => {

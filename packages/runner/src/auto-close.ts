@@ -8,6 +8,7 @@ import { autoClosePrompt } from "./auto-close-prompt.ts";
 import { claudeOnce } from "./claude-once.ts";
 import { jstDay } from "./decision-loop.ts";
 import type { Env } from "./exec.ts";
+import { loadOrgJudgment } from "./judgment-skill.ts";
 import { parseJsonReply } from "./llm.ts";
 
 export interface AutoCloseOptions {
@@ -140,7 +141,7 @@ export function createAutoClose(opts: AutoCloseOptions) {
 
   async function judgeBatch(batch: Task[], report: AutoCloseReport, judged: Record<string, string>): Promise<void> {
     const withEvents = await Promise.all(batch.map(async (task) => ({ task, events: await store.listEvents(task.id) })));
-    const text = await claudeOnce(autoClosePrompt(withEvents, jstDay(now())), {
+    const text = await claudeOnce(autoClosePrompt(withEvents, jstDay(now()), loadOrgJudgment(opts.env, opts.org).part("auto-close")), {
       env: opts.env,
       cwd: opts.stateDir,
       tools: ["Bash"],

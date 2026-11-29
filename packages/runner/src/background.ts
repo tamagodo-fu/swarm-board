@@ -7,8 +7,7 @@ import { createAutoClose } from "./auto-close.ts";
 import { createBundles } from "./bundles.ts";
 import { createCommentOrders } from "./comment-orders.ts";
 import { createInitiativeDrafts } from "./initiative-drafts.ts";
-import { createOneOnOne } from "./oneonone.ts";
-import type { OneOnOneJob, SlackIntakeJob } from "./org-config.ts";
+import type { SlackIntakeJob } from "./org-config.ts";
 import { createSlackIntake } from "./slack-intake.ts";
 import { createSourceIntake, type SourceIntakeJob } from "./source-intake.ts";
 import { createSplits } from "./split.ts";
@@ -28,8 +27,6 @@ export interface BackgroundOptions {
   slackIntake?: SlackIntakeJob | null;
   /** Pick up the person's to-dos from Gmail, GitHub, Apple Notes, Drive, Calendar and Gemini meeting notes (one lane each). */
   intakes?: SourceIntakeJob[];
-  /** File the next business day's 1:1 brief task on weekday evenings. */
-  oneonone?: OneOnOneJob | null;
   /** Close tasks found finished outside, at 12:00 / 19:00 Japan time. */
   autoClose?: { hours?: number[]; limit?: number; model?: string } | null;
   /** Grade triage's week against the person's handling, on Wednesdays. */
@@ -66,7 +63,6 @@ export function createBackground(opts: BackgroundOptions) {
   const autoClose = opts.autoClose ? createAutoClose({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, ...opts.autoClose, onAlert: opts.onAlert }) : null;
   const common = { store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, onAlert: opts.onAlert };
   const intake = opts.slackIntake ? createSlackIntake({ ...common, ...opts.slackIntake }) : null;
-  const oneonone = opts.oneonone ? createOneOnOne({ ...common, ...opts.oneonone }) : null;
   const splits = createSplits(common);
   const bundles = createBundles(common);
   const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
@@ -119,10 +115,6 @@ export function createBackground(opts: BackgroundOptions) {
     lane("comment orders", async () => {
       const filed = await orders?.tick();
       if (filed?.length) log(`comment-orders: ${JSON.stringify(filed)}`);
-    }),
-    lane("1:1 brief", async () => {
-      const filed = await oneonone?.tick();
-      if (filed) log(`oneonone: ${filed}`);
     }),
   ];
 

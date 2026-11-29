@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Store } from "@swarm-board/core";
 import { collectOrgDecisions, distillProject, type Distiller } from "@swarm-board/handoff";
 import { type DecisionProposer, fileProposalTask, keepCandidates } from "./decisions-proposal.ts";
+import { logProposal } from "./ledger-cases.ts";
 
 export interface DecisionLoopOptions {
   store: Store;
@@ -99,8 +100,12 @@ export function createDecisionLoop(opts: DecisionLoopOptions) {
     let filed: string | null = null;
     if (decisions.length) {
       const rules = (await store.listHandoffs(org.id)).filter((h) => h.createdAt >= since);
-      const candidates = keepCandidates(await proposer({ org: org.key, decisions, rules }), decisions);
-      if (candidates.length) filed = (await fileProposalTask(store, org.id, candidates, decisions)).identifier;
+      const input = { org: org.key, decisions, rules };
+      const candidates = keepCandidates(await proposer(input), decisions);
+      if (candidates.length) {
+        filed = (await fileProposalTask(store, org.id, candidates, decisions)).identifier;
+        logProposal(opts.stateDir, org.key, { task: filed, input, candidates });
+      }
     }
     save(org.key, { ...load(org.key), proposedWeek: proposalWeek(now()).week, proposalRetryAt: undefined });
     return filed;

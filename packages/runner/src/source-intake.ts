@@ -8,6 +8,7 @@ import type { Actor, Store } from "@swarm-board/core";
 import { claudeOnce, type ClaudeUsage } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { createGithub, labelGmailThreads, READ_LABEL, readAppleNotes } from "./intake-io.ts";
+import { loadOrgJudgment } from "./judgment-skill.ts";
 import { fileFound, knownSourceKeys, lineKey, noteKey, sourceKey } from "./intake-ledger.ts";
 import { SOURCES, namesPerson, promptFor, type Person, type SourceName, type SourceSpec } from "./intake-sources.ts";
 import { parseJsonReply } from "./llm.ts";
@@ -158,7 +159,7 @@ export function createSourceIntake(opts: SourceIntakeOptions) {
       writeStamp({ syncedAt: started.toISOString() });
       return;
     }
-    const text = await claudeOnce(promptFor(spec, { person: opts.person, since: syncedAt, now: started.toISOString(), skip, gathered }), {
+    const text = await claudeOnce(promptFor(spec, { person: opts.person, since: syncedAt, now: started.toISOString(), skip, gathered }, loadOrgJudgment(opts.env, opts.org).part("intake")), {
       env: opts.env,
       cwd: opts.stateDir,
       tools: [],

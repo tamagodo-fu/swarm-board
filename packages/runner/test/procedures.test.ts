@@ -20,11 +20,6 @@ describe("kind procedures", () => {
     expect(prompt).toContain("日程調整の手順");
     expect(prompt).toContain("<@UTESTME>");
     expect(prompt).not.toContain("{{");
-    expect(prompt).not.toContain("1 対 1 の事前まとめの手順");
-  });
-
-  it("puts the 1:1 procedure into a kind=oneonone task", async () => {
-    expect(await firstPrompt(await world(), ["kind=oneonone"])).toContain("1 対 1 の事前まとめの手順");
   });
 
   it("adds no procedure to other tasks", async () => {

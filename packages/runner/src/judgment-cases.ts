@@ -6,8 +6,9 @@ import { EFFORT_LINE, MODEL_LINE, type Effort, type PaneModel } from "./pane-mod
 import { isEffort } from "./pane-model.ts";
 import type { Size } from "./shape.ts";
 
-/** Triage's judgements, the secretary's (answer key: secretary-cases.ts), the weekly report's (weekly-cases.ts). */
-export const JUDGMENTS = ["routing", "definition", "priority", "initiative", "size", "model", "effort", "secretary-route", "secretary-order", "weekly-report"] as const;
+/** Triage's judgements, the secretary's (answer key: secretary-cases.ts), the weekly report's (weekly-cases.ts),
+ * and intake / auto close / decisions proposal (ledger-cases.ts). */
+export const JUDGMENTS = ["routing", "definition", "priority", "initiative", "size", "model", "effort", "secretary-route", "secretary-order", "weekly-report", "intake", "auto-close", "decisions"] as const;
 export type Judgment = (typeof JUDGMENTS)[number];
 export type Route = "just-do" | "define";
 

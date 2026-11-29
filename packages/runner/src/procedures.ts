@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { displayName, type Person } from "./intake-sources.ts";
 
 const DIR = new URL("../../../agents/procedures/", import.meta.url);
-const KINDS: Record<string, string> = { "kind=schedule": "schedule.md", "kind=oneonone": "oneonone.md" };
+const KINDS: Record<string, string> = { "kind=schedule": "schedule.md" };
 
 export function kindProcedures(labels: readonly string[], slackUserId: string | undefined, internalDomains?: readonly string[], person?: Person): string[] {
   const domains = internalDomains?.length ? internalDomains.join(" / ") : "本人のメールと同じドメイン";

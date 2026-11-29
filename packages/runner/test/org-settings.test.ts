@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readStartQueue, startLine, startStatus } from "@swarm-board/cli";
-import { createOneOnOne, createRunner, createSecretary, jobsFor } from "../src/index.ts";
+import { createRunner, createSecretary, jobsFor, type OrgConfig } from "../src/index.ts";
 import { mkProject, world, type World } from "./support.ts";
 
 async function started(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
@@ -27,10 +27,18 @@ describe("jobsFor: off unless tools.json turns it on", () => {
     });
   });
 
-  it("hands the internal domains to the 1:1 brief and the Slack prefix to the Slack intake", () => {
-    const jobs = jobsFor({ internalDomains: ["example.com"], slack: { prefix: "Bot:" }, oneonone: { enabled: true }, slackIntake: { enabled: true, userId: "U1" } });
-    expect(jobs.oneonone).toEqual({ internalDomains: ["example.com"] });
+  it("hands the Slack prefix to the Slack intake", () => {
+    const jobs = jobsFor({ slack: { prefix: "Bot:" }, slackIntake: { enabled: true, userId: "U1" } });
     expect(jobs.slackIntake).toEqual({ userId: "U1", slackPrefix: "Bot:" });
+  });
+});
+
+describe("a tools.json that still has the removed oneonone key", () => {
+  it("is only told once that it is ignored; the other jobs run", () => {
+    const jobs = jobsFor({ oneonone: { enabled: true }, autoClose: { enabled: true } } as OrgConfig);
+    expect(jobs.problems).toEqual([expect.stringContaining("oneonone")]);
+    expect(jobs.autoClose).not.toBeNull();
+    expect(jobs).not.toHaveProperty("oneonone");
   });
 });
 
@@ -129,18 +137,6 @@ describe("without a gbrain server", () => {
 });
 
 describe("internalDomains", () => {
-  async function oneononePrompt(internalDomains?: string[]) {
-    const w = await world();
-    w.clock.now = new Date("2026-11-26T09:01:00.000Z");
-    await createOneOnOne({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, internalDomains, now: () => w.clock.now, onAlert: () => undefined }).tick();
-    return w.fakes.calls("claude")[0]!.args.join(" ");
-  }
-
-  it("decides who a 1:1 partner may be: the listed domains, else the person's own domain", async () => {
-    expect(await oneononePrompt(["example.com", "example.jp"])).toMatch(/@example\.com\b.*@example\.jp\b/);
-    expect(await oneononePrompt()).not.toContain("@example");
-  });
-
   it("is put into the scheduling procedure", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");

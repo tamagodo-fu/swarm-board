@@ -20,6 +20,10 @@ export const orgJudgmentDir = (env: Record<string, string | undefined>, orgKey: 
 
 export const PROPOSAL_LABEL = "judgment-proposal";
 
+/** Judgements whose answer is yes / no from the board: without enough cases on both sides they are not scored. */
+export const LEDGER_JUDGMENTS = ["intake", "auto-close", "decisions"] as const;
+export type LedgerJudgment = (typeof LEDGER_JUDGMENTS)[number];
+
 export interface ScoreCell {
   score: number | null;
   n: number;

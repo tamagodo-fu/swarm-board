@@ -19,17 +19,6 @@ export interface SlackIntakeJob {
   legacyStateFile?: string;
 }
 
-export interface OneOnOneJob {
-  /** Hour (Japan time) after which the next business day's task is filed. Default 18. */
-  hour?: number;
-  model?: string;
-  /** The initiative the brief task is filed under. */
-  initiative?: string;
-  project?: string;
-  /** Mail domains of your organisation (set from the top-level `internalDomains`). */
-  internalDomains?: string[];
-}
-
 export interface OrgConfig {
   /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
   runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number };
@@ -37,7 +26,7 @@ export interface OrgConfig {
   triage?: { model?: string; perTick?: number };
   /** Folders that hold your repositories: a task's project is `<folder>/<project>`. Default `["~/src"]`. */
   projectRoots?: string[];
-  /** Mail domains of your organisation: who counts as inside it (1:1 brief, scheduling). Default: the person's own domain. */
+  /** Mail domains of your organisation: who counts as inside it (scheduling). Default: the person's own domain. */
   internalDomains?: string[];
   /** Weekly (Monday 09:00 Japan time): file the week's important decisions as candidates for gbrain `decisions/`. Off by default; needs the gbrain MCP server. */
   decisionsProposal?: { enabled?: boolean; model?: string };
@@ -48,7 +37,6 @@ export interface OrgConfig {
   slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
   /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: each send needs the person's permission, else it stays a draft the person sends. */
   slack?: { autoSend?: boolean; prefix?: string };
-  oneonone?: { enabled?: boolean } & OneOnOneJob;
   /** The weekly shaping review (Wednesday 10:00 Japan time). Off by default. */
   shapingReview?: { enabled?: boolean; model?: string; hour?: number };
   /** Archive / reject comments with instructions become tasks (on by default). */
@@ -90,16 +78,11 @@ export function jobsFor(cfg: OrgConfig) {
     if (userId) slackIntake = { ...rest, userId, ...(cfg.slack?.prefix ? { slackPrefix: cfg.slack.prefix } : {}), ...(cfg.intake?.person?.name ? { person: cfg.intake.person } : {}) };
     else problems.push("slackIntake.userId is missing in tools.json: the Slack intake does not run");
   }
-  let oneonone: OneOnOneJob | null = null;
-  if (cfg.oneonone?.enabled) {
-    const { enabled: _, ...rest } = cfg.oneonone;
-    oneonone = { ...rest, ...(cfg.internalDomains?.length ? { internalDomains: cfg.internalDomains } : {}) };
-  }
+  if ("oneonone" in cfg) problems.push("oneonone is no longer part of swarm-board and is ignored: remove it from tools.json");
   return {
     autoClose: cfg.autoClose?.enabled ? { hours: cfg.autoClose.hours, limit: cfg.autoClose.limit, model: cfg.autoClose.model } : null,
     slackIntake,
     intakes: intakesFor(cfg.intake, problems),
-    oneonone,
     shapingReview: cfg.shapingReview?.enabled ? { model: cfg.shapingReview.model, hour: cfg.shapingReview.hour, ...(cfg.systemProject ? { project: cfg.systemProject } : {}) } : null,
     commentOrders: cfg.commentOrders?.enabled === false ? null : { systemProject: cfg.systemProject, model: cfg.commentOrders?.model },
     initiativeDrafts: cfg.initiatives?.updates?.enabled === false ? null : { model: cfg.initiatives?.updates?.model, hour: cfg.initiatives?.updates?.hour },

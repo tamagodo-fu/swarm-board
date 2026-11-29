@@ -6,7 +6,7 @@
 // and its comments go to the next proposal.
 import { join } from "node:path";
 import type { Store } from "@swarm-board/core";
-import { loadProposals, PROPOSAL_LABEL, readOrgSkillFiles, saveProposal, skillHash, type Proposal } from "@swarm-board/cli";
+import { LEDGER_JUDGMENTS, loadProposals, PROPOSAL_LABEL, readOrgSkillFiles, saveProposal, skillHash, type Proposal } from "@swarm-board/cli";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { JUDGMENTS } from "./judgment-cases.ts";
@@ -16,8 +16,10 @@ import { REPO_NAME } from "./workdir.ts";
 import type { SecretaryCase } from "./secretary-cases.ts";
 import type { WeeklyCase } from "./weekly-cases.ts";
 
-/** The files a proposal may change: triage's, the secretary's, the weekly report's. */
+/** The files a proposal may change: triage's, the secretary's, the weekly report's, and those of the ledger
+ * judgements that were scored (a rewrite of an unscored one could not be checked). */
 const PARTS = [...TRIAGE_PARTS, SECRETARY_PART, WEEKLY_PART];
+const partsFor = (current: EvalResult) => [...PARTS, ...LEDGER_JUDGMENTS.filter((j) => current.scores[j].score !== null)];
 import { parseJsonReply } from "./llm.ts";
 
 export interface ImproveOptions {
@@ -109,6 +111,25 @@ function weeklyMisses(cases: WeeklyCase[], results: EvalResult["cases"]) {
     }));
 }
 
+/** The ledger judgements' misses: what was judged, the right answer and the person's words. */
+function ledgerMisses(cases: CaseSet, results: EvalResult["cases"]) {
+  const all = new Map<string, { judged: unknown; notes: string[] }>(
+    [
+      ...cases.intake.map((c) => [`intake ${c.id}`, { judged: c.input, notes: c.notes }] as const),
+      ...cases.autoClose.map((c) => [`auto-close ${c.id}`, { judged: { title: c.input.task.title, notes: clip(c.input.task.description, 300), read: c.input.state }, notes: c.notes }] as const),
+      ...cases.decisions.map((c) => [`decisions ${c.id}`, { judged: c.candidate, notes: c.notes }] as const),
+    ],
+  );
+  return results
+    .filter(missedAny)
+    .slice(0, MAX_MISSES)
+    .map((r) => {
+      const judgment = Object.keys(r.points)[0]!;
+      const c = all.get(`${judgment} ${r.task}`)!;
+      return { judgment, case: r.task, judged: c.judged, correct: r.keep ? "yes" : "no", personSaid: c.notes };
+    });
+}
+
 function proposePrompt(files: Record<string, string>, cases: CaseSet, current: EvalResult, rejected: string[]): string {
   const n = cases.triage.length;
   const missed = current.cases
@@ -126,7 +147,7 @@ function proposePrompt(files: Record<string, string>, cases: CaseSet, current: E
       personSaid: c.notes,
     }));
   const parts = [
-    `You improve the rules triage follows, the secretary's, and those for the weekly report of each initiative (${WEEKLY_PART}.md). Triage's prompt is the triage files below, joined in order; the secretary's is ${SECRETARY_PART}.md (how it orders what waits on the person, and where it routes the person's messages). They were scored on the person's real handling (1 = matched, per judgement); the misses are listed.
+    `You improve the rules triage follows, the secretary's, those for the weekly report of each initiative (${WEEKLY_PART}.md), and those for intake, auto close and the decisions proposal (${LEDGER_JUDGMENTS.map((j) => `${j}.md`).join(", ")}). Triage's prompt is the triage files below, joined in order; the secretary's is ${SECRETARY_PART}.md (how it orders what waits on the person, and where it routes the person's messages). They were scored on the person's real handling (1 = matched, per judgement); the misses are listed.
 - Change only what the misses support. Remove or merge rules that do not help (also when nothing missed); adding is not the only fix.
 - Keep each file as short if-then bullets in English: rules only, no background, at most a 1-2 word example.
 - Keep the numbered heading of each file, the JSON keys it names, and the placeholders {org} and {roots}. Each file's text must stay under ${MAX_CHARS} characters.
@@ -136,19 +157,22 @@ Reply with one JSON object and nothing else:
 {"summary": "<one Japanese line: what changes and why>", "files": {"<name>.md": "<the file's full new text, without the --- header>"}}
 List only the files you change.`,
     `Scores now: ${scoreLine(current.scores)}`,
-    `Files:\n${PARTS.map((p) => `=== ${p}.md\n${skillBody(files[`${p}.md`] ?? "")}`).join("\n")}`,
+    `Files:\n${partsFor(current).map((p) => `=== ${p}.md\n${skillBody(files[`${p}.md`] ?? "")}`).join("\n")}`,
     `Misses:\n${JSON.stringify(missed, null, 1)}`,
   ];
   const sec = secretaryMisses(cases.secretary, current.cases.slice(n, n + cases.secretary.length));
   if (sec.length) parts.push(`Secretary misses (order: the order the person handled things; route: where the message should have gone; personNotes may correct the secretary's say):\n${JSON.stringify(sec, null, 1)}`);
-  const weekly = weeklyMisses(cases.weekly, current.cases.slice(n + cases.secretary.length));
+  const weeklyEnd = n + cases.secretary.length + cases.weekly.length;
+  const weekly = weeklyMisses(cases.weekly, current.cases.slice(n + cases.secretary.length, weeklyEnd));
   if (weekly.length) parts.push(`Weekly report misses (${WEEKLY_PART}.md; correct: what the person approved; rejected: a draft they threw away; personSaid: why):\n${JSON.stringify(weekly, null, 1)}`);
+  const ledger = ledgerMisses(cases, current.cases.slice(weeklyEnd));
+  if (ledger.length) parts.push(`Intake / auto close / decisions misses (intake.md: file this item or not; auto-close.md: close this task or not; decisions.md: propose this decision or not; correct: what the person's handling says):\n${JSON.stringify(ledger, null, 1)}`);
   if (rejected.length) parts.push(`Earlier proposals the person rejected, with their words (do not propose these again):\n${rejected.map((r) => `- ${r}`).join("\n")}`);
   return parts.join("\n\n");
 }
 
 /** The proposal's changed files (front matter kept), or why it cannot be used. */
-function candidate(files: Record<string, string>, reply: string): { changed: Record<string, string>; summary: string } | string {
+function candidate(files: Record<string, string>, parts: readonly string[], reply: string): { changed: Record<string, string>; summary: string } | string {
   let r: Record<string, unknown>;
   try {
     r = parseJsonReply(reply);
@@ -158,7 +182,7 @@ function candidate(files: Record<string, string>, reply: string): { changed: Rec
   const proposed = (r.files ?? {}) as Record<string, unknown>;
   const changed: Record<string, string> = {};
   for (const [name, body] of Object.entries(proposed)) {
-    if (!PARTS.some((p) => `${p}.md` === name) || typeof body !== "string" || !files[name]) return `改善案が判断のファイル以外(${name})を書き換えようとした`;
+    if (!parts.some((p) => `${p}.md` === name) || typeof body !== "string" || !files[name]) return `改善案が、判断のファイル以外か件数不足で確かめられないファイル(${name})を書き換えようとした`;
     const head = /^---\n[\s\S]*?\n---\n\n?/.exec(files[name]!)?.[0] ?? "";
     const text = `${head}${body.trim()}\n`;
     if (text !== files[name]) changed[name] = text;
@@ -171,7 +195,7 @@ function candidate(files: Record<string, string>, reply: string): { changed: Rec
 
 /** Higher on some judgement and lower on none, or the same everywhere with fewer characters. */
 export function better(cur: EvalResult, next: EvalResult, shorter: boolean): boolean {
-  const scored = JUDGMENTS.filter((j) => cur.scores[j].n > 0);
+  const scored = JUDGMENTS.filter((j) => cur.scores[j].score !== null);
   if (!scored.length) return false;
   if (scored.some((j) => next.scores[j].score! < cur.scores[j].score!)) return false;
   return scored.some((j) => next.scores[j].score! > cur.scores[j].score!) || shorter;
@@ -198,7 +222,7 @@ export function lineDiff(name: string, a: string, b: string): string {
 const scoreTable = (cur: EvalResult, next: EvalResult) => [
   "| 判断 | 今の skill | 改善案 | 件数 |",
   "|---|---|---|---|",
-  ...JUDGMENTS.filter((j) => cur.scores[j].n > 0).map((j) => `| ${j} | ${cur.scores[j].score!.toFixed(2)} | ${next.scores[j].score!.toFixed(2)} | ${cur.scores[j].n} |`),
+  ...JUDGMENTS.filter((j) => cur.scores[j].score !== null).map((j) => `| ${j} | ${cur.scores[j].score!.toFixed(2)} | ${next.scores[j].score!.toFixed(2)} | ${cur.scores[j].n} |`),
 ];
 
 export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult> {
@@ -217,7 +241,7 @@ export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult>
 
   const rejected = proposals.filter((p) => p.status === "rejected").flatMap((p) => p.comments);
   const propose = (prompt: string) => claudeOnce(prompt, { env: o.env, cwd: join(o.stateDir, "judgment", "work"), tools: [], allowedTools: [], noMcp: true, model: o.proposeModel ?? "sonnet" });
-  const c = candidate(files, await propose(proposePrompt(files, cases, current, rejected)));
+  const c = candidate(files, partsFor(current), await propose(proposePrompt(files, cases, current, rejected)));
   if (typeof c === "string") return done(c);
   const nextFiles = { ...files, ...c.changed };
   const { result: proposal } = await evaluateOrg({ store: o.store, org: o.org, skill: skillFromFiles(nextFiles), skillHash: skillHash(nextFiles), ask, model: evalModel, label: "proposal", now, cases });

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -21,6 +22,22 @@ describe("sb-runner executable", () => {
     expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier, "Chief of Staff"]);
     // The secretary is woken once (claude -p); the task's claude runs in its pane.
     expect(w.fakes.calls("claude").filter((c) => c.args[0] === "-p")).toHaveLength(1);
+  });
+
+  it("runs with a tools.json that still has the removed oneonone key, saying once that it is ignored", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code" });
+    const orgs = join(w.fakes.root, "orgs");
+    mkdirSync(join(orgs, "ex"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify({ oneonone: { enabled: true, model: "sonnet" } }));
+
+    const out = await promisify(execFile)(process.execPath, [BIN, "--org", "EX", "--once"], {
+      env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state"), SWARM_BOARD_ORGS_DIR: orgs },
+    });
+
+    expect(out.stderr.split("\n").filter((l) => l.includes("oneonone"))).toHaveLength(1);
+    expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
   });
 
   it("--once leaves the decision loop alone; --decision-loop runs the daily distillation once", async () => {

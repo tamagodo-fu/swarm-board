@@ -182,13 +182,19 @@ runner は 1 日 1 回、project ごとに、あなたの判断のうち言葉�
 
 agent と triage は、あなたに質問する前に `sb rules search` で規則を探す決まりです。例えば、事例集の資料作りで「効果の数字が無い事例は外す」と一度答えたとします。次に似た資料を作る agent はこの規則を見つけて従うので、同じ質問は Inbox に来ません。
 
-### 判断の skill(毎週水曜): Chief of Staff と triage の規則を、採点してから直す
+### 判断の skill(毎週水曜): 判断の規則を、採点してから直す
 
 Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。定義と優先度は、Claude Code に「EX-12 の定義を書いて」「優先度を付けて」と頼んで単独でも使えます(skill `swarm-board-define`・`swarm-board-prioritize`)。skill は triage と同じ規則の文を読み、定義は下書きとして書くので、承認するのはあなたです。
 
+取り込みで起票するか(`intake.md`)、自動クローズで終わったとみなすか(`auto-close.md`)、decisions の候補に選ぶか(`decisions.md`)の規則も同じ場所にあり、同じ手順で直します。
+
 この規則を、次の手順で毎週直します。
 
-1. 過去 4 週の判断ごとに、あなたの扱いを正解とします。Chief of Staff の場合は、作ったタスクをあなたがアーカイブした、同じことを言い直した、Chief of Staff の並べ順と違う順に片付けた、といった扱いが正解の材料です。「違う」という訂正も材料になります。
+1. 過去 4 週の判断ごとに、あなたの扱いを正解とします。Chief of Staff の場合は、作ったタスクをあなたがアーカイブした、同じことを言い直した、Chief of Staff の並べ順と違う順に片付けた、といった扱いが正解の材料です。「違う」という訂正も材料になります。取り込み・自動クローズ・decisions の候補は、次を正解にします。
+   - 取り込み: 起票されたタスクをあなたがアーカイブ・取り消し・Triage で棄却したら起票しすぎ、進めたら正しい起票です。拾い漏れは採点しません。
+   - 自動クローズ: あなたが取り消した(`z` か、Done から戻した)ら間違い、2 日以上 Done のままなら正しい判定です。
+   - decisions の候補: 承認の後に agent がページを書いた候補は残したもの、外した候補とアーカイブした提案は外したものです。
+   - この 3 つは、正解が合わせて 5 件以上、両側に 2 件以上たまるまで採点せず「件数不足」と出します。件数不足の規則ファイルは書き換えません。
 2. 今の規則で同じ場面を判断し直し、採点します。
 3. model が、外した場面を読んで規則を書き換え(足す・まとめる・消す)、同じ場面で採点し直します。
 4. 点が上がった案(または、同じ点でより短い案)だけを、1 件のタスクとして Inbox に出します。点が上がらなければ何も出しません。
@@ -275,7 +281,7 @@ node packages/cli/src/bin.ts init --yes --key ACME --name "Acme Inc" \
 ```bash
 export SWARM_BOARD_DB="$HOME/.local/state/swarm-board/board.db"
 export SWARM_BOARD_ORGS_DIR="$PWD/orgs"
-export SWARM_BOARD_AGENT_GUIDE="$PWD/.agents/skills/swarm-board/SKILL.md"
+export SWARM_BOARD_AGENT_GUIDE="$PWD/.agents/skills/swarm-board-work/SKILL.md"
 
 pnpm --filter @swarm-board/web build
 node packages/server/src/main.ts            # http://127.0.0.1:4517
@@ -302,7 +308,6 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `slackIntake` | Slack のメンションと DM から起票 | `docs/intake-sources.md` |
 | `autoClose` | 1 日 2 回、誰も作業していないタスクの成果物を読み、終わったもの(URL の根拠つき)を Done にする。取り消せる | `packages/runner/src/org-config.ts` |
 | `shapingReview` | 週に 1 回、その週の数字を数えて判断の規則を採点し、点が上がる改善案だけを Triage に出す | 同上 |
-| `oneonone` | 平日 18 時に、翌営業日の 1on1 の準備のタスクを 1 件起票する | `docs/intake-sources.md` |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |

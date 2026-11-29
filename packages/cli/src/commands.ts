@@ -272,7 +272,8 @@ const reportCommands: Record<string, Command> = {
       const { rows, latest } = await judgment.scores(a.ctx, defaultStateDir(a.io.env));
       if (!latest) return { value: { rows, latest }, text: "no evaluation yet\n" };
       const fmt = (s: number | null) => (s === null ? "—" : s.toFixed(2));
-      const lines = rows.map((r) => [r.judgment, fmt(r.latest.score), r.latest.n, r.trend.map((t) => `${t.at} ${fmt(t.score)}`).join(" → ")].join("\t"));
+      const short = (r: (typeof rows)[number]) => r.latest.score === null && (judgment.LEDGER_JUDGMENTS as readonly string[]).includes(r.judgment);
+      const lines = rows.map((r) => [r.judgment, short(r) ? "件数不足" : fmt(r.latest.score), r.latest.n, r.trend.map((t) => `${t.at} ${fmt(t.score)}`).join(" → ")].join("\t"));
       return {
         value: { rows, latest: { at: latest.at, since: latest.since, until: latest.until, usage: latest.usage } },
         text: [`${latest.since} .. ${latest.until} (${latest.usage.calls} cases, $${latest.usage.costUsd})`, "judgment\tscore\tcases\ttrend", ...lines, ""].join("\n"),

@@ -24,7 +24,6 @@
 //   intake      { person: { name, email, github, aliases }, project, model, githubRepo, legacyStateFile,
 //                 sources: { gmail, github, appleNotes, drive, calendar, gemini } }  (docs/intake-sources.md)
 //                                                             to-dos per source → Triage (Gmail / GitHub / Gemini notes hourly, the rest daily)
-//   oneonone    { enabled, hour, model, initiative, project } weekdays 18:00 (Japan): the 1:1 brief task
 //   initiatives { import: { command }, updates: { enabled, model, hour } }
 //                                                             command prints initiatives as JSON; Sundays 18:00 (Japan;
 //                                                             updates.hour) each one's weekly update is drafted for you
@@ -188,7 +187,6 @@ async function main() {
       autoClose: jobs.autoClose,
       slackIntake: jobs.slackIntake,
       intakes: jobs.intakes,
-      oneonone: jobs.oneonone,
       initiativeDrafts: jobs.initiativeDrafts,
       shapingReview: jobs.shapingReview,
       commentOrders: jobs.commentOrders,

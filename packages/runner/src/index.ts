@@ -22,7 +22,6 @@ export { createMessageSink, type MessageTarget, type OutgoingMessage, type SinkO
 export { AUTO_CLOSE_TOOLS, createAutoClose, type AutoCloseOptions, type AutoCloseReport } from "./auto-close.ts";
 export { createSlackIntake, type SlackIntakeOptions, type SlackIntakeReport } from "./slack-intake.ts";
 export { createSourceIntake, type SourceIntakeJob, type SourceIntakeOptions, type SourceIntakeReport, type SourceName } from "./source-intake.ts";
-export { createOneOnOne,type OneOnOneOptions } from "./oneonone.ts";
 export { jobsFor, type OrgConfig } from "./org-config.ts";
 export { DEFAULT_PROJECT_ROOTS } from "./workdir.ts";
 export { run } from "./exec.ts";

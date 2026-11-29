@@ -8,6 +8,7 @@ import type { Actor, Store } from "@swarm-board/core";
 import { claudeOnce, type ClaudeUsage } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { fileFound, knownSourceKeys, sourceKey } from "./intake-ledger.ts";
+import { loadOrgJudgment } from "./judgment-skill.ts";
 import { parseJsonReply } from "./llm.ts";
 import { readSlackSends } from "@swarm-board/guard";
 import { createReplyHandler, parseReply as parseSlackReply, sendOf, watched, type Reply } from "./slack-replies.ts";
@@ -53,18 +54,16 @@ ${conversations.map((c) => `      ${JSON.stringify(c)}`).join("\n")}
       {"url": "<permalink of the reply>", "thread_ts": "<thread_ts>" | null, "text": "<the reply, verbatim>"}. Do not judge them.`
     : "";
 
-const promptFor = (userId: string, since: number, selfSince: number, now: string, conversations: ReturnType<typeof watched> = []) => `You collect the Slack messages that wait on one person (Slack user_id ${userId}, "the person"). Read only: send and change nothing. Now: ${now}.
+const promptFor = (rules: string, userId: string, since: number, selfSince: number, now: string, conversations: ReturnType<typeof watched> = []) => `You collect the Slack messages that wait on one person (Slack user_id ${userId}, "the person"). Read only: send and change nothing. Now: ${now}.
 
 1. Search with mcp__claude_ai_Slack__slack_search_public_and_private, sort "timestamp", include_context false; follow the cursor until there are no more:
    a. after "${since}" (Unix time), keywords ["<@${userId}>"] (mentions of the person)
    b. after "${since}", channel_types "im,mpim", filters "to:<@${userId}>"; and once more channel_types "mpim" with filters "-from:<@${userId}>" (direct and group messages)
-   c. after "${selfSince}", filters "from:<@${userId}>" (the person's own messages): keep only the person's promises to do something — 「〜します」「〜しておきます」「ToDo:」 — and judge each like a request to the person (still to do = "action"; already done in the thread = "resolved").
+   c. after "${selfSince}", filters "from:<@${userId}>" (the person's own messages).
    In a and b leave out messages the person wrote; leave out bot messages. If every search is empty, reply with an empty items array right away.${watchStep(userId, conversations)}
-2. One item per conversation (thread). For a message that may need the person, read the whole thread to the end (slack_read_thread, or slack_read_channel for a DM without a thread) BEFORE judging it. It is "resolved" when the person has already answered, the date and time are already agreed, or the matching event is already on the person's calendar (mcp__claude_ai_Google_Calendar__list_events).
-3. status of each item:
-   "action": nothing moves until the person does something, and it is not settled.
-   "resolved": it asked something of the person but is already settled.
-   "none": chat, sharing, thanks, announcements, nothing asked of the person.
+2. One item per conversation (thread). Before judging a message that may need the person, read the whole thread (slack_read_thread, or slack_read_channel for a DM without a thread); to see whether it is on the calendar use mcp__claude_ai_Google_Calendar__list_events.
+3. status of each item is "action", "resolved" or "none", by these rules:
+${rules}
 4. For "action" items:
    title: one line in Japanese saying what, to whom, and what to do.
    quote: the one sentence of the message that shows it, verbatim.
@@ -186,7 +185,7 @@ export function createSlackIntake(opts: SlackIntakeOptions) {
     const unix = (iso: string) => Math.floor((Date.parse(iso) - OVERLAP_MS) / 1000);
     const processed = new Set(stamp.processed ?? []);
     const conversations = watched(opts.stateDir, started);
-    const text = await claudeOnce(promptFor(opts.userId, unix(syncedAt), unix(selfSyncedAt), started.toISOString(), conversations), {
+    const text = await claudeOnce(promptFor(loadOrgJudgment(opts.env, opts.org).part("intake"), opts.userId, unix(syncedAt), unix(selfSyncedAt), started.toISOString(), conversations), {
       env: opts.env,
       cwd: opts.stateDir,
       tools: [],

@@ -25,7 +25,9 @@ Chief of Staff は、作業が要る依頼だけを新しいタスクにしま�
 | Drive | `drive` | 1 日 | 本人に共有され更新されたファイルで、本人への依頼があるもの |
 | Calendar | `calendar` | 1 日 | 今後 7 日の予定のうち、本人の準備が要るもの(予定そのものは拾わない) |
 
-このほか、平日 18 時に翌営業日の 1on1 の準備タスクを 1 件起票する `oneonone` があります(`enabled: true` の時だけ)。
+### 起票するかの規則は `intake.md`
+
+起票するか・既に片付いているかの規則は、どの入力元も `agents/judgment/intake.md` を読みます。Org の規則(`orgs/<key>/judgment/intake.md`)があれば、そちらを使います。起票したタスクを本人がアーカイブ・取り消し・Triage で棄却したか、進めたかを正解にして、週次の改善がこの規則を直します(`agents/judgment/README.md`)。
 
 ### Gemini のメモの決まり
 

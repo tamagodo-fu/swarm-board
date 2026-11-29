@@ -42,7 +42,7 @@ export type SourceCount = Omit<KindCount, "kind"> & {
   source: string;
 };
 
-const KINDS = ["oneonone", "reply", "schedule"];
+const KINDS = ["reply", "schedule"];
 const SOURCE = /^🔍 検知元: (.+?) \//m;
 
 type Counts = Omit<KindCount, "kind">;

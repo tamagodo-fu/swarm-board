@@ -31,7 +31,7 @@ describe("the person's name comes from intake.person", () => {
   });
 
   it("gives the meeting-notes examples the person's own name", () => {
-    const prompt = promptFor(SOURCES.gemini, { person: PERSON, since: "2026-11-26T00:00:00Z", now: "2026-11-27T00:00:00Z", skip: [], gathered: null });
+    const prompt = promptFor(SOURCES.gemini, { person: PERSON, since: "2026-11-26T00:00:00Z", now: "2026-11-27T00:00:00Z", skip: [], gathered: null }, "");
     expect(prompt).toContain("架空花子");
     expect(prompt).toContain("架空さん");
     expect(prompt).not.toContain("山田");

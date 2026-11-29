@@ -64,7 +64,7 @@ server・runner・`sb`・agent が同じ DB を見るように、3 つの環境�
 ```bash
 export SWARM_BOARD_DB="$HOME/.local/state/swarm-board/board.db"
 export SWARM_BOARD_ORGS_DIR="<repo>/orgs"
-export SWARM_BOARD_AGENT_GUIDE="<repo>/.agents/skills/swarm-board/SKILL.md"
+export SWARM_BOARD_AGENT_GUIDE="<repo>/.agents/skills/swarm-board-work/SKILL.md"
 ```
 
 agent は `sb` コマンドで DB を読み書きする。PATH の通ったフォルダにラッパーを置く(了承を取ってから)。
@@ -83,17 +83,17 @@ sb orgs list   # 作った Org が出ること
 
 ### agent 用の skill を張る
 
-agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill(agent の手順書)をユーザー単位の場所に symlink で張る(了承を取ってから)。正本は `<repo>/.agents/skills/swarm-board` の 1 つで、コピーは作らない。
+agent はタスクごとの別のリポジトリで動くので、`swarm-board-work` の skill(agent の手順書)をユーザー単位の場所に symlink で張る(了承を取ってから)。正本は `<repo>/.agents/skills/swarm-board-work` の 1 つで、コピーは作らない。
 
 | 使う agent | 張る場所 | 指す先 |
 |---|---|---|
-| Claude Code | `~/.claude/skills/swarm-board` | `<repo>/.agents/skills/swarm-board` |
-| Codex | `~/.agents/skills/swarm-board` | `<repo>/.agents/skills/swarm-board` |
+| Claude Code | `~/.claude/skills/swarm-board-work` | `<repo>/.agents/skills/swarm-board-work` |
+| Codex | `~/.agents/skills/swarm-board-work` | `<repo>/.agents/skills/swarm-board-work` |
 
 先に、張る場所に何があるかを確かめる。
 
 ```bash
-ls -ld ~/.claude/skills/swarm-board ~/.agents/skills/swarm-board
+ls -ld ~/.claude/skills/swarm-board-work ~/.agents/skills/swarm-board-work
 ```
 
 - 同じ名前のフォルダ・ファイル・別の場所を指す symlink が既にある時は、上書きも削除もせず、中身を見せて本人に聞く。
@@ -102,12 +102,12 @@ ls -ld ~/.claude/skills/swarm-board ~/.agents/skills/swarm-board
 
 ```bash
 # Claude Code
-mkdir -p ~/.claude/skills && ln -s "<repo>/.agents/skills/swarm-board" ~/.claude/skills/swarm-board
+mkdir -p ~/.claude/skills && ln -s "<repo>/.agents/skills/swarm-board-work" ~/.claude/skills/swarm-board-work
 # Codex
-mkdir -p ~/.agents/skills && ln -s "<repo>/.agents/skills/swarm-board" ~/.agents/skills/swarm-board
+mkdir -p ~/.agents/skills && ln -s "<repo>/.agents/skills/swarm-board-work" ~/.agents/skills/swarm-board-work
 ```
 
-張ったら、`ls -l ~/.claude/skills/swarm-board/SKILL.md`(Codex は `~/.agents/` の方)で読めることを確かめる。
+張ったら、`ls -l ~/.claude/skills/swarm-board-work/SKILL.md`(Codex は `~/.agents/` の方)で読めることを確かめる。
 
 定義の下書きと優先度付けを、他のフォルダのセッションでも頼みたい人には、`swarm-board-define` と `swarm-board-prioritize` も同じ場所に張る(了承を取ってから)。この 2 つは `sb` が Org の規則を読むので、対話シェルにも `SWARM_BOARD_ORGS_DIR` を設定する。
 

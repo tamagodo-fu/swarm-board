@@ -28,7 +28,6 @@ describe("sb kinds", () => {
     const r = await sb(["kinds", "--json"]);
 
     expect(r.json().kinds).toEqual([
-      { kind: "oneonone", filed: 0, asks: 0, rejected: 0, archived: 0, done: 0 },
       { kind: "reply", filed: 2, asks: 0, rejected: 0, archived: 0, done: 1 },
       { kind: "schedule", filed: 2, asks: 1, rejected: 1, archived: 1, done: 0 },
       { kind: "none", filed: 1, asks: 0, rejected: 0, archived: 0, done: 0 },
@@ -67,7 +66,7 @@ describe("sb kinds", () => {
 
     const r = await sb(["kinds", "--since", "2000-01-01", "--until", "2000-01-02", "--json"]);
 
-    expect(r.json().kinds.map((k: { filed: number }) => k.filed)).toEqual([0, 0, 0, 0]);
+    expect(r.json().kinds.map((k: { filed: number }) => k.filed)).toEqual([0, 0, 0]);
     expect((await sb(["kinds", "--since", "yesterday"])).code).toBe(1);
   });
 });

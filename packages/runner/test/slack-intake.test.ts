@@ -289,15 +289,14 @@ describe("Slack intake: the person's own promises, markers and the old job's sta
 });
 
 describe("runner jobs from tools.json", () => {
-  it("runs no Slack intake and no 1:1 brief unless tools.json turns them on", () => {
-    expect(jobsFor({})).toMatchObject({ slackIntake: null, oneonone: null });
+  it("runs no Slack intake unless tools.json turns them on", () => {
+    expect(jobsFor({})).toMatchObject({ slackIntake: null });
   });
 
   it("passes the settings of what is turned on", () => {
     const jobs = jobsFor(
-      { slackIntake: { enabled: true, everyMs: 5, model: "haiku", userId: "U1", project: "hub" }, oneonone: { enabled: true, initiative: "room/KR1-1" } });
+      { slackIntake: { enabled: true, everyMs: 5, model: "haiku", userId: "U1", project: "hub" } });
     expect(jobs.slackIntake).toEqual({ everyMs: 5, model: "haiku", userId: "U1", project: "hub" });
-    expect(jobs.oneonone).toEqual({ initiative: "room/KR1-1" });
   });
 
   it("turns on one intake per source listed under intake.sources, each with its own interval", () => {

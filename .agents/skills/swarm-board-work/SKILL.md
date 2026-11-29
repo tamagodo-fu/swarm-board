@@ -1,5 +1,5 @@
 ---
-name: swarm-board
+name: swarm-board-work
 description: How to work on a swarm-board task you were started for (read it, keep the lease, ask the human, submit the output). Use whenever SWARM_BOARD_TASK is set or the prompt names a swarm-board task.
 ---
 
