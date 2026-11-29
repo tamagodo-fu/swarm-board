@@ -10,10 +10,10 @@ const task = (state: StateName, x: Partial<Task> = {}): Task =>
   ({ id: `t${++n}`, identifier: `EX-${n}`, title: `task ${n}`, state: { name: state }, landing: false, stateChangedAt: daysAgo(0), ...x }) as unknown as Task;
 
 describe("board lanes", () => {
-  it("shows six lanes in Linear's order; Canceled is only a count", () => {
+  it("shows six lanes, On Hold last (next to Archived); Canceled is only a count", () => {
     const b = boardLanes([task("Triage"), task("Canceled"), task("Canceled"), task("In Review")], NOW, false);
 
-    expect(b.lanes.map((l) => l.title)).toEqual(["Draft", "On Hold", "Todo", "In Progress", "In Review", "Done"]);
+    expect(b.lanes.map((l) => l.title)).toEqual(["Draft", "Todo", "In Progress", "In Review", "Done", "On Hold"]);
     expect(b.canceled).toBe(2);
     expect(b.lanes.flatMap((l) => l.tasks).length).toBe(2);
   });
@@ -23,16 +23,16 @@ describe("board lanes", () => {
     const old = task("Done", { stateChangedAt: daysAgo(8) });
 
     const short = boardLanes([recent, old], NOW, false);
-    expect(short.lanes.at(-1)!.tasks).toEqual([recent]);
+    expect(short.lanes.find((l) => l.col === "done")!.tasks).toEqual([recent]);
     expect(short.olderDone).toBe(1);
 
     const all = boardLanes([recent, old], NOW, true);
-    expect(all.lanes.at(-1)!.tasks).toEqual([recent, old]);
+    expect(all.lanes.find((l) => l.col === "done")!.tasks).toEqual([recent, old]);
   });
 
   it("a card being sent (landing) sits in Done", () => {
     const sending = task("In Review", { landing: true } as Partial<Task>);
-    expect(boardLanes([sending], NOW, false).lanes.at(-1)!.tasks).toEqual([sending]);
+    expect(boardLanes([sending], NOW, false).lanes.find((l) => l.col === "done")!.tasks).toEqual([sending]);
   });
 });
 
@@ -54,8 +54,8 @@ describe("moving a card (drag or the state menu)", () => {
 
   it("offers the usual next states first, then every other state, Canceled shown as Archived", () => {
     expect(titles(task("Triage"))).toEqual([["Todo", "On Hold", "Archived"], ["In Progress", "In Review", "Done"]]);
-    expect(titles(task("In Progress"))).toEqual([["Archived"], ["Draft", "On Hold", "Todo", "In Review", "Done"]]);
-    expect(titles(task("Canceled"))).toEqual([["Draft"], ["On Hold", "Todo", "In Progress", "In Review", "Done"]]);
+    expect(titles(task("In Progress"))).toEqual([["Archived"], ["Draft", "Todo", "In Review", "Done", "On Hold"]]);
+    expect(titles(task("Canceled"))).toEqual([["Draft"], ["Todo", "In Progress", "In Review", "Done", "On Hold"]]);
   });
 
   it("every move goes to the ledger's state, on or off the usual route", () => {

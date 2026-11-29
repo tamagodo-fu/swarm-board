@@ -11,7 +11,7 @@ export interface Lane {
 export const LANE_TITLE: Record<Col, string> = {
   define: "Draft", backlog: "On Hold", todo: "Todo", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
 };
-const OPEN_COLS: Col[] = ["define", "backlog", "todo", "doing", "review", "done"];
+const OPEN_COLS: Col[] = ["define", "todo", "doing", "review", "done", "backlog"]; // On Hold sits next to Archived
 const DONE_DAYS = 7;
 
 /** Done older than a week stays out of sight until asked for (a landing card is always shown). */
