@@ -10,7 +10,6 @@ import { createInitiativeDrafts } from "./initiative-drafts.ts";
 import type { SlackIntakeJob } from "./org-config.ts";
 import { createSlackIntake } from "./slack-intake.ts";
 import { createSourceIntake, type SourceIntakeJob } from "./source-intake.ts";
-import { createSplits } from "./split.ts";
 import { scoreLine } from "./judgment-eval.ts";
 import { createShapingReview } from "./shaping-review.ts";
 import { run, type Env } from "./exec.ts";
@@ -63,7 +62,6 @@ export function createBackground(opts: BackgroundOptions) {
   const autoClose = opts.autoClose ? createAutoClose({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, ...opts.autoClose, onAlert: opts.onAlert }) : null;
   const common = { store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, onAlert: opts.onAlert };
   const intake = opts.slackIntake ? createSlackIntake({ ...common, ...opts.slackIntake }) : null;
-  const splits = createSplits(common);
   const bundles = createBundles(common);
   const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
   const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
@@ -91,8 +89,6 @@ export function createBackground(opts: BackgroundOptions) {
       if (r?.messages) log(`slack-intake: ${JSON.stringify(r)}`);
     }),
     lane("shaping", async () => {
-      const filed = await splits.tick();
-      if (filed.length) log(`split: ${JSON.stringify(filed)}`);
       const made = await bundles.tick();
       if (made.length) log(`bundles: ${JSON.stringify(made)}`);
       const reviewed = await review?.tick();

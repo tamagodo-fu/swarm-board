@@ -18,7 +18,6 @@ sb judgment rules definition --json
 本文は triage の prompt の一部として書かれている。単独で使う時は次のように読み替える。
 
 - 番号(`3.`)と `needsDefinition` は無視する。
-- `"split"` は、定義を書かずに分割の案を本人に示すことを指す。
 
 ## 2. タスクと根拠を読む
 

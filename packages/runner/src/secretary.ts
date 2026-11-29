@@ -134,7 +134,7 @@ export function createSecretary(opts: SecretaryOptions) {
     mkdirSync(opts.stateDir, { recursive: true });
     // Both resume the same session, so both get the lookups: a session whose tools vanish on a ledger event writes
     // its tool calls as text (2026-11-27). Only your message gets the acts you may ask for in it.
-    const access = trigger.kind === "message" ? actAccess(env, gbrain, opts.projectRoots) : lookupAccess(env, null, opts.projectRoots);
+    const access = trigger.kind === "message" ? actAccess(env, opts.stateDir, gbrain, opts.projectRoots) : lookupAccess(env, opts.stateDir, null, opts.projectRoots);
     const callEnv = { ...env, ...callVars, SWARM_BOARD_ORG: o.key, SWARM_BOARD_STATE_DIR: opts.stateDir, PATH: [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":") };
     try {
       return { ...(await callModel(primary, prompt, resume, callEnv, opts.stateDir, access)), provider: primary.provider };

@@ -20,7 +20,7 @@ export * from "./types.ts";
 export { attention } from "./attention.ts";
 export { SwarmBoardError } from "./errors.ts";
 export { initiativeKeyOf, initiativesOf, progressOf, subtreeOf, tasksIn, reportWeekOf } from "./initiatives.ts";
-export { contentHash } from "./hash.ts";
+export { contentHash, shownHash } from "./hash.ts";
 export { HUMAN_MOVES, STATE_NAMES, STATE_TYPES, stateOf } from "./states.ts";
 
 async function createStore(db: Db, opts: StoreOptions): Promise<Store> {

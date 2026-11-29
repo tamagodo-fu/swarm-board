@@ -25,7 +25,7 @@ export { createSourceIntake, type SourceIntakeJob, type SourceIntakeOptions, typ
 export { jobsFor, type OrgConfig } from "./org-config.ts";
 export { DEFAULT_PROJECT_ROOTS } from "./workdir.ts";
 export { run } from "./exec.ts";
-export { createSplits, isSplitParent, type Filed, type SplitOptions } from "./split.ts";
+export { isSplitParent } from "./shape.ts";
 export { createBundles, type Bundle, type BundleOptions } from "./bundles.ts";
 export { createShapingReview, type ReviewMetrics, type ReviewResult, type ShapingReviewOptions } from "./shaping-review.ts";
 export { agentPrompt, feedbackSinceSubmission, slackRepliesSinceSubmission } from "./prompt.ts";

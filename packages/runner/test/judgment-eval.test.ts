@@ -35,7 +35,7 @@ describe("scoring the skill against the answer key", () => {
   it("priority is near (one level off = half), the rest exact, per judgement; judgements with no answer are not scored", async () => {
     const cases = [
       kase("EX-1", { priority: { value: 3, source: "s" }, size: { value: "single", source: "s" }, routing: { value: "define", source: "s" } }),
-      kase("EX-2", { priority: { value: 2, source: "s" }, size: { value: "split", source: "s" } }),
+      kase("EX-2", { priority: { value: 2, source: "s" }, size: { value: "batch", source: "s" } }),
       kase("EX-3", { priority: { value: 4, source: "s" } }),
     ];
     const r = await run(cases, answering({ "EX-1": reply({}), "EX-2": reply({ priority: 3 }), "EX-3": reply({ priority: 1, highBecause: "due" }) }));

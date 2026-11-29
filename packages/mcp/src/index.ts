@@ -20,7 +20,7 @@ const state = z.enum(STATE_NAMES as [string, ...string[]]);
 type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
-  const server = new McpServer({ name: "swarm-board", version: "0.2.0" });
+  const server = new McpServer({ name: "swarm-board", version: "0.2.1" });
   const claimed = new Map<string, string>();
   const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
@@ -75,7 +75,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   // ---------- filing ----------
   tool(
     "tasks_create",
-    "File a task. Default state Triage. Todo needs outcome/acceptance/deliverableForm (not when filing for the human).",
+    "File a task. First check tasks_list: do not file what an open task already covers. Default state Triage. Todo needs outcome/acceptance/deliverableForm (not when filing for the human).",
     {
       org,
       title: z.string(),

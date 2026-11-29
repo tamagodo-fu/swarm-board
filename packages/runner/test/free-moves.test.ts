@@ -1,7 +1,7 @@
 // What the runner does after the human moved a task off the usual route.
 import { describe, expect, it } from "vitest";
 import { startStatus } from "@swarm-board/cli";
-import { createRunner, createSplits, createTriage } from "../src/index.ts";
+import { createRunner, createTriage } from "../src/index.ts";
 import { launchScripts, mkProject, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
@@ -69,15 +69,6 @@ describe("runner: after the human's moves", () => {
 
     expect(report.started).toEqual([expect.objectContaining({ task: t.identifier })]);
     expect(launchScripts(w)[0]).toContain("has no definition");
-  });
-
-  it("does not file a split parent's children when the parent was only placed in In Progress", async () => {
-    const w = await world();
-    const t = await w.store.createTask(w.org.id, { title: "parent", labels: ["split-proposed"] });
-    await w.store.move(t.id, "In Progress");
-
-    expect(await createSplits({ store: w.store, org: "EX", stateDir: stateDir(w) }).tick()).toEqual([]);
-    expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
   });
 
   it.each([

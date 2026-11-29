@@ -1,4 +1,4 @@
-// Why the task exists: the task it was split from, what was written when it was filed, and its sources.
+// Why the task exists: its parent task, what was written when it was filed, and its sources.
 // Folded to one line; open it when the decision needs it.
 import type { Attachment, Task } from "@swarm-board/core/types";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
@@ -27,7 +27,7 @@ export function Background({ t }: { t: Task }) {
   const detected = DETECTED.exec(text);
   const summary = [
     "背景",
-    parent ? `${parent.identifier} を分けた 1 つ` : "",
+    parent ? `${parent.identifier} の子タスク` : "",
     detected ? `${detected[1]} で検知${Number.isNaN(Date.parse(detected[2]!)) ? "" : ` ${mdhm(detected[2]!)}`}` : "",
     sources.length ? `出典 ${sources.length} 件` : "",
   ].filter(Boolean).join(" · ");
@@ -37,7 +37,7 @@ export function Background({ t }: { t: Task }) {
         <VStack gap={2}>
           {parent ? (
             <Text>
-              <Link onClick={() => void showCard(parent.id)}>{`${parent.identifier} ${parent.title}`}</Link> を分けた 1 つです。
+              <Link onClick={() => void showCard(parent.id)}>{`${parent.identifier} ${parent.title}`}</Link> の子タスクです。
             </Text>
           ) : null}
           {text.split(/\n+/).filter(Boolean).map((line, i) => (

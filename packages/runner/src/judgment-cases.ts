@@ -80,7 +80,7 @@ function said(judged: TaskEvent, window: TaskEvent[]): TriageSaid {
   return {
     priority: LEVEL[JUDGED.exec(judged.body)![1]!]!,
     initiative: initiativeLine ?? null,
-    size: judged.body.includes("分割の案") ? "split" : judged.body.includes("束にまとめ") ? "batch" : "single",
+    size: judged.body.includes("束にまとめ") ? "batch" : "single",
     route: mine.some((e) => e.body.startsWith("関所:") || e.type === "approved_definition") ? "just-do" : "define",
     model: model === "sonnet" || model === "opus" ? model : null,
     effort: isEffort(effort) ? effort : null,
@@ -88,7 +88,7 @@ function said(judged: TaskEvent, window: TaskEvent[]): TriageSaid {
 }
 
 /** The correct answers this case's events settle. `task` is the task now; `later` are the events after the window. */
-function goldOf(t: TriageSaid, window: TaskEvent[], task: Task, later: TaskEvent[]): JudgmentCase["gold"] {
+function goldOf(judged: TaskEvent, t: TriageSaid, window: TaskEvent[], task: Task, later: TaskEvent[]): JudgmentCase["gold"] {
   const g: JudgmentCase["gold"] = {};
   const decision = window.find((e) => human(e) && DECISIONS.has(e.type));
   const went = decision && ["approved_definition", "approved_output", "completed_by_human"].includes(decision.type);
@@ -115,8 +115,8 @@ function goldOf(t: TriageSaid, window: TaskEvent[], task: Task, later: TaskEvent
     if (rewrite && lastChange("definition") === rewrite && task.definition) g.definition = { value: task.definition, source: "go のコメントを受けて agent が書き直した定義" };
   }
 
-  // Size: an approved split is right, a split the person turned down was one task; a plain go keeps triage's size.
-  if (t.size === "split" && decision) g.size = { value: went ? "split" : "single", source: went ? "本人が分割を承認した" : "本人が分割を棄却・アーカイブした" };
+  // Size: triage never splits, so an old split proposal was one task; a plain go keeps triage's size.
+  if (judged.body.includes("分割の案")) g.size = { value: "single", source: "本人の指示でタスクは分割しない" };
   else if (went && !comment) g.size = { value: t.size, source: "本人がそのまま進めた" };
 
   // Routing: a just-do the person stopped or sent back needed them; one accepted as it came was fine.
@@ -161,6 +161,6 @@ export function casesOf(task: Task, events: TaskEvent[], since: string, until: s
     const later = events.filter((e) => e.seq >= next);
     const triage = said(j, window);
     const notes = window.filter((e) => human(e) && DECISIONS.has(e.type) && e.body.trim()).map((e) => `${e.type}: ${e.body.trim()}`);
-    return [{ task: task.identifier, taskId: task.id, judgedAt: j.createdAt, input: { task: asSeen(task), events: events.filter((e) => e.seq <= start) }, triage, gold: goldOf(triage, window, task, later), notes }];
+    return [{ task: task.identifier, taskId: task.id, judgedAt: j.createdAt, input: { task: asSeen(task), events: events.filter((e) => e.seq <= start) }, triage, gold: goldOf(j, triage, window, task, later), notes }];
   });
 }

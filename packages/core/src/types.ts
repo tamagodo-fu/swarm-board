@@ -505,6 +505,8 @@ export interface ActOptions {
   option?: number;
   /** Target a specific open ask (default: the oldest open ask of the task). */
   askId?: string;
+  /** `shownHash` of what the person saw: the action is refused with `conflict` when the task no longer shows that. */
+  expectedHash?: string;
   actor?: Actor;
   /** A system actor's action is not undoable unless this is true (e.g. an automatic 完了済み the person may take back with z). */
   undoable?: boolean;

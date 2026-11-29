@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { mkProject, world, type World } from "./support.ts";
@@ -470,6 +471,40 @@ describe("runner: what the agent's shell commands see", () => {
     });
     expect(shell.PATH!.split(":")[0]).toBe(`${w.fakes.root}/state/bin`);
     expect(shell.PATH).toContain(w.fakes.binDir);
+  });
+});
+
+describe("runner: a database URL (it holds a password) is never a command argument", () => {
+  const URL_WITH_PASSWORD = "postgres://sb:not-a-real-password@db.example.com/board";
+
+  it.each(["SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_DB"] as const)("reaches the agents' and the secretary's environment from %s, and no argv or kept file", async (name) => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo({ delegate: "codex" });
+    await w.todo({ delegate: "claude-code", title: "second" });
+
+    await runnerFor(w, { env: { ...w.fakes.env, [name]: URL_WITH_PASSWORD }, secretaryTab: true }).tick();
+
+    const calls = [...w.fakes.calls("herdr"), ...w.fakes.calls("codex"), ...w.fakes.calls("claude")];
+    for (const c of calls) expect(c.args.join(" ")).not.toContain("not-a-real-password");
+    const agents = [...w.fakes.calls("codex"), ...w.fakes.calls("claude")];
+    expect(agents).toHaveLength(3);
+    for (const c of agents) expect(c.env[name]).toBe(URL_WITH_PASSWORD);
+    const state = `${w.fakes.root}/state`;
+    for (const f of readdirSync(state, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())) {
+      expect(readFileSync(join(f.parentPath, f.name), "utf8")).not.toContain("not-a-real-password");
+    }
+  });
+
+  it("leaves no file with the password when the pane could not be told to read it", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo();
+    w.fakes.reply("herdr", "pane run", { exitCode: 1 });
+
+    await runnerFor(w, { env: { ...w.fakes.env, SWARM_BOARD_DATABASE_URL: URL_WITH_PASSWORD } }).tick();
+
+    expect(readdirSync(`${w.fakes.root}/state/launch`).filter((f) => f.endsWith(".vars.sh"))).toEqual([]);
   });
 });
 

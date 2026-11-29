@@ -17,7 +17,7 @@ const cut = (s: string) => (s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS)}…(
 
 export function handoverLines(events: readonly TaskEvent[]): string[] {
   const comments = events
-    .filter((e) => e.type === "comment" && e.actor.kind !== "system" && e.body.trim())
+    .filter((e) => e.type === "comment" && (e.actor.kind !== "system" || e.actor.name === "comment-orders") && e.body.trim())
     .filter((e) => !(e.actor.kind === "human" && MODEL_LINE.test(e.body.trim())))
     .reverse();
   if (!comments.length) return [];

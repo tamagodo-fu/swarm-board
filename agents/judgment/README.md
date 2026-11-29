@@ -6,7 +6,7 @@
 |---|---|---|
 | `triage.md` | triage の役割 | triage |
 | `initiative.md` | Initiative | triage の 1 番 |
-| `size.md` | 大きさ(batch / single / split) | triage の 2 番 |
+| `size.md` | 大きさ(batch / single) | triage の 2 番 |
 | `definition.md` | 定義の下書き | triage の 3 番(定義を書く時だけ)・`swarm-board-define` |
 | `priority.md` | 優先度 | triage の 4 番・`swarm-board-prioritize` |
 | `model-effort.md` | pane のモデルと effort | triage の 5 番 |

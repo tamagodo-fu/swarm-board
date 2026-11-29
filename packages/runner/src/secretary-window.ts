@@ -18,6 +18,7 @@ import { NO_KEY } from "./profiles.ts";
 import { CALL_ENV } from "@swarm-board/cli";
 import { logDecision } from "./secretary-cases.ts";
 import { noteUnbacked, readActs, unbackedClaims } from "./secretary-claims.ts";
+import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { chatSettingsPath, chatTabPath, PANE_MARK, paneLine, paneState, type Inflight } from "./secretary-pane.ts";
 import { replyRefs } from "./secretary-refs.ts";
 import { afterActs, applyRoute, parseRoute, runningPane, type Route } from "./secretary-route.ts";
@@ -44,7 +45,7 @@ Answer from facts. When the human asks about a task, a project or what is going 
 Put the task identifier (e.g. EX-8) next to every task you mention.
 A question you can answer by looking things up is answered on the spot, not filed as a task. Keep answers short.
 The human is here, so you may also write to the ledger when the human asks for it. Each write asks the human for permission first; say what you are about to do in one line before it:
-- a new request: sb tasks create --title "<what, for whom, how>" --project <repo dir name> --description "<the human's words>" (a new Triage task; a request about swarm-board itself goes through sb secretary dev below instead)
+- a new request no open task covers (check sb tasks list first; else tell the human which task covers it): sb tasks create --title "<what, for whom, how>" --project <repo dir name> --description "<the human's words>" (a new Triage task; a request about swarm-board itself goes through sb secretary dev below instead)
 - a decision the human makes: sb tasks go <EX-8> [--comment C], sb tasks reject <EX-8> [--comment C], sb tasks archive <EX-8> [--comment C], sb tasks done <EX-8>, sb tasks snooze <EX-8> --until ISO, sb tasks move <EX-8> <state>
 You do not do the task's work yourself, and you never send, publish, deploy or delete anything.
 Say only what the tool results showed was done; a refused or failed command → say it failed.
@@ -95,7 +96,7 @@ export function secretaryChatLaunch(o: { org: Org; stateDir: string; env: Env; p
   const settings = chatSettingsPath(o.stateDir, o.org.key);
   writeFileSync(rules, chatRules(o.org, o.projectRoots));
   writeFileSync(settings, JSON.stringify(hookSettings(), null, 2));
-  const access = actAccess(o.env, null, o.projectRoots);
+  const access = actAccess(o.env, o.stateDir, null, o.projectRoots);
   const call = callDir(o.stateDir, o.org.key);
   mkdirSync(call, { recursive: true });
   const sessionId = randomUUID();
@@ -113,7 +114,7 @@ export function secretaryChatLaunch(o: { org: Org; stateDir: string; env: Env; p
     "--append-system-prompt-file", rules,
     "--tools", access.tools.join(","),
     "--allowedTools", ...access.allow,
-    "--disallowedTools", ...DENY,
+    "--disallowedTools", ...DENY, ...(access.deny ?? []),
     ...(access.dirs.length ? ["--add-dir", ...access.dirs] : []),
   ];
   // `sb secretary dev` reads the system project from the org's tools.json; the pane does not inherit this by itself.
@@ -343,7 +344,8 @@ export async function ensureSecretaryTab(
     // never opened
   }
   if (before && (await herdr.getPane(before.pane))) return null;
-  const place = await herdr.createTab({ workspace: o.workspace, cwd: o.stateDir, label: SECRETARY_TAB, env: o.vars });
+  const { open, secret } = splitSecrets(o.vars);
+  const place = await herdr.createTab({ workspace: o.workspace, cwd: o.stateDir, label: SECRETARY_TAB, env: open });
   const launch = secretaryChatLaunch(o);
   const opened = { tab: place.tab, pane: place.pane, sessionId: launch.sessionId };
   writeFileSync(chatTabPath(o.stateDir, o.org.key), JSON.stringify(opened));
@@ -352,7 +354,7 @@ export async function ensureSecretaryTab(
   // A long command typed into a pane gets cut, so the pane only runs a short `sh <file>`.
   const script = join(chatDir(o.stateDir), `${o.org.key}-launch.sh`);
   writeFileSync(script, `${launch.command}\n`, { mode: 0o700 });
-  await herdr.runInPane(place.pane, `sh '${script}'`);
+  await herdr.runInPane(place.pane, paneCommand(script, secret, join(chatDir(o.stateDir), `${o.org.key}-vars.sh`)));
   const log = await herdr.splitPane(place.pane, { direction: "down", ratio: 0.8, cwd: o.stateDir });
   await herdr.runInPane(log, secretaryLogTail(o.stateDir));
   return opened;

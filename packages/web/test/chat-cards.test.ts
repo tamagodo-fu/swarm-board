@@ -1,6 +1,6 @@
 import type { OrgMessage } from "@swarm-board/core/types";
 import { describe, expect, it } from "vitest";
-import { cardsByLine, pushedIn } from "../src/chat-cards.ts";
+import { asksToResume, cardsByLine, pushedIn } from "../src/chat-cards.ts";
 
 const msg = (seq: number, author: "you" | "secretary", body: string, refs: string[] = []): OrgMessage => ({
   id: String(seq), orgId: "o", seq, author, body, refs, createdAt: new Date(seq * 1000).toISOString(),
@@ -37,5 +37,15 @@ describe("the tasks you cut in with", () => {
 
   it("takes only replies not seen before", () => {
     expect(pushedIn(talk("EX-3 を優先して", ["EX-3"]), 2)).toEqual([]);
+  });
+});
+
+describe("asking for the one-at-a-time flow again", () => {
+  it.each(["ガンガン聞いてくるやつを再開して", "流れ作業を再開して", "次の件を出して"])("takes %s", (said) => {
+    expect(asksToResume(said)).toBe(true);
+  });
+
+  it.each(["EX-3 の作業を再開して", "EX-3 どうなってる?", "配布のやつ優先して処理したい"])("leaves %s", (said) => {
+    expect(asksToResume(said)).toBe(false);
   });
 });

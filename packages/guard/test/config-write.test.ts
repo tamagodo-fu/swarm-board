@@ -1,4 +1,4 @@
-// An agent must not rewrite what holds it: the guard's own code, the hook settings, the org's tools.json and
+// An agent must not rewrite what holds it: the guard's own code and the code it and the resident processes run, the hook settings, the org's tools.json and
 // judgement rules, connect.json. Only the installed ones: the same files in another checkout are ordinary work.
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -18,6 +18,19 @@ const sh = (command: string, cwd = COPY) => configWrite("Bash", { command }, cwd
 
 const PROTECTED = [
   `${APP}/packages/guard/src/hook.ts`,
+  `${APP}/packages/core/src/store/human.ts`,
+  `${APP}/packages/cli/src/open.ts`,
+  `${APP}/packages/server/src/app.ts`,
+  `${APP}/packages/runner/src/runner.ts`,
+  `${APP}/packages/handoff/src/claude.ts`,
+  `${APP}/packages/slack/src/inbox.ts`,
+  `${APP}/packages/web/dist/assets/index.js`,
+  `${APP}/node_modules/@swarm-board/core/src/index.ts`,
+  `${APP}/package.json`,
+  `${APP}/pnpm-lock.yaml`,
+  `${APP}/packages/mcp/src/index.ts`,
+  `${APP}/pnpm-workspace.yaml`,
+  `${APP}/.npmrc`,
   `${APP}/agents/codex/hooks.json`,
   `${APP}/agents/judgment/triage.md`,
   `${APP}/orgs/ex/tools.json`,
@@ -125,7 +138,20 @@ describe("writes to what holds the agent", () => {
     `${COPY}/agents/codex/hooks.json`,
     `${COPY}/agents/judgment/triage.md`,
     `${COPY}/orgs/example/tools.json`,
-    `${APP}/packages/cli/src/cli.ts`,
+    `${COPY}/packages/core/src/hash.ts`,
+    `${COPY}/packages/cli/src/open.ts`,
+    `${COPY}/packages/server/src/app.ts`,
+    `${COPY}/packages/runner/src/runner.ts`,
+    `${APP}/packages/web/src/inbox.tsx`,
+    `${COPY}/packages/handoff/src/claude.ts`,
+    `${COPY}/packages/slack/src/inbox.ts`,
+    `${COPY}/packages/web/dist/assets/index.js`,
+    `${COPY}/node_modules/x/index.js`,
+    `${COPY}/package.json`,
+    `${COPY}/pnpm-lock.yaml`,
+    `${COPY}/packages/mcp/src/index.ts`,
+    `${COPY}/pnpm-workspace.yaml`,
+    `${COPY}/.npmrc`,
     `${APP}/orgs/ex/instructions.md`,
     `${STATE}/artifacts/t/report.html`,
   ])("leaves %s alone", (path) => {

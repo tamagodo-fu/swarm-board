@@ -45,7 +45,7 @@ describe("secretary: reads gbrain when answering the human", () => {
       expect(allowed).not.toContain(`mcp__gbrain__${write}`);
     }
     // The file tools may not read the folder of the file (the state dir is the secretary's working folder).
-    expect(valuesOf(call.args, "--disallowedTools")).toEqual([`Read(/${dirname(file!)}/**)`]);
+    expect(valuesOf(call.args, "--disallowedTools")).toContain(`Read(/${dirname(file!)}/**)`);
     // The token stays in the file: never on the command line.
     expect(call.args.join(" ")).not.toContain("fake-token-xyz");
   });

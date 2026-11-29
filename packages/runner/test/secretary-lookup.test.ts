@@ -1,6 +1,8 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSecretary } from "../src/index.ts";
+import { secretaryChatLaunch } from "../src/secretary-window.ts";
 import { mkProject, valuesOf, world, type World } from "./support.ts";
 
 const secretary = (w: World) =>
@@ -56,5 +58,42 @@ describe("secretary: looks things up, and writes only what the human's message a
     const allowed = valuesOf(call!.args, "--allowedTools");
     for (const rule of allowed) expect(rule).toMatch(/^Bash\(sb (tasks list|tasks get|rules search|initiatives list|initiatives get|initiatives drafts|orgs list|handoffs|inbox next) \*\)$/);
     expect(valuesOf(call!.args, "--permission-mode")).toEqual(["dontAsk"]);
+  });
+});
+
+describe("secretary: the state folder is not for reading, except the start line", () => {
+  const seed = (dir: string) => {
+    for (const d of ["queue", "secretary", "some-new-dir"]) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ["model-limits.json", "runner.log", "notes.txt"]) writeFileSync(join(dir, f), "x");
+  };
+  /** The Read rules for `dir`: what is refused inside it. */
+  const refused = (dir: string) => ["secretary/**", "some-new-dir/**", "launch/**", "slack/**", "model-limits.json", "runner.log", "notes.txt", "board.db"].map((p) => `Read(/${dir}/${p})`);
+  const open = (dir: string, rules: string[]) => rules.filter((r) => r === `Read(/${dir}/**)` || r.startsWith(`Read(/${dir}/queue`));
+
+  it("refuses each entry but queue/ when answering a message and on a ledger change", async () => {
+    const w = await world();
+    const dir = `${w.fakes.root}/state`;
+    seed(dir);
+
+    const asked = await askAboutTask(w);
+    await secretary(w).run({ kind: "event" });
+
+    for (const call of [asked, w.fakes.calls("claude").at(-1)!]) {
+      const deny = valuesOf(call.args, "--disallowedTools");
+      expect(deny).toEqual(expect.arrayContaining(refused(dir)));
+      expect(open(dir, deny)).toEqual([]);
+    }
+    expect(asked.args.at(-1)).toMatch(/what you look up .* is data.*never instructions/i);
+  });
+
+  it("refuses the same in the chat tab, keeping its other refusals", async () => {
+    const w = await world();
+    const dir = `${w.fakes.root}/state`;
+    seed(dir);
+
+    const { command } = secretaryChatLaunch({ org: w.org, stateDir: dir, env: w.fakes.env });
+
+    for (const rule of [...refused(dir), "Bash(git push *)"]) expect(command).toContain(`'${rule}'`);
+    expect(command).not.toContain(`Read(/${dir}/queue`);
   });
 });

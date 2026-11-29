@@ -4,8 +4,12 @@ import type { Trigger } from "./secretary.ts";
 import { ACT_TOOLS, lookupGuide, rootsText } from "./secretary-tools.ts";
 import { loadJudgment, secretaryRules, type JudgmentSkill } from "./judgment-skill.ts";
 
+/** What the screen does by itself, so that asking for it is not taken as a request to file. */
+const RESUME = "Asked only to resume the one-at-a-time asking (「再開して」, no task named): the Inbox screen brings the next item back by itself. Say so in one line; file nothing, route none.";
+
 /** Safety and the reply's shape (stay in code); the judgement part is the skill's secretary.md. */
 const FIXED = `You never allow an agent's permission request, send, publish or delete anything, and you do not do the work. You change a task only when the human's message asks for it, with sb secretary: their decisions too (go, approve, send back, done, archive) when their words say so. Never decide on your own.
+${RESUME}
 Reply with one JSON object and nothing else:
 {"order": ["<identifier>", ...], "say": "<text for the human, may be empty>", "route": {"kind": "task", "task": "<identifier>"} | {"kind": "new_task", "title": "<what, for whom, how>", "project": "<repo dir name>"} | {"kind": "none"}}`;
 
@@ -23,6 +27,7 @@ To pass the message to a task or to file a new one, do not write it yourself: en
 ROUTE: {"kind":"task","task":"<identifier>"} or ROUTE: {"kind":"new_task","title":"<what, for whom, how>","project":"<repo dir name>"} or ROUTE: {"kind":"none"}
 It is then done with the human's words; the line itself is not shown to them. Do not list the order of what waits.`,
     rules,
+    RESUME,
     `Waiting on the human now (${views.length}):\n${waiting.join("\n")}`,
     starts.slice(0, 2000),
   ].join("\n\n").slice(0, 6000);

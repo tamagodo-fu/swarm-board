@@ -38,6 +38,11 @@ describe("model limits: when the limit resets", () => {
     expect(resetTime("resets Dec 1, 5am (Asia/Tokyo)", at("2026-11-27T05:00:00Z")).toISOString()).toBe("2026-11-30T20:00:00.000Z");
   });
 
+  it("holds a model at most 7 days, whatever date the line says (a date just past does not mean next year)", () => {
+    expect(resetTime("resets Nov 26, 4pm (Asia/Tokyo)", at("2026-11-27T05:00:00Z")).toISOString()).toBe("2026-12-04T05:00:00.000Z");
+    expect(resetTime("resets Mar 1, 4pm (Asia/Tokyo)", at("2026-11-27T05:00:00Z")).toISOString()).toBe("2026-12-04T05:00:00.000Z");
+  });
+
   it("is an hour from now when the line has no time", () => {
     expect(resetTime("You've hit your usage limit", at("2026-11-22T05:00:00Z")).toISOString()).toBe("2026-11-22T06:00:00.000Z");
   });

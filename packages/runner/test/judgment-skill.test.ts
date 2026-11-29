@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Task } from "@swarm-board/core";
 import { DEFAULT_JUDGMENT_DIR, loadJudgment, MAX_CHARS, oversized, readSkillFiles, type JudgmentSkill } from "../src/judgment-skill.ts";
-import { secretaryPrompt } from "../src/secretary-prompt.ts";
+import { paneBrief, secretaryPrompt } from "../src/secretary-prompt.ts";
 import { triagePrompt } from "../src/triage-prompt.ts";
 
 const task = { identifier: "EX-1", title: "t", description: "", dueDate: null, initiative: null, project: null, labels: [], attachments: [], definition: null, drafting: true } as unknown as Task;
@@ -36,6 +36,10 @@ describe("judgement skill: the wording of triage and the secretary lives in agen
     const dir = copySkill();
     writeFileSync(join(dir, "secretary.md"), "---\nname: secretary\n---\n\nYou are the secretary of {org}. Be brief.\n");
     expect(secretary(loadJudgment(dir), "Example")).toMatch(/^You are the secretary of Example\. Be brief\.\nYou never allow/);
+  });
+
+  it("is told, in both prompts, that asking to resume the asking is not a request to file", () => {
+    for (const p of [secretary(loadJudgment()), paneBrief("rules", [], "")]) expect(p).toContain("「再開して」");
   });
 
   it("does not take the folder's README.md (for people) for a judgement file", () => {

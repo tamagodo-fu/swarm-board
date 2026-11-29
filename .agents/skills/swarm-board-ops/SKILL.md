@@ -20,6 +20,7 @@ sb tasks create --title "競合 3 社の料金表を集める" --project <projec
 sb tasks create --title "..." --description "..." --due 2026-12-05 --attachment https://... --project <project>
 ```
 
+- 起票の前に `sb tasks list` を見る。開いているタスクが同じ仕事を含むなら、起票せず、そのタスクを本人に伝える。
 - 既定は Triage。runner が定義の下書きを作り、本人の Inbox に届ける。
 - `--project` は、agent が作業するフォルダの名前。`tools.json` の `projectRoots` の下に、同じ名前のフォルダが要る。無い project は自動で作られるが、フォルダが無いと agent は起動しない。
 - 根拠(元のメール・Issue・議事録)の URL は `--attachment` で付ける。定義が正確になる。

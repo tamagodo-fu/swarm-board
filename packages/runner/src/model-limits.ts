@@ -9,6 +9,8 @@ const LIMIT_LINE = /hit your [\w\s-]{0,30}limit|usage limit reached|limit reache
 const MODELS = new Set(["fable", "sonnet", "opus", "haiku"]);
 /** When the reset time cannot be read, try again after this. */
 const FALLBACK_MS = 60 * 60_000;
+/** The longest hold, whatever the line says (Claude Code's longest limit is weekly). Text the agent printed must not hold a model longer. */
+const MAX_HOLD_MS = 7 * 86_400_000;
 
 /** The line of `tail` that says the agent hit a usage limit, if any. */
 export function limitLine(tail: string): string | null {
@@ -49,7 +51,7 @@ export function resetTime(line: string, now: Date): Date {
   const dated = month >= 0;
   let at = Date.UTC(local.getUTCFullYear(), dated ? month : local.getUTCMonth(), dated ? Number(day) : local.getUTCDate(), hour, Number(min ?? 0)) - off;
   while (at <= now.getTime()) at += dated ? 365 * 86_400_000 : 86_400_000;
-  return new Date(at);
+  return new Date(Math.min(at, now.getTime() + MAX_HOLD_MS));
 }
 
 type Limits = Record<string, string>;

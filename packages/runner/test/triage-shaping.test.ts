@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTriage } from "../src/index.ts";
+import { createTriage, isSplitParent } from "../src/index.ts";
 import { world, type World } from "./support.ts";
 
 const KR = "example-company/KR1-1";
@@ -82,17 +82,6 @@ describe("triage: shaping a task around the Initiatives and the agent's reach", 
     ]);
   });
 
-  it("marks a task whose person-judged lines are three or more as a split candidate", async () => {
-    const w = await world();
-    const t = await w.store.createTask(w.org.id, { title: "方針の資料" });
-    judges(w, "方針の資料", verdict({ definition: { ...DEF, humanChecks: ["方針が妥当か", "表現が適切か", "相手に出してよいか"] } }));
-
-    await triage(w);
-
-    expect((await w.store.getTask(t.id))!.labels).toContain("split-candidate");
-    expect(await history(w, t.id)).toContain("分割の候補");
-  });
-
   it("records Opus for implementation and Sonnet for everything else as the pane's model", async () => {
     const w = await world();
     const impl = await w.store.createTask(w.org.id, { title: "runner の不具合を直す" });
@@ -141,21 +130,23 @@ describe("triage: shaping a task around the Initiatives and the agent's reach", 
     expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
   });
 
-  it("proposes sub-tasks for work too big for one pane, without filing them", async () => {
+  it("keeps a task one task even when the reply asks to split it or the person would judge three things", async () => {
     const w = await world();
-    await withInitiatives(w);
     const t = await w.store.createTask(w.org.id, { title: "次の製品の形の設計をする" });
-    const children = [
-      { title: "競合 3 社の比較表", ...DEF },
-      { title: "製品の形の案を 2 つ書く", ...DEF, outcome: "案が 2 つある" },
-    ];
-    judges(w, "次の製品の形", verdict({ size: "split", initiative: KR, children }));
+    const children = [{ title: "競合 3 社の比較表", ...DEF }, { title: "製品の形の案を 2 つ書く", ...DEF }];
+    judges(w, "次の製品の形", verdict({ size: "split", children, definition: { ...DEF, humanChecks: ["方針が妥当か", "表現が適切か", "相手に出してよいか"] } }));
 
     await triage(w);
 
-    const after = (await w.store.getTask(t.id))!;
-    expect(after).toMatchObject({ initiative: KR, labels: ["split-proposed"], children: [] });
-    expect(await history(w, t.id)).toMatch(/分割の案[\s\S]*競合 3 社の比較表[\s\S]*製品の形の案を 2 つ書く/);
-    expect((await w.store.listTasks(w.org.id)).map((x) => x.title)).toEqual(["次の製品の形の設計をする"]);
+    expect((await w.store.getTask(t.id))!).toMatchObject({ labels: [], children: [] });
+    expect(await history(w, t.id)).not.toContain("分割");
+    expect(await w.store.listTasks(w.org.id)).toHaveLength(1);
+  });
+
+  it("does not start a parent that was split before triage stopped splitting", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, { title: "以前に分けた親", labels: ["split-parent"] });
+
+    expect(isSplitParent((await w.store.getTask(t.id))!)).toBe(true);
   });
 });

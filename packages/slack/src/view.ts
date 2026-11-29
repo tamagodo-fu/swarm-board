@@ -9,8 +9,21 @@ export const BODY_LIMIT = 2500;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+/** A long text keeps its head and its end: what comes last must not drop out of sight. */
 function cut(s: string): { text: string; cut: boolean } {
-  return s.length > BODY_LIMIT ? { text: `${s.slice(0, BODY_LIMIT)}…`, cut: true } : { text: s, cut: false };
+  if (s.length <= BODY_LIMIT) return { text: s, cut: false };
+  const half = BODY_LIMIT / 2;
+  return { text: `${s.slice(0, half)}\n… (${s.length - BODY_LIMIT} 文字を省略) …\n${s.slice(-half)}`, cut: true };
+}
+
+/** For text next to a code block: a backtick would close or open one, so it is shown as a look-alike. */
+const unticked = (s: string) => esc(s).replace(/`/g, "ˋ");
+
+/** Only http(s) links, with Slack's link syntax characters encoded. */
+function link(url: string, title: string): string | null {
+  if (!/^https?:\/\//i.test(url)) return null;
+  const safe = url.replace(/[<>|\s]/g, (c) => encodeURIComponent(c));
+  return `<${safe}|${esc(title || url).replace(/\|/g, "｜")}>`;
 }
 
 const section = (text: string): Block => ({ type: "section", text: { type: "mrkdwn", text } });
@@ -88,7 +101,7 @@ function bodyOf(item: InboxItem): { text: string; cut: boolean } {
   if (ask?.kind === "permission") {
     const p = permissionOf(ask);
     const cmd = cut(p.cmd);
-    return { text: `*${esc(p.what)}の許可*\n\`\`\`${esc(cmd.text)}\`\`\`${p.why ? `\n理由: ${esc(p.why)}` : ""}`, cut: cmd.cut };
+    return { text: `*${unticked(p.what)}の許可*\n\`\`\`${unticked(cmd.text)}\`\`\`${p.why ? `\n理由: ${unticked(p.why)}` : ""}`, cut: cmd.cut };
   }
   if (ask) {
     const q = questionOf(ask);
@@ -135,14 +148,17 @@ function buttons(item: InboxItem, key: string): Block[] {
 export function itemMessage(item: InboxItem, key: string, webUrl: string): { text: string; blocks: Block[] } {
   const t = item.task;
   const body = bodyOf(item);
-  const links = t.attachments.map((a) => `<${a.url}|${esc(a.title || a.url)}>`).join(" · ");
+  const links = t.attachments
+    .map((a) => link(a.url, a.title))
+    .filter((l) => l !== null)
+    .join(" · ");
   const open = `<${webUrl}/|画面で開く>`;
   const blocks: Block[] = [
     section(`*${t.identifier}* ${esc(t.title)}`),
     context(esc(waitingFor(item))),
     section(body.text),
     ...(links ? [context(`根拠: ${links}`)] : []),
-    ...(body.cut ? [context(`長いので途中で切りました。続きは ${open}(Mac の上でだけ開けます)${cutPermission(item) ? "。許可は画面で全文を見てから" : ""}`)] : []),
+    ...(body.cut ? [context(`長いので途中を省きました。全文は ${open}(Mac の上でだけ開けます)${cutPermission(item) ? "。許可は画面で全文を見てから" : ""}`)] : []),
     { type: "actions", elements: buttons(item, key) },
   ];
   return { text: `${t.identifier} ${t.title}: ${waitingFor(item)}`, blocks };

@@ -156,3 +156,4 @@ Then stop working on the task. The task moves to In Review.
 - Touch the ledger file (`board.db`) or write to the board's local server. The hook refuses these, and the person's `sb` commands, without asking anyone; do not look for another way round.
 - Edit the definition or the goal.
 - Split the work into many small tasks. One task = one output for one person.
+- File a task without checking `sb tasks list` first. If an open task already covers it, do not file; name that task in your submission instead.

@@ -94,23 +94,20 @@ describe("answer key: what the person's handling says triage should have judged"
     expect(c!.gold.routing?.value).toBe("define");
   });
 
-  it("a just-do the person took back was a define; a turned-down split was one task", async () => {
+  it("a just-do the person took back was a define; an old split proposal counts as one task", async () => {
     const w = await world();
     const gated = await judged(w, "招待を送る", { route: "just-do", routeReason: "明確" });
     expect((await w.store.getTask(gated.id))!.state.name).toBe("Todo");
     await w.store.undo(w.org.id);
-    const split = await judged(w, "大きな仕事", {
-      size: "split",
-      children: [
-        { title: "a", outcome: "a", agentChecks: ["a"], humanChecks: [], deliverableForm: "a" },
-        { title: "b", outcome: "b", agentChecks: ["b"], humanChecks: [], deliverableForm: "b" },
-      ],
-    });
-    await w.store.act(split.id, "archive", { comment: "分けんな" });
+    // The history an earlier triage left when it proposed a split.
+    const split = await judged(w, "大きな仕事", {});
+    const old = (await w.store.listEvents(split.id)).findLast((e) => e.body.startsWith("重要度: "))!;
+    await w.store.comment(split.id, `${old.body}\n分割の案(本人が go したら、この親の子として起票する):`, old.actor);
+    await w.store.act(split.id, "go");
 
     expect((await cases(w, gated.id))[0]!.gold.routing).toMatchObject({ value: "define" });
     const [s] = await cases(w, split.id);
-    expect(s!.triage.size).toBe("split");
+    expect(s!.triage.size).toBe("single");
     expect(s!.gold.size).toMatchObject({ value: "single" });
   });
 

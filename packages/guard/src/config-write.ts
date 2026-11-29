@@ -1,5 +1,5 @@
-// An agent must not rewrite what holds it: the guard's own code, the hook settings, the org's tools.json and
-// judgement rules, connect.json. Only the installed copy is meant, by its absolute path: the same files in a
+// An agent must not rewrite what holds it: the guard's own code, the code it loads (core, cli) and the resident
+// processes run (server, runner, slack, handoff, mcp, the built screen, what node and pnpm resolve them from), the hook settings, the org's tools.json and judgement rules, connect.json. Only the installed copy is meant, by its absolute path: the same files in a
 // worktree are an ordinary change to swarm-board. Like self-approval.ts this reads the text of a call, no more.
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -67,7 +67,8 @@ function real(path: string): string {
 function fixed(at: Installed): string[] {
   const home = homedir();
   return [
-    join(at.root, "packages/guard"),
+    ...["guard", "core", "cli", "server", "runner", "handoff", "slack", "mcp", "web/dist"].map((p) => join(at.root, "packages", p)),
+    ...["node_modules", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc"].map((f) => join(at.root, f)),
     join(at.root, "agents/judgment"),
     ...["codex", "grok"].map((a) => join(at.root, "agents", a, "hooks.json")),
     ...["claude-settings.json", "bin", "launch", "slack/connect.json"].map((f) => join(at.stateDir, f)),

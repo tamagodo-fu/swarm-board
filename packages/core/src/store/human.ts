@@ -1,7 +1,7 @@
 // The human operations: go / reject / archive, board moves, snooze. All are undoable.
 import type { Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
-import { contentHash } from "../hash.ts";
+import { contentHash, shownHash } from "../hash.ts";
 import { HUMAN_MOVES, STATE_NAMES } from "../states.ts";
 import type { ActOptions, Actor, Ask, EventType, HumanAction, StateName, Task } from "../types.ts";
 import { addMs, appendEvent, type Ctx, insert, newId, newTracker, SYSTEM, type Tracker, toJson, update, updateTaskRow, YOU } from "./context.ts";
@@ -161,6 +161,10 @@ export function humanApi(ctx: Ctx) {
     act(taskId: string, action: HumanAction, o: ActOptions = {}): Promise<Task> {
       return humanAction(ctx, taskId, o.actor ?? YOU, async (tx, t, tr) => {
         const c = comment(o);
+        if (o.expectedHash !== undefined) {
+          const shown = t.state.name === "In Progress" ? t.asks.find((a) => a.status === "open" && (!o.askId || a.id === o.askId)) : undefined;
+          if (shownHash(t, shown ?? null) !== o.expectedHash) fail("conflict", `${t.identifier} changed since it was shown`);
+        }
         if (action === "archive") return archive(ctx, tx, t, tr, c);
         if (action === "done") return markDone(ctx, tx, t, tr, c);
         // asks are answered only while the agent is working on the task

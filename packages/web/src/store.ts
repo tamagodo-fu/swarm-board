@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { api, ApiError, type OrgRow, type Pulse, type StartRow } from "./api.ts";
 import { checkMove } from "./board-model.ts";
 import { draftWeeks, type DraftWeek } from "./initiative-model.ts";
-import { pushedIn } from "./chat-cards.ts";
+import { pushedIn, resumedAt } from "./chat-cards.ts";
 import type { Outgoing } from "./chat-model.ts";
 import { kindOf, openAsk, type Col } from "./view.ts";
 
@@ -60,6 +60,8 @@ export const S = {
   seenSeq: null as number | null,
   /** Inbox: where this session's chat with the secretary starts (conversation seq / time), shown under the current item. */
   chatFrom: null as { seq: number; at: string } | null,
+  /** Inbox: the one-at-a-time card sits after the conversation lines up to this time (null: above them all). */
+  flowAt: null as string | null,
   /** The task open in the board's peek panel. */
   cur: null as string | null,
   boardProj: "",
@@ -164,6 +166,9 @@ export async function refresh(): Promise<void> {
   ]);
   if (S.org?.id !== org.id) return; // switched meanwhile
   const cutIn = S.seenSeq === null ? [] : pushedIn(conversation, S.seenSeq);
+  // you asked for the flow again (here, in Slack or in the Chief of Staff's tab): its card, then your line and the answer
+  const back = S.seenSeq === null ? null : resumedAt(conversation, S.seenSeq);
+  if (back) S.flowAt = back;
   S.seenSeq = conversation.at(-1)?.seq ?? 0;
   Object.assign(S, { orgs, tasks, inbox: toHead(cutIn, pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox), initiatives, drafts, projects, pulse, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
   const open = [S.cur, ...S.log.filter((e) => e.w === "card").map((e) => e.task!)].filter((x): x is string => !!x && !!taskById(x));
@@ -192,6 +197,9 @@ export async function showCard(id: string): Promise<void> {
   set({ report: null, chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
 }
 
+/** Brings the one-at-a-time flow to the end of the conversation (after each decision, or from its button). */
+export const resumeFlow = () => set({ flowAt: new Date().toISOString() });
+
 /** `done` is the toast; a function reads it after `run`, when the server's answer says what happened. */
 async function write(run: () => Promise<unknown>, done?: string | (() => string)): Promise<boolean> {
   try {
@@ -219,7 +227,9 @@ export async function act(t: Task, action: HumanAction, comment = "", option?: n
     action === "archive" ? "アーカイブしました" : action === "done" ? "完了済みにしました" : action === "reject" ? "棄却しました。次の手は agent が考えます" : GO_DONE[k ?? "def"]!(!!c, t);
   const ok = await write(() => api.act(t.id, action, { comment: c || undefined, option }), `${msg} · z で元に戻す`);
   const result = msg.replace(/。.*$/, "");
-  if (ok) logLine("done", `${t.identifier} ${t.title} — ${result}${c ? `(「${c}」)` : ""}`, { task: t.id, haste: action === "go" && HASTE.test(c), result });
+  if (!ok) return;
+  logLine("done", `${t.identifier} ${t.title} — ${result}${c ? `(「${c}」)` : ""}`, { task: t.id, haste: action === "go" && HASTE.test(c), result });
+  resumeFlow();
 }
 
 /** What a move did, in the words of the toast. `t` is the task before it. */
@@ -262,7 +272,9 @@ export async function undo(): Promise<void> {
 }
 
 export async function later(t: Task, comment = ""): Promise<void> {
-  if (await write(() => api.later(t.id, comment.trim() || undefined))) logLine("sec", `「${t.title}」は後回しにし、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
+  if (!(await write(() => api.later(t.id, comment.trim() || undefined)))) return;
+  logLine("sec", `「${t.title}」は後回しにし、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
+  resumeFlow();
 }
 
 /** 今すぐ進める: 「今すぐ」 and Urgent, so the runner starts it first on its next tick. */
@@ -281,13 +293,20 @@ export const setInitiative = (t: Task, key: string | null) => write(() => api.se
 export const saveInitiative = (key: string | null, input: InitiativeInput | InitiativePatch) =>
   write(() => (key ? api.updateInitiative(S.org!.key, key, input) : api.createInitiative(S.org!.key, input as InitiativeInput)), key ? "Initiative を直しました" : "Initiative を作りました");
 export const postUpdate = (key: string, input: InitiativeUpdateInput) => write(() => api.postUpdate(S.org!.key, key, input), "更新を投稿しました");
-export const approveDraft = (id: string, edits?: Partial<InitiativeUpdateInput>) => write(() => api.approveDraft(id, edits), "承認しました");
-export const rejectDraft = (id: string, comment?: string) => write(() => api.rejectDraft(id, comment), "棄却しました");
+const decided = async (done: Promise<boolean>) => {
+  const ok = await done;
+  if (ok) resumeFlow();
+  return ok;
+};
+export const approveDraft = (id: string, edits?: Partial<InitiativeUpdateInput>) => decided(write(() => api.approveDraft(id, edits), "承認しました"));
+export const rejectDraft = (id: string, comment?: string) => decided(write(() => api.rejectDraft(id, comment), "棄却しました"));
 export const approveDrafts = (ids: string[]) =>
-  write(async () => {
-    // one at a time: each approval records what changed since the one before it
-    for (const id of ids) await api.approveDraft(id);
-  }, `${ids.length} 件を承認しました`);
+  decided(
+    write(async () => {
+      // one at a time: each approval records what changed since the one before it
+      for (const id of ids) await api.approveDraft(id);
+    }, `${ids.length} 件を承認しました`),
+  );
 
 export async function send(to: string, body: string, label: string): Promise<boolean> {
   if (!S.org) return false;
@@ -321,7 +340,7 @@ export async function createTask(input: { title: string; url: string; project: s
 export async function switchOrg(id: string): Promise<void> {
   const o = S.orgs.find((x) => x.id === id);
   if (!o) return;
-  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, seenSeq: null });
+  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, flowAt: null, seenSeq: null });
   await refresh();
   toast(`${o.name} に切り替えました`);
 }

@@ -1,5 +1,5 @@
 // The runner: on each tick, returns expired tasks to Todo and starts claimable ones in herdr panes.
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
@@ -12,8 +12,9 @@ import { relayLateAnswers } from "./late-answers.ts";
 import { heldUntil } from "./model-limits.ts";
 import { choosePaneModel, launchedLine, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
 import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from "./pane-watch.ts";
+import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { DEFAULT_AGENTS, launchFor } from "./profiles.ts";
-import { isSplitParent } from "./split.ts";
+import { isSplitParent } from "./shape.ts";
 import { recordRunOutputs } from "./run-outputs.ts";
 import { handoverLines } from "./handover-prompt.ts";
 import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
@@ -207,12 +208,14 @@ export function createRunner(opts: RunnerOptions) {
   async function start(org: Org, task: Task, agent: string, cwd: string, model: PaneModelChoice | null): Promise<Started> {
     const claim: ClaimResult = await store.claimTask(task.id, { agent });
     let place: HerdrPlace | null = null;
+    const varsFile = join(opts.stateDir, "launch", `${claim.run.id}.vars.sh`);
     try {
       const vars: Record<string, string> = { ...orgVars(org), SWARM_BOARD_TASK: task.id, SWARM_BOARD_RUN: claim.run.id, SWARM_BOARD_AGENT: agent };
       if (opts.slackAutoSend) vars.SWARM_BOARD_SLACK_AUTO_SEND = "1";
       if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
+      const { open, secret } = splitSecrets(vars);
       await closeEarlierTabs(herdr, opts.stateDir, task, alert);
-      place = await openTab(task, cwd, vars);
+      place = await openTab(task, cwd, open);
       rememberTab(opts.stateDir, { tab: place.tab, taskId: task.id, runId: claim.run.id });
       const events = await store.listEvents(task.id);
       const launch = launchFor(agent, {
@@ -234,7 +237,7 @@ export function createRunner(opts: RunnerOptions) {
           slackReplies: slackRepliesSinceSubmission(events),
         }),
         claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")),
-        vars,
+        vars: open,
         model: model?.model,
         effort: model?.effort,
       });
@@ -244,10 +247,11 @@ export function createRunner(opts: RunnerOptions) {
       const script = join(opts.stateDir, "launch", `${claim.run.id}.sh`);
       mkdirSync(join(opts.stateDir, "launch"), { recursive: true });
       writeFileSync(script, `${launch.command}\n`, { mode: 0o700 });
-      await herdr.runInPane(place.pane, `sh '${script}'`);
+      await herdr.runInPane(place.pane, paneCommand(script, secret, varsFile));
       await keepSecretaryTab(org, place.workspace);
       return { task: task.identifier, agent, ...place, sessionId: launch.sessionId };
     } catch (err) {
+      rmSync(varsFile, { force: true });
       // Only this launch's own lease: if it already lapsed, the launch error is still what gets reported.
       await store.releaseLease(task.id, agent, "launch_failed", { runId: claim.run.id }).catch(() => undefined);
       if (place) {

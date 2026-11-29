@@ -1,6 +1,6 @@
 // The task's peek (経緯): properties, what it asks of you, its history, and what you can do.
 // Same component in the Inbox reading pane and the board's right panel.
-import type { Task, TaskEvent } from "@swarm-board/core/types";
+import type { Task } from "@swarm-board/core/types";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -172,22 +172,16 @@ export function AskBody({ t, isLead = false }: { t: Task; isLead?: boolean }) {
   );
 }
 
-/** A split's children, drafted by triage into the history (shown until you go the parent). */
-const splitDraft = (t: Task, events: TaskEvent[]) =>
-  t.labels.includes("split-proposed") ? [...events].reverse().find((e) => e.type === "comment" && e.body.startsWith("分割の案"))?.body : undefined;
-
 function Body({ t }: { t: Task }) {
   const k = kindOf(t);
   const events = S.events.get(t.id) ?? [];
   const def = t.definition ? <Sec key="d" title="output の定義"><DefinitionList t={t} /></Sec> : null;
   const out = t.output ? <Sec key="o" title="output(届く形のまま)"><OutputCard t={t} /></Sec> : null;
   const prem = t.premises.length ? <Sec key="p" title="agent が置いた前提"><VStack gap={0.5}>{t.premises.map((p, i) => <Text key={i}>・{p}</Text>)}</VStack></Sec> : null;
-  const split = splitDraft(t, events);
   const parts = k === "ask" ? [<AskBody key="a" t={t} />, def, prem] : k === "rev" ? [out, def, prem] : [def, out, prem];
   return (
     <>
       {parts}
-      {split ? <Sec title="分割の子の案(go すると子として起票される)"><Text textWrap="pretty">{split}</Text></Sec> : null}
       <Sec title="このタスクの経緯">
         <VStack gap={2}>
           {historyLines(events).map(({ e, text, head }) => (

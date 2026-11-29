@@ -15,4 +15,3 @@ used-by: triage の 3 番(定義が要る時だけ読む)と skill swarm-board-d
   - If an experiment can settle a choice → the agent tries the options and recommends one from what it observed.
   - If it is a small chore → 1-2 checks.
 - humanChecks: only preferences or policy no experiment can settle (is the direction right, may it go to that person); at most 2.
-- If the person would judge 3+ things → "split".

@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readStartQueue, startLine, startStatus } from "@swarm-board/cli";
-import { SwarmBoardError, type HumanAction, type InboxItem, type Org, type Store } from "@swarm-board/core";
+import { shownHash, SwarmBoardError, type HumanAction, type InboxItem, type Org, type Store } from "@swarm-board/core";
 import type { SlackClient } from "./client.ts";
 import { choiceLabel, choiceMessage, commentModal, doneMessage, itemMessage, noteMessage, questionOf, refusedNote } from "./view.ts";
 
@@ -16,7 +16,7 @@ export interface SlackInboxOptions {
   /** Org key or id. */
   org: string;
   client: SlackClient;
-  /** The only Slack user who may act (U…). Messages go only to the DM with this user. */
+  /** The only Slack user who may act (U… or W…). Messages go only to the DM with this user. */
   user: string;
   /** Where the bot remembers the message on screen (survives restarts). The secretary's order is read from here too. */
   stateDir: string;
@@ -120,7 +120,11 @@ function labelFor(item: InboxItem, op: Op): string {
 /** Sync at least this often even when the ledger is quiet. */
 const RESYNC_MS = 60_000;
 
-const itemKey = (i: InboxItem) => `${i.task.id}:${i.kind}:${i.ask?.id ?? ""}`;
+/**
+ * Identifies exactly what a message showed. A button carries it, and a click acts only while the item still has
+ * the same key: a changed output, definition or ask makes the old message stale.
+ */
+const itemKey = (i: InboxItem) => `${i.task.id}:${i.kind}:${i.ask?.id ?? ""}:${shownHash(i.task, i.ask)}`;
 
 export function createSlackInbox(opts: SlackInboxOptions) {
   const { store, client } = opts;
@@ -253,9 +257,11 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     let state = await followStart(o, await relaySecretary(o, load(o)));
     const items = await queue(o);
     if (state.shown) {
-      if (items.some((i) => itemKey(i) === state.shown!.key)) return save(o, state);
-      // Handled on the screen: the ledger's undo now points at that action, so 元に戻す leaves the DM.
-      state = await markDone(o, state, state.shown, "画面で処理済み", false);
+      const shown = state.shown;
+      if (items.some((i) => itemKey(i) === shown.key)) return save(o, state);
+      const changed = items.some((i) => i.task.id === shown.taskId);
+      // Handled on the screen, or changed: the ledger's undo may now point elsewhere, so 元に戻す leaves the DM.
+      state = await markDone(o, state, shown, changed ? "内容が変わったので出し直します" : "画面で処理済み", false);
       if (state.lastDone) state = await dropUndo(state);
     }
     const item = items[0];
@@ -268,16 +274,28 @@ export function createSlackInbox(opts: SlackInboxOptions) {
   /** Writes the action to the ledger. False when the ledger refused it (the item stays, with a note). */
   async function apply(o: Org, state: State, op: Op, opts2: { comment?: string } = {}): Promise<boolean> {
     const m = state.shown!;
-    const item = (await store.inboxQueue(o.id)).find((i) => itemKey(i) === m.key);
-    const label = item ? labelFor(item, op) : op.label;
+    const current = async () => (await store.inboxQueue(o.id)).find((i) => itemKey(i) === m.key);
+    /** What the owner saw is no longer what waits: do nothing, and show what waits now. */
+    const stale = async () => {
+      log(`[${o.key}] ${m.identifier}: ${op.label} refused (changed since shown)`);
+      await syncNow();
+      return false;
+    };
+    const item = await current();
+    if (!item) return stale();
+    const label = labelFor(item, op);
     try {
       if (op.action === "later") await store.snooze(m.taskId, new Date(now().getTime() + laterMs).toISOString());
-      else await store.act(m.taskId, op.action, { comment: opts2.comment, option: "option" in op ? op.option : undefined, askId: m.key.split(":")[2] || undefined });
+      else {
+        const [, , askId, expectedHash] = m.key.split(":");
+        await store.act(m.taskId, op.action, { comment: opts2.comment, option: "option" in op ? op.option : undefined, askId: askId || undefined, expectedHash });
+      }
       // the comment also stays on the task as the person's comment, like on the screen
       const said = opts2.comment?.trim();
       if (said) await store.comment(m.taskId, said, { kind: "human", name: "you" });
     } catch (err) {
-      if (!(err instanceof SwarmBoardError) || !item) throw err;
+      if (!(err instanceof SwarmBoardError)) throw err;
+      if (!(await current())) return stale();
       log(`[${o.key}] ${m.identifier}: ${label} refused (${err.code})`);
       const msg = itemMessage(item, m.key, opts.webUrl);
       await client.chat.update({ channel: m.channel, ts: m.ts, text: msg.text, blocks: [...msg.blocks, refusedNote(label, err.message)] });
@@ -327,7 +345,10 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     if (a.action_id === "sb_csecretary") return toSecretary(o, state, p.text, { id: a.value, p });
     const action = CHOICES[a.action_id]!;
     const item = state.shown?.key === p.itemKey ? (await store.inboxQueue(o.id)).find((i) => itemKey(i) === p.itemKey) : undefined;
-    if (!item) return log(`stale choice ${a.action_id} ignored`);
+    if (!item) {
+      log(`stale choice ${a.action_id} ignored`);
+      return syncNow();
+    }
     const label = choiceLabel(item, a.action_id);
     if (!(await apply(o, state, { action, label, exact: true }, { comment: p.text }))) return;
     await client.chat.update({ channel: p.channel, ts: p.ts, ...noteMessage(`済: ${label}「${p.text}」`) });

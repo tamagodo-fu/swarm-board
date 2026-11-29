@@ -1,6 +1,7 @@
 // Inbox (table-inbox): the conversation on the left, the list of what waits on you on the right.
 // A task picked in the list puts its card into the conversation.
 // The secretary shows one item at a time (the current one), with the conversation and the compose box under it.
+// Once you decide something, or ask for the flow again, the current item moves to the end of the conversation.
 import type { InboxItem, Task } from "@swarm-board/core/types";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
@@ -24,7 +25,7 @@ import { Compose } from "./compose.tsx";
 import { KindBadge } from "./detail.tsx";
 import { draftWeeks } from "./initiative-model.ts";
 import { ReportCard, reportTitle } from "./report.tsx";
-import { currentItem, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
+import { currentItem, resumeFlow, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
 import { CardTitle, ItemCard, openInBoard } from "./item-card.tsx";
 import { StartNote } from "./start.tsx";
 import { age, agentOf, attention, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, splitHistory, stampJst, stateLabel, who } from "./view.ts";
@@ -70,7 +71,7 @@ function Queue() {
     <VStack gap={4}>
       <List density="compact" header={head("あなた待ち", S.inbox.length + reports.length)}>
         {reports.map((r) => (
-          <ListItem key={r.week} itemKey={r.week} isSelected={report?.week === r.week} onClick={() => set({ report: r.week })} label={reportTitle(r.week)} description={`${r.drafts.length} 件の下書き`} {...tid("report-row")} />
+          <ListItem key={r.week} itemKey={r.week} isSelected={report?.week === r.week} onClick={() => set({ report: r.week, flowAt: new Date().toISOString() })} label={reportTitle(r.week)} description={`${r.drafts.length} 件の下書き`} {...tid("report-row")} />
         ))}
         {S.inbox.map((i) => <Row key={`${i.task.id}-${i.kind}`} t={i.task} testid="inbox-row" isCurrent={i === cur && !report} snoozed={i.snoozed} />)}
       </List>
@@ -256,10 +257,25 @@ function Conversation() {
   // Focus: the last few lines stay open; the rest fold up by day, to open when needed.
   const history = splitHistory(before, RECENT);
   const cards = cardsByLine<FeedLine>(chat, (r, l) => !!cardOf(r, l)).map((refs, n) => refs.map((r) => cardOf(r, chat[n]!)!));
-  // The head of the flow already has its card in the conversation: it is not shown twice.
-  const inTalk = cards.flat().some((c) => c.item && c.item === cur);
+  // The lines from here on are under the current item.
+  const { flowAt } = S;
+  const after = flowAt ? chat.findIndex((l) => l.at > flowAt) : 0;
+  const split = after < 0 ? chat.length : after;
+  // The head of the flow has its card in the conversation under its place: it is not shown twice. A card of it
+  // further up is dropped instead, so that the head is where the flow is.
+  const inTalk = cards.slice(split).flat().some((c) => c.item && c.item === cur);
+  const slot = report ? <ReportCard report={report} /> : !cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard key={`${cur.task.id}-${cur.kind}`} i={cur} />;
+  // one flat keyed list: a line keeps its card (and a half-typed comment) when the current item moves past it
+  const rows = chat.map((e, n) => (
+    <Fragment key={`c${n}`}>
+      <Line e={e} now={now} />
+      {cards[n]!.filter((c) => report || inTalk || !c.item || c.item !== cur).map((c) => <ChatCard key={c.t.id} c={c} />)}
+    </Fragment>
+  ));
+  rows.splice(split, 0, <Fragment key="flow">{slot}</Fragment>);
   // The conversation stays at its end; a card taller than the pane that ends it is read from its title.
-  const endsInCard = !since && (!chat.length || !!cards.at(-1)?.length);
+  const slotEnds = split === chat.length && (!!report || (!!cur && !inTalk));
+  const endsInCard = !since && (!chat.length || slotEnds || !!cards.at(-1)?.length);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -267,7 +283,7 @@ function Conversation() {
     const last = endsInCard ? [...el.querySelectorAll('[data-testid="current"], [data-testid="report"], [data-testid="chat-card"]')].at(-1) : undefined;
     const above = last ? el.getBoundingClientRect().top - last.getBoundingClientRect().top : 0;
     if (above > 0) el.scrollTop -= above;
-  }, [before.length, chat.length, since, cur?.task.id, report?.week, S.log.at(-1)?.at]);
+  }, [before.length, chat.length, since, cur?.task.id, report?.week, S.log.at(-1)?.at, flowAt]);
   return (
     <Layout
       height="fill"
@@ -281,18 +297,15 @@ function Conversation() {
               </Collapsible>
             ))}
             {history.recent.map((e, n) => <Line key={`r${n}`} e={e} now={now} />)}
-            {report ? <ReportCard report={report} /> : !cur ? <Text color="secondary">今あなたに要るものはありません。agent が進めています。</Text> : inTalk ? null : <ItemCard key={`${cur.task.id}-${cur.kind}`} i={cur} />}
-            {chat.length ? (
-              <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="Chief of Staff との会話" {...tid("chat")}>
-                {chat.map((e, n) => (
-                  <Fragment key={`c${n}`}>
-                    <Line e={e} now={now} />
-                    {cards[n]!.map((c) => <ChatCard key={c.t.id} c={c} />)}
-                  </Fragment>
-                ))}
-                {since ? <Waiting /> : null}
-              </ChatMessageList>
-            ) : null}
+            <ChatMessageList align="top" gap={3} isStreaming={!!since} aria-label="Chief of Staff との会話" {...tid("chat")}>
+              {rows}
+              {since ? <Waiting /> : null}
+              {!report && cur && !inTalk && split < chat.length ? (
+                <HStack hAlign="center">
+                  <Button size="sm" label={`次の判断に戻る(あと ${S.inbox.length} 件)`} onClick={() => resumeFlow()} />
+                </HStack>
+              ) : null}
+            </ChatMessageList>
           </VStack>
         </LayoutContent>
       }

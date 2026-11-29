@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { shownHash } from "../src/hash.ts";
 import type { Store } from "../src/types.ts";
 import { ATT, backends, fakeClock } from "./support/backends.ts";
 
@@ -176,5 +177,23 @@ describe.each(backends)("review, grants and effects ($name)", (b) => {
       reason: "content_changed",
     });
     expect((await s.listGrants(t.id)).map((g) => g.sourceAskId)).toEqual([ask.id]);
+  });
+});
+
+describe.each(backends)("act with the hash of what was shown ($name)", (b) => {
+  const it_ = b.skip ? it.skip : it;
+
+  it_("acts while the task still shows the same, and refuses once it changed", async () => {
+    const s = await b.open();
+    const { t } = await inReview(s, { output: { body: "v1" } });
+    const before = (await s.getTask(t.id))!;
+    const seen = shownHash(before, null);
+    await s.updateTask(t.id, { title: "renamed" });
+
+    await expect(s.act(t.id, "go", { expectedHash: seen })).rejects.toMatchObject({ code: "conflict" });
+    expect((await s.getTask(t.id))!.state.name).toBe("In Review");
+
+    const now = (await s.getTask(t.id))!;
+    expect((await s.act(t.id, "go", { expectedHash: shownHash(now, null) })).state.name).toBe("Done");
   });
 });

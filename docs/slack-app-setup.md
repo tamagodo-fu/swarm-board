@@ -56,7 +56,7 @@ DM の入力欄は書ける形にした(`messages_tab_read_only_enabled: false`)
 
 ## 3. 自分の Slack user ID を調べる
 
-Slack で自分のプロフィールを開き、「⋯」→「メンバー ID をコピー」を押す。`U` で始まる値が **SWARM_BOARD_SLACK_USER** になる。DM に出す Org のキー(例: `EXAMPLE`)が **SWARM_BOARD_SLACK_ORG** になる。bot はこの 1 人の操作だけを受け付け、ほかの人のボタンは無視してログに残す。
+Slack で自分のプロフィールを開き、「⋯」→「メンバー ID をコピー」を押す。`U` か `W`(Enterprise Grid の場合)で始まる値が **SWARM_BOARD_SLACK_USER** になる。DM に出す Org のキー(例: `EXAMPLE`)が **SWARM_BOARD_SLACK_ORG** になる。bot はこの 1 人の操作だけを受け付け、ほかの人のボタンは無視してログに残す。
 
 ## 4. Mac にトークンを置く
 

@@ -173,6 +173,24 @@ describe("a permission ask", () => {
   });
 });
 
+describe("a task from before triage stopped splitting", () => {
+  it("names the parent as a parent, and shows no draft of children", async () => {
+    await start(async (s) => {
+      const org = await s.createOrg({ key: "EX", name: "Example" });
+      const parent = await s.createTask(org.id, { title: "親の仕事", state: "Backlog" });
+      const def = { outcome: "一覧がある", acceptance: ["全件がある"], deliverableForm: "表 1 つ" };
+      const t = await s.createTask(org.id, { title: "子の仕事", parentId: parent.id, labels: ["split-proposed"], definition: def });
+      await s.comment(t.id, "分割の案(本人が go したら、この親の子として起票する):\n- 下書き", { kind: "system", name: "triage" });
+    });
+
+    expect(await text()).toContain("EX-1 の子タスク");
+    await press("経緯を開く");
+
+    await h.page.getByText("このタスクの経緯").waitFor();
+    expect(await h.page.getByText("分割の子の案").count()).toBe(0);
+  });
+});
+
 describe("the weekly report", () => {
   it("folds a long draft until you open it", async () => {
     h = await open(async (s) => {

@@ -2,6 +2,7 @@
 // feedback on swarm-board itself ("stop splitting tasks, fix the skill"). Those become tasks an agent starts on.
 import { basename, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { handoverLines } from "../src/handover-prompt.ts";
 import { createCommentOrders, createRunner } from "../src/index.ts";
 import { mkProject, world, type World } from "./support.ts";
 
@@ -84,5 +85,33 @@ describe("comment orders: instructions in archive and reject comments", () => {
 
     expect(await ordersFor(w).tick()).toEqual([]);
     expect(w.fakes.calls("claude")).toHaveLength(0);
+  });
+
+  it("adds an order an open task already covers to that task instead of filing, and its next agent reads it", async () => {
+    const w = await world();
+    const open = await w.todo({ title: "triage でタスクを分割しない", project: REPO_NAME });
+    const t = await w.store.createTask(w.org.id, { title: "Board 資料用の OKR サマリ", attachments: SOURCE });
+    await w.store.act(t.id, "archive", { comment: "分けんな" });
+    judgeSays(w, [{ kind: "system", title: "triage で分割しない", instruction: "分割しない", existing: open.identifier }]);
+
+    expect(await ordersFor(w).tick()).toEqual([]);
+
+    expect(await w.store.listTasks(w.org.id)).toHaveLength(1);
+    expect(w.fakes.calls("claude")[0]!.args.join(" ")).toContain(open.title);
+    expect(handoverLines(await w.store.listEvents(open.id)).join("\n")).toContain("分けんな");
+    expect((await w.store.getTask(open.id))!.relations.map((r) => r.identifier)).toContain(t.identifier);
+    expect((await w.store.listEvents(t.id)).map((e) => e.body).join("\n")).toContain(`${open.identifier} と重なる`);
+  });
+
+  it.each(["archived", "still in Triage", "in another project than swarm-board"])("files as usual when the task named as covering it is %s", async (why) => {
+    const w = await world();
+    const named = await w.store.createTask(w.org.id, { title: "分割しない", project: REPO_NAME, attachments: SOURCE });
+    if (why === "archived") await w.store.act(named.id, "archive");
+    const existing = why.startsWith("in another") ? (await w.todo()).identifier : named.identifier;
+    const t = await w.store.createTask(w.org.id, { title: "x", attachments: SOURCE });
+    await w.store.act(t.id, "archive", { comment: "分けんな" });
+    judgeSays(w, [{ kind: "system", title: "分割しない", instruction: "分割しない", existing }]);
+
+    expect(await ordersFor(w).tick()).toHaveLength(1);
   });
 });

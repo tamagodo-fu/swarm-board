@@ -3,12 +3,11 @@
 import { loadOrgJudgment } from "./judgment-skill.ts";
 import { initiativeKeyOf, type Actor, type Definition, type Priority, type Store, type Task, type TaskEvent } from "@swarm-board/core";
 import { PROPOSAL_LABEL } from "@swarm-board/cli";
-import { isSplitParent } from "./split.ts";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { parseJsonReply } from "./llm.ts";
 import { openInitiatives, triagePrompt } from "./triage-prompt.ts";
-import { humanLines, LABELS, MAX_HUMAN_LINES, paneLines, parseDefinition, parseShape, saveSplit, splitLines, type Shape } from "./shape.ts";
+import { humanLines, isSplitParent, LABELS, MAX_HUMAN_LINES, paneLines, parseDefinition, parseShape, type Shape } from "./shape.ts";
 
 export interface TriageOptions {
   store: Store;
@@ -131,7 +130,7 @@ export function createTriage(opts: TriageOptions) {
     // No tools at all: the task text comes from outside (Slack, mail, an external tracker) and must not steer the model into reading files.
     const keys = openInitiatives(initiatives).map((i) => i.key);
     const ask = (model?: string) => claudeOnce(prompt, { env: opts.env, cwd: opts.stateDir, tools: [], allowedTools: [], noMcp: true, model });
-    // A small model drops fields of the long reply for large tasks (splits); the retry goes to a larger model.
+    // A small model drops fields of the long reply for large tasks; the retry goes to a larger model.
     const v = await ask(opts.model)
       .then((text) => parseVerdict(text, needsDefinition, keys))
       .catch(async () => parseVerdict(await ask(RETRY_MODEL), needsDefinition, keys));
@@ -152,12 +151,7 @@ export function createTriage(opts: TriageOptions) {
     if (dryRun) return judged;
     const definition = needsDefinition ? v.definition : task.definition;
     const bundled = shape.size === "batch" && priority >= 3;
-    const candidate = shape.size !== "split" && humanLines(definition) > MAX_HUMAN_LINES;
-    const add = [
-      ...(bundled ? [LABELS.bundleOf(shape.batchKind!)] : []),
-      ...(shape.size === "split" ? [LABELS.splitProposed] : []),
-      ...(candidate ? [LABELS.splitCandidate] : []),
-    ].filter((l) => !task.labels.includes(l));
+    const add = bundled && !task.labels.includes(LABELS.bundleOf(shape.batchKind!)) ? [LABELS.bundleOf(shape.batchKind!)] : [];
     await store.updateTask(
       task.id,
       {
@@ -168,18 +162,15 @@ export function createTriage(opts: TriageOptions) {
       },
       TRIAGE,
     );
-    if (shape.size === "split") saveSplit(opts.stateDir, task.id, shape.children);
     const lines = [
       `重要度: ${LABEL[priority]} — ${v.reason}${capped ? `(Initiative なしで、期限も迫らず社外・役員も待っていないので ${LABEL[v.priority]} ではなく Medium)` : ""}`,
       initiative ? `Initiative: ${initiative}` : "Initiative なし(雑務)",
-      ...(candidate ? [`人が判断する行が ${MAX_HUMAN_LINES + 1} 行以上あるので、分割の候補`] : []),
-      ...(shape.size === "split" ? [splitLines(shape.children)] : []),
     ];
     for (const line of paneLines(shape)) await store.comment(task.id, line, TRIAGE);
     const park = !!toBacklog && task.state.name !== "Backlog" && !putBackByPerson(await store.listEvents(task.id));
     if (park) await store.move(task.id, "Backlog", { comment: `${lines.join("\n")}\n(${toBacklog})`, actor: TRIAGE });
     else await store.comment(task.id, lines.join("\n"), TRIAGE);
-    const plain = !toBacklog && !bundled && !candidate && shape.size === "single";
+    const plain = !toBacklog && !bundled && shape.size === "single" && humanLines(definition) <= MAX_HUMAN_LINES;
     if (plain && task.state.name === "Triage" && !redraft && v.route === "just-do") await gate(task, v.routeReason);
     return judged;
   }
