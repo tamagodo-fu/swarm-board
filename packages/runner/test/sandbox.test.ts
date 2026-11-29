@@ -211,7 +211,7 @@ describe("confined panes for tasks an intake filed", () => {
     await s.runner.tick();
 
     expect(s.settings().permissions.deny).toEqual(
-      expect.arrayContaining(["**/.claude/**", "**/.mcp.json", "**/.vscode/**", "**/.codex/**", "**/.grok/**"].map((p) => `Edit(/${s.app}/${p})`)),
+      expect.arrayContaining(["**/.claude/**", "**/.mcp.json", "**/.vscode/**", "**/.codex/**", "**/.grok/**", "**/.husky/**", "**/.githooks/**", "**/.envrc"].map((p) => `Edit(/${s.app}/${p})`)),
     );
   });
 

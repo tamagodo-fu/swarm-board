@@ -22,10 +22,11 @@ const INSTALL = fileURLToPath(new URL("../../..", import.meta.url));
 const CLIENT = fileURLToPath(new URL("./pane-sb.mjs", import.meta.url));
 /** What the pane may use. Nothing that reaches out or starts another agent: those run outside the sandbox. */
 const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,AskUserQuestion";
-/** In the working folder, what a later, unconfined program or agent would run or follow. */
+/** In the working folder, what a later, unconfined program or agent would run or follow on its own. Claude Code
+ * applies these Edit rules to shell commands too (checked with the real one). */
 const PROTECTED = [
   ".git", "**/.git", "**/.git/**",
-  ...[".claude/**", ".codex/**", ".grok/**", ".vscode/**", ".mcp.json"].flatMap((p) => [p, `**/${p}`]),
+  ...[".claude/**", ".codex/**", ".grok/**", ".vscode/**", ".husky/**", ".githooks/**", ".mcp.json", ".envrc"].flatMap((p) => [p, `**/${p}`]),
   "**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md",
 ];
 /** A host name with a real top-level domain: no IP address, no loopback name, no port, no bare `*`. */
