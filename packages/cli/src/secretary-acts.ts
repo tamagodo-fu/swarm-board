@@ -18,7 +18,7 @@ export const FROM_SECRETARY_LABEL = "from-secretary";
 const YOU = { kind: "human", name: "you" } as const;
 const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
-/** The words name the task as a whole token: "DEN-17" does not name DEN-1. */
+/** The words name the task as a whole token: "EX-17" does not name EX-1. */
 function names(words: string, identifier: string): boolean {
   const id = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(^|[^A-Za-z0-9-])${id}(?![0-9])`, "i").test(words);

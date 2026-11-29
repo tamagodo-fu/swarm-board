@@ -160,7 +160,7 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
   });
 
-  it("does not take DEN-17 for DEN-1, nor reach Todo through On Hold without naming the task", async () => {
+  it("does not take EX-17 for EX-1, nor reach Todo through On Hold without naming the task", async () => {
     const c = call("EX-12 は保留、そのあと進めて");
     const { store, org, sb } = await board(c.env);
     await store.createTask(org.id, ready);

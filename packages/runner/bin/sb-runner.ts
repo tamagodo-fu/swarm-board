@@ -9,10 +9,10 @@
 //   sb-runner [--org EX]... --reshape [--dry-run] [--limit N] [--only EX-1,EX-2]
 //                                        shape every Triage / Backlog task once (size, Initiative, acceptance, priority,
 //                                        pane model), then exit; --dry-run only prints what it would do
-//   sb-runner [--org DEN]... --judgment-eval [--days 28] [--model haiku] [--skill DIR] [--label current]
+//   sb-runner [--org EX]... --judgment-eval [--days 28] [--model haiku] [--skill DIR] [--label current]
 //                                        judge the last days' answer key again with the judgement skill, save the
 //                                        scores under <state>/judgment/evals/<org>/, print them, then exit
-//   sb-runner [--org DEN]... --judgment-propose [--skill DIR]
+//   sb-runner [--org EX]... --judgment-propose [--skill DIR]
 //                                        one round of the weekly improvement without filing the task: score the skill,
 //                                        have a rewrite made and scored, print both, then exit
 //

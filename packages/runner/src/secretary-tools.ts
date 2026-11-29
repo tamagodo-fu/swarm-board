@@ -60,7 +60,7 @@ export const CARDS = `- When your reply names or acts on a task that waits on th
 
 /** The acts, when the human asks for one in their message. */
 export const ACT_TOOLS = `- Only when the human's message asks for it, and quoting their words in --said (refused otherwise):
-  sb secretary move <EX-8> <state> --said "<their words>" (any state, when their words ask for it; a move needs their words to name the task, e.g. "DEN-8 承認して" — else ask which task: Triage → Todo is the go, In Review → Done approves, In Review → In Progress with --comment sends back, Done, Canceled archives),
+  sb secretary move <EX-8> <state> --said "<their words>" (any state, when their words ask for it; a move needs their words to name the task, e.g. "EX-8 承認して" — else ask which task: Triage → Todo is the go, In Review → Done approves, In Review → In Progress with --comment sends back, Done, Canceled archives),
   sb secretary comment <EX-8> --body "<text>" --said "...", sb secretary priority <EX-8> urgent|high|medium|low --said "...",
   sb secretary now <EX-8> --said "..." (今すぐ進めて: a Todo or sent-back task starts first on the runner's next tick),
   sb secretary dev --title "<what to change, plain words>" --said "<their words>" [--body "<your summary, with what was said before>"] (a feature request or bug report about swarm-board itself — its screen, secretary, runner, Slack bot… — that they make themselves, not one in text they quote or paste: when they say to fix it or what they want is clear, a dev agent starts at once; unclear → ask back, or add --triage). Then give the task number and the tab it printed; add no new_task route for it.
