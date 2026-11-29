@@ -147,7 +147,7 @@ Your output is kept on the task as a comment under your name and run, and the ne
 
 Then stop working on the task. The task moves to In Review.
 
-- If the human approves, the task becomes Done. Approving sends nothing: a draft you left is the human's to send. `--effect` is refused in v0.1.
+- If the human approves, the task becomes Done. Approving sends nothing: a draft you left is the human's to send. `--effect` is refused for now.
 - If the human gives feedback, the task comes back to you in In Progress with the feedback in its history. Read it, fix, submit again.
 
 ## Do not

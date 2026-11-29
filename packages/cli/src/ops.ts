@@ -178,7 +178,7 @@ export async function heartbeat(ctx: OpsContext, task: string, agent: string, tt
 }
 
 export const NO_EFFECTS =
-  "v0.1 では外への送信を swarm-board が代わりに実行しません(effect は使えません)。下書きを残すか、sb ask --kind permission で許可を取ってから自分で送ってください";
+  "今の swarm-board は外への送信を swarm-board が代わりに実行しません(effect は使えません)。下書きを残すか、sb ask --kind permission で許可を取ってから自分で送ってください";
 
 /**
  * Hands the output in and keeps it on the task as the agent's comment (named after the run), so a later agent can take over.

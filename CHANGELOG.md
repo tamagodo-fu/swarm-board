@@ -1,0 +1,51 @@
+# 変更履歴
+
+version は [Semantic Versioning](https://semver.org/lang/ja/) に従います。1.0 になるまでは、DB の表の形・設定・skill の名前が変わる時に minor を、不具合の直しだけの時に patch を上げます。
+
+## 0.2.0(2026-11-29)
+
+### 設定と運用で対応が要る変更
+
+- **Goals は Initiatives になりました。** DB の migration `004` が、Goal を Initiative に、タスクの `goal_key` を `initiative_key` に移します。`sb goals` は無くなり、`sb initiatives` になりました。設定の `goals` は `initiatives.import.command`(外の取り込みスクリプト)に、`oneonone.goal` は無くなりました。
+- **タスクを進める agent 用の skill の名前が `swarm-board-work` になりました。** `SWARM_BOARD_AGENT_GUIDE` と、`~/.claude/skills`・`~/.agents/skills` の symlink を張り直してください(`swarm-board-setup` の skill に手順があります)。
+- **1:1 の準備の機能を外しました。** 設定に `oneonone` が残っていても動きますが、起動時に警告が 1 行出ます。
+- **送信は、止める代わりに本人の許可を取って agent が送るようになりました。** 下の「送信の許可」を読んでください。
+
+### Initiatives と Pulse
+
+- Linear の Initiatives に倣った Initiative を足しました。名前・説明・Owner・状態・目標日・親子の入れ子を持ち、Project とタスクをまとめます。外の取り込み(`initiatives.import.command`)で入れたものは、画面では編集しません。
+- 毎週日曜 18 時に、Chief of Staff が Initiative ごとの weekly report の下書きを作ります。Inbox で一括承認・個別の編集・コメント付きの却下ができ、承認した更新は蓄積されます。
+- Summary を Pulse に置き換えました。更新の流れ、健康度の一覧(2 週間更新が無いものは灰色)、7 日の完了の推移を出します。
+
+### 判断の skill と改善の loop
+
+- 定義と優先度の判断を、単独で呼べる skill `swarm-board-define`・`swarm-board-prioritize` にしました。規則の正本は `agents/judgment/` のままで、`sb judgment rules` で読みます。`sb tasks define`・`sb tasks priority` を足しました。
+- 定義の規則を、その道のプロなら何をするか・一次の材料・方法と道具・agent と本人以外での確かめ方、の 4 つの問いで書き直しました。
+- weekly report・取り込み(何を起票するか)・自動クローズ・判断の記録の提案の規則を `agents/judgment/` に出し、毎週水曜の採点と改善の対象に入れました。正解は、本人の承認・却下・アーカイブ・取り消しから作ります。件数が足りない判断は採点しません。
+
+### 送信の許可
+
+- メール・Slack・公開・`npm publish` などの最後の一手は、送る中身と宛先を載せた許可の依頼になります。許可すると agent が送り、拒否すると下書きを残してレビューに回ります。許可は中身に結び付き、中身が変わると効きません。
+- agent が自分の依頼を自分で許可する経路(手元の API への書き込み、本人用の `sb` のコマンドと MCP のツール、DB のファイルへの直接の読み書き)を guard で止めます。
+- Gmail の `send_draft` と予約投稿を、許可の対象に入れました。
+- 画面と添付の HTML に CSP を付けました。外の画像は表示されません。Slack の投稿では URL の展開を止めました。
+
+### Chief of Staff と画面
+
+- 「秘書」を Chief of Staff と呼ぶようにしました。
+- Slack の取り込みは、読んだ投稿にリアクションを付けなくなりました。
+- 一覧と会話に判断のカードを出し、人はどの状態へも手で動かせるようにしました。状態と優先度に色を付け、Model と Effort を選べるようにしました。
+
+### 不具合の直し
+
+- `sb --help` が DB を開いていたのを直しました。runner の試験が既定の場所の DB を開いていたのも直しました。
+- SQLite の DB を新しく作る時は、本人だけが読み書きできる権限(600)で作ります。
+
+### 文書
+
+- `AGENTS.md`(`CLAUDE.md` から読み込み)を入口にして、`docs/development.md`(開発の決め事)と `docs/database.md`(ER 図と表の役割)を足しました。
+- README に画面の画像と「育つ仕組み」を足しました。
+
+## 0.1.0(2026-11-27)
+
+最初の公開です。Inbox・Board・triage・runner・guard・`sb`・MCP・Slack の入口・取り込み(Slack・Gmail・GitHub など)・判断ルールの蓄積を含みます。

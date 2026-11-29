@@ -127,7 +127,7 @@ erDiagram
 | `leases` | 実行中の確保。agent の心拍で延び、途切れると runner がタスクを戻す |
 | `asks` | agent から人への質問と許可の依頼 |
 | `grants` | 人が出した許可。許可した中身のハッシュと期限を持つ |
-| `effects` | 外への書き込みの予約(v0.1 では使わない) |
+| `effects` | 外への書き込みの予約(今は使わない) |
 | `handoffs` | 判断ルール。人の判断から作り、元の判断を指す |
 | `initiatives` | Initiative。取り込んだものは `imported` が立ち、画面では編集しない |
 | `initiative_projects` | Initiative にまとめて付けた project |

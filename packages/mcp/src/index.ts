@@ -20,7 +20,7 @@ const state = z.enum(STATE_NAMES as [string, ...string[]]);
 type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
-  const server = new McpServer({ name: "swarm-board", version: "0.1.0" });
+  const server = new McpServer({ name: "swarm-board", version: "0.2.0" });
   const claimed = new Map<string, string>();
   const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
@@ -125,7 +125,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       body: z.string().describe("The output as it will arrive"),
       to: z.string().optional().describe("Destination in words"),
       // Kept in the schema so a caller that still sends it is told why, instead of having it dropped.
-      effects: z.array(z.unknown()).optional().describe("Not available in v0.1: refused"),
+      effects: z.array(z.unknown()).optional().describe("Not available yet: refused"),
       artifacts: z.array(z.string()).optional().describe("Screenshots / HTML files (absolute paths) or http(s) URLs shown with the output"),
       claims: z
         .array(

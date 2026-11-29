@@ -39,7 +39,7 @@ describe("swarm-board MCP — agent flow", () => {
     const t = await store.createTask(org.id, { title: "t", state: "Todo", ...READY });
     await store.claimTask(t.id, { agent: "codex" });
     const effects = [{ kind: "slack.post", target: "C1/1.2", payload: { text: "hi" } }];
-    await expect(call("submit", { task: "EX-1", body: "x", effects })).rejects.toThrow(/^validation: .*v0\.1/);
+    await expect(call("submit", { task: "EX-1", body: "x", effects })).rejects.toThrow(/^validation: .*今の swarm-board は外への送信を/);
     expect(await store.getTask(t.id)).toMatchObject({ state: { name: "In Progress" }, output: null, effects: [] });
   });
 

@@ -89,7 +89,7 @@ describe("sb — agent side", () => {
       await b.sb(["claim", "EX-1"]);
       const r = await b.sb(["submit", "EX-1", "--body", "x", "--effect", effect]);
       expect(r.code).toBe(1);
-      expect(r.stderr).toMatch(/^error: validation: .*v0\.1.*--kind permission/);
+      expect(r.stderr).toMatch(/^error: validation: .*今の swarm-board は外への送信を.*--kind permission/);
       expect(await b.store.getTask(t.id)).toMatchObject({ state: { name: "In Progress" }, output: null, effects: [] });
     },
   );

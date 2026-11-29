@@ -235,7 +235,7 @@ export interface Grant {
 }
 
 export type EffectStatus = "proposed" | "approved" | "executing" | "executed" | "failed" | "canceled";
-/** An outside write to perform on the agent's behalf after human approval. Nothing performs them in v0.1. */
+/** An outside write to perform on the agent's behalf after human approval. Nothing performs them yet. */
 export interface Effect {
   id: string;
   orgId: string;
@@ -584,7 +584,7 @@ export interface StoreOptions {
   /** Undo depth. Default 30. */
   undoDepth?: number;
   /**
-   * True when something runs approved effects. Default false (v0.1): approving never waits for a send,
+   * True when something runs approved effects. Default false (nothing runs them yet): approving never waits for a send,
    * and effects that were never run do not keep a task out of the Inbox or from Done.
    */
   effectExecutor?: boolean;

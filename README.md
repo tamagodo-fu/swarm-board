@@ -1,10 +1,10 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.2.0-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
-[はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [いまの制約](#いまの制約)
+[はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [いまの制約](#いまの制約) · [変更履歴](CHANGELOG.md)
 
 ![Chief of Staff に「担当者リストの件を優先して」と頼むと、優先度を上げて、その判断のカードを会話の中に出す](docs/images/secretary-chat.png)
 
@@ -111,7 +111,7 @@ stateDiagram-v2
 
 - ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
 - ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
-- ③ **納品前レビュー**: output を見て、承認するか FB を返します。v0.1 の swarm-board は、承認しても外へは何も送りません。メール・Slack・公開などは、納品を待たずに作業の途中で扱います([外への送信](#外への送信-許可した中身だけを-agent-が送る))。
+- ③ **納品前レビュー**: output を見て、承認するか FB を返します。今の swarm-board は、承認しても外へは何も送りません。メール・Slack・公開などは、納品を待たずに作業の途中で扱います([外への送信](#外への送信-許可した中身だけを-agent-が送る))。
 
 ### 外への送信: 許可した中身だけを agent が送る
 

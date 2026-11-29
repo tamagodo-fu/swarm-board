@@ -1,4 +1,4 @@
-// v0.1 has no executor for effects: nothing may wait for one.
+// There is no executor yet for effects: nothing may wait for one.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
