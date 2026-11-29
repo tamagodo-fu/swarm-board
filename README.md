@@ -138,7 +138,7 @@ flowchart TB
   rules["判断ルール"]
   key["正解データ"]
   draft["改善案<br/>(採点済み)"]
-  skill["判断の skill<br/>orgs/KEY/judgment/"]
+  skill["判断の skill<br/>(Org ごと)"]
   agents["agent・triage<br/>秘書"]
 
   you -- "承認・FB・回答<br/>付け替え・言い直し" --> log
