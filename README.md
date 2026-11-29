@@ -68,6 +68,7 @@ flowchart TB
       gk["Grok<br/>(任意)"]
     end
     orgs["orgs/KEY/<br/>tools.json"]
+    skills["同梱の skill<br/>.agents/skills/"]
   end
 
   sources["取り込み元<br/>(任意)"]
@@ -81,11 +82,14 @@ flowchart TB
   orgs -. "設定" .-> runner
   cc & cx & gk -- "sb / MCP" --> store
   sources -. "起票" .-> runner
+  skills -. "work: 起動時に読む" .-> cc & cx & gk
+  human -. "setup・ops<br/>define・prioritize<br/>を頼む" .-> skills
 ```
 
 - **DB(store)** が唯一の正本です。タスク・経緯・質問・承認・判断ルールを全部ここに持ちます。
 - **runner** は常駐して、承認されたタスクを herdr の tab に起動し、心拍が途切れたタスクを戻し、Inbox の変化を Chief of Staff に伝えます。
 - **agent** は `sb` CLI(または同じ操作の MCP サーバー)で DB を読み書きします。agent の種類が違っても、手順は同じです。
+- **skill** は agent 向けの手順書です。runner が起動した agent は `swarm-board-work` を読んでタスクを進め、人は導入・運用・定義・優先度を Claude Code や Codex に頼む時に残りの 4 つを使います([同梱の skill](#同梱の-skill-導入から納品までの-5-つの手順書))。
 - **Org** は世界を分ける単位です。指示・コンテキスト・外部ツールを `orgs/<org>/` のファイルで持ち、Org をまたいで情報を混ぜません。
 
 ## タスクの一生: 人が入るのは 3 か所だけ
@@ -337,19 +341,49 @@ macOS と Claude Code でだけ働きます(確かめた版は 2.1.332)。準備
 
 Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は `agents/launchd/` のテンプレートを見てください。
 
-## 同梱の skill
+## 同梱の skill: 導入から納品までの 5 つの手順書
 
-`.agents/skills/` に 5 つの skill があります。Codex はここを読み、Claude Code は `.claude/skills`(同じフォルダへの symlink)から読みます。
+`.agents/skills/` に 5 つの skill があります。人が Claude Code や Codex に頼む時に使う skill が 4 つ、runner が起動した agent が読む skill が 1 つです。runner と Chief of Staff は skill を名前で呼ばず、`agents/judgment/` の規則ファイルで判断します。各 skill の手順とコマンドは [docs/skills.md](docs/skills.md) にまとめています。
 
-| skill | 使う人 | 中身 |
-|---|---|---|
-| `swarm-board-setup` | 導入する人 | 前提の確認から、試しのタスクを 1 件流すまで |
-| `swarm-board-ops` | 運用する人 | 起票、Inbox の片付け、機能の追加、判断の規則を育てる、ログと再起動、止まった時の切り分け |
-| `swarm-board` | タスクを進める agent | DB の読み方、確保(lease)と心拍、人への質問、output の提出 |
-| `swarm-board-define` | 本人と agent | タスクの定義(成果・受け入れ基準・形)の下書き。承認は本人 |
-| `swarm-board-prioritize` | 本人と agent | タスクの優先度付けと、その理由の記録 |
+| skill | 呼ばれる時 | 使う人 | 中身 |
+|---|---|---|---|
+| `swarm-board-setup` | clone した直後に「セットアップして」 | 導入する人 | 前提の確認から、試しのタスクを 1 件流すまで |
+| `swarm-board-ops` | 「タスクを足して」「何が詰まってる?」「再起動して」 | 運用する人 | 起票、Inbox の片付け、機能の追加、判断の規則を育てる、ログと再起動、止まった時の切り分け |
+| `swarm-board-define` | 「EX-12 の定義を書いて」 | 本人と agent | タスクの定義(成果・受け入れ基準・形)の下書き。承認は本人 |
+| `swarm-board-prioritize` | 「EX-12 の優先度を付けて」 | 本人と agent | タスクの優先度付けと、その理由の記録 |
+| `swarm-board-work` | runner がタスクで agent を起動した時 | タスクを進める agent | DB の読み方、確保(lease)と心拍、人への質問、外への送信、output の提出 |
 
-agent はタスクごとの別のリポジトリで動くので、`swarm-board` の skill は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所を渡します。`swarm-board-define` と `swarm-board-prioritize` を他のフォルダの Claude Code でも使う時は、同じように張り、`SWARM_BOARD_ORGS_DIR` をシェルにも設定します。
+### いつ呼ばれるか: タスクの一生の中の位置
+
+```mermaid
+flowchart LR
+  clone(["clone"]) -- "「セットアップして」" --> setup["swarm-board-setup"]
+  setup --> running(["常駐して動く"])
+
+  subgraph life["タスクの一生"]
+    direction LR
+    triage["Draft<br/>(Triage)"] -- "① 定義を承認" --> todo["Todo"]
+    todo -- "runner が起動" --> doing["In Progress"]
+    doing -- "提出" --> review["In Review"]
+    review -- "FB" --> doing
+    review -- "③ 承認" --> done["Done"]
+  end
+
+  running --> life
+  ops["swarm-board-ops"] -- "起票・移動" --> triage
+  ops -. "いつでも<br/>(状態の確認・再起動・切り分け)" .- running
+  auto["runner の triage<br/>(規則ファイル)"] -- "定義と優先度を自動で" --> triage
+  define["swarm-board-define"] -. "本人が頼んだ時<br/>(同じ規則を読む)" .-> triage
+  prio["swarm-board-prioritize"] -. "本人が頼んだ時" .-> life
+  work["swarm-board-work"] == "agent が最初に読む<br/>(FB の後も)" ==> doing
+```
+
+- **導入**: `swarm-board-setup` が、前提の確認・`sb init`・環境変数・symlink・server と runner の起動までを、段階ごとに確かめながら進めます。設定ファイルや `~/Library/LaunchAgents` に書く前に了承を取ります。
+- **起票から Draft まで**: ふだんは runner の triage が定義と優先度を自動で書きます。自分で頼み直したい時は `swarm-board-define`・`swarm-board-prioritize` を使います。どちらも triage と同じ規則の文(`sb judgment rules definition|priority`)を読むので、基準はそろいます。定義は下書きとして書かれ、承認するのは本人です。
+- **Todo から In Review まで**: runner が起動した agent は `swarm-board-work` を読み、タスクを読む → 判断ルールを引く → lease を保つ → 決められないことだけ聞く → 提出する、の順に進めます。FB で差し戻されると、同じ手順書で FB から読み始めます。
+- **いつでも**: 運用の相談は `swarm-board-ops` が受けます。状態は推測せず `sb` で読んでから答え、人の判断(承認・FB・送信の許可)は本人の言葉が無い限り代わりに下しません。
+
+Codex は `.agents/skills/` を読み、Claude Code は `.claude/skills`(同じフォルダへの symlink)から読みます。agent はタスクごとの別のリポジトリで動くので、`swarm-board-work` は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所を渡します。`swarm-board-define` と `swarm-board-prioritize` を他のフォルダの Claude Code でも使う時は、同じように張り、`SWARM_BOARD_ORGS_DIR` をシェルにも設定します。
 
 ## いまの制約
 

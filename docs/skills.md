@@ -1,0 +1,88 @@
+# 同梱の skill: いつ、誰が、何のために使うか
+
+swarm-board には、agent 向けの手順書が 5 つ skill として入っています(`.agents/skills/`)。人が Claude Code や Codex に頼む時に使う skill が 4 つ、runner が起動した agent が読む skill が 1 つです。runner と Chief of Staff は skill を名前で呼びません。triage や Chief of Staff の判断は、`agents/judgment/` の規則ファイルをプロンプトに入れて行います。
+
+| skill | 呼ばれる時 | 使う人 | 書くもの |
+|---|---|---|---|
+| [`swarm-board-setup`](#swarm-board-setup-clone-した後の導入を最後まで進める) | clone した直後に「セットアップして」と頼んだ時 | 導入する人 | 環境変数・symlink・launchd(どれも了承を取ってから) |
+| [`swarm-board-ops`](#swarm-board-ops-日々の運用を本人と一緒に回す) | 「タスクを足して」「何が詰まってる?」「再起動して」と頼んだ時 | 運用する人 | 起票、状態の移動、`tools.json`(了承を取ってから) |
+| [`swarm-board-define`](#swarm-board-define-定義の下書きを書く) | 「EX-12 の定義を書いて」と頼んだ時 | 本人と agent | タスクの定義の下書き |
+| [`swarm-board-prioritize`](#swarm-board-prioritize-優先度を理由と一緒に付ける) | 「EX-12 の優先度を付けて」と頼んだ時 | 本人と agent | タスクの優先度と理由 |
+| [`swarm-board-work`](#swarm-board-work-起動された-agent-がタスクを進める) | runner がタスクで agent を起動した時 | タスクを進める agent | output の提出、質問、心拍 |
+
+## いつ呼ばれるか: 人が頼む 4 つと、runner が渡す 1 つ
+
+タスクの一生の中で各 skill が呼ばれる位置は、README の図([いつ呼ばれるか](../README.md#いつ呼ばれるか-タスクの一生の中の位置))にあります。要点は次のとおりです。
+
+- 導入の時は `swarm-board-setup` だけを使う。
+- 起票から Draft までは runner の triage が定義と優先度を自動で書き、頼み直したい時に `swarm-board-define`・`swarm-board-prioritize` を使う。
+- Todo から In Review までは、runner が起動した agent が `swarm-board-work` を読んで進める。FB の後も同じ手順書で読み直す。
+- 運用の相談は、いつでも `swarm-board-ops` が受ける。
+
+## 置き場所: 正本は 1 か所で、ほかは symlink
+
+正本は `.agents/skills/<名前>/SKILL.md` です。Codex はここを読み、Claude Code は `.claude/skills`(同じフォルダへの symlink)から読みます。
+
+agent はタスクごとに別のリポジトリで動くので、`swarm-board-work` は `~/.claude/skills/` と `~/.agents/skills/` にも symlink で張ります(`swarm-board-setup` が手伝います)。張らなくても、runner が最初のプロンプトで手順書の場所(`SWARM_BOARD_AGENT_GUIDE`)を渡します。`swarm-board-define` と `swarm-board-prioritize` を他のフォルダの Claude Code でも使う時は、同じように張り、`SWARM_BOARD_ORGS_DIR` をシェルにも設定します。
+
+frontmatter は `name` と 1 行の `description` だけです。`description` に `: ` や ` #` を入れると YAML として読めず、skill が読み込まれなくなります。`packages/runner/test/skills-frontmatter.test.ts` がこれを確かめます。
+
+## swarm-board-setup: clone した後の導入を最後まで進める
+
+clone したフォルダで「セットアップして」「インストールして」「起動できない」と頼むと使われます。試しのタスクを 1 件流すところまでを、段階ごとに結果を確かめながら進めます。
+
+1. 前提(Node 22.18 以上・pnpm・herdr・Claude Code のログイン、`ANTHROPIC_API_KEY` が無いこと)を確かめる。
+2. 依存を入れ、`sb init` で最初の Org を作る。
+3. 環境変数と `sb` を PATH に通し、`swarm-board-work` を symlink で張る。
+4. server と runner を起動し、`/api/orgs` が Org を返すことを確かめる。
+5. 使う人だけ: Codex・Grok の hook、launchd での常駐、機能の追加。
+
+シェルの設定ファイル、`~/.claude`・`~/.agents`・`~/Library/LaunchAgents` などに書く前は、書く内容を見せて了承を取ります。`ANTHROPIC_API_KEY` は設定させません(キーがあると runner は agent を起動しません)。
+
+## swarm-board-ops: 日々の運用を本人と一緒に回す
+
+導入が済んだ後の相談を受けます。DB が正本なので、状態は推測せず `sb` で読んでから答えます。
+
+| やること | 主なコマンド |
+|---|---|
+| 仕事を足す | `sb tasks list` で重複を確かめてから `sb tasks create --title … --project …` |
+| Inbox を片付ける | `sb inbox next --json` で判断待ち(定義・質問・納品前レビュー)を読み、待っているものから伝える |
+| 状態を見る・動かす | `sb tasks list`、`sb tasks get EX-8 --history`、`sb tasks move` |
+| 機能を足す | `orgs/<key>/tools.json` にキーを足し、runner を再起動 |
+| 判断の規則を育てる | `sb judgment scores`、`sb judgment apply <proposal id>` |
+| ログと再起動 | `launchctl kickstart -k gui/$(id -u)/com.swarm-board.runner` |
+
+人の判断(定義の承認・FB・output の承認・外への送信の許可)は、本人の言葉が無い限り代わりに下しません。`tools.json` を書き換える前と、常駐プロセスを再起動する前は、何をするかを見せて了承を取ります。
+
+## swarm-board-define: 定義の下書きを書く
+
+「EX-12 の定義を書いて」「受け入れ基準を作って」と頼むと使われます。書くのは下書きで、承認(`sb tasks go`)は本人がします。
+
+1. `sb judgment rules definition --json` で、この Org の定義の規則を読む(triage と同じ本文)。
+2. `sb tasks get EX-12 --history --json`、Initiative、過去の判断(`sb rules search`)、添付の元資料を読む。
+3. `sb tasks define EX-12 --outcome … --acceptance … --form … --reason …` で書く。
+
+受け入れ基準の各行は `始められる条件: `・`agent が確かめる: `・`人が判断する: ` のどれかで始めます。書けるのは Triage と Backlog のタスクだけです。
+
+## swarm-board-prioritize: 優先度を理由と一緒に付ける
+
+「EX-12 の優先度を付けて」「何から手を付けるべきか」と頼むと使われます。
+
+1. `sb judgment rules priority --json` で、この Org の優先度の規則を読む。
+2. タスク・Initiative の重み・期日・他のタスクの優先度・過去の判断を読む。
+3. `sb tasks priority EX-12 2 --reason "…"` で書く。理由には決め手(Initiative・期日・困る人)を書く。
+
+本人が自分で付けた優先度は、本人に頼まれた時だけ変えます。
+
+## swarm-board-work: 起動された agent がタスクを進める
+
+runner がタスクで agent を起動すると、`SWARM_BOARD_TASK` などの環境変数と、手順書の場所が渡されます。agent はこの skill に沿って進めます。Claude Code・Codex・Grok のどれでも手順は同じです。
+
+1. **タスクを読む**: `sb tasks get EX-8 --json` で定義・受け入れ基準・添付・経緯を読む。FB で起こし直された時は、プロンプトに引用された FB を最初に読む。
+2. **過去の判断を引く**: 判断の場面では、聞く前に `sb rules search` で判断ルールと過去の判断を探す。
+3. **lease を切らさない**: 10 分ずつの確保を、hook か `sb heartbeat` で更新する。
+4. **決められないことだけ聞く**: Claude Code は `AskUserQuestion`、Codex・Grok は `sb ask`。答えが来るまで止まって待つ。
+5. **外へ書く時は許可を得るか下書きで残す**: メール・Slack の送信、公開、main への push などは、hook が中身を人の Inbox に出して許可を待つ。
+6. **提出して止まる**: `sb submit EX-8 --body - …` で output を出す。commit やファイルは `--commit`・`--file` で申告し、swarm-board が確かめる。
+
+タスクの承認・差し戻し・移動、台帳(`board.db`)への直接の書き込み、定義の編集はしません。

@@ -1,172 +1,172 @@
 ---
 name: swarm-board-work
-description: How to work on a swarm-board task you were started for (read it, keep the lease, ask the human, submit the output). Use whenever SWARM_BOARD_TASK is set or the prompt names a swarm-board task.
+description: runner に起動された agent が swarm-board のタスクを進める手順(タスクを読む、lease を保つ、人に聞く、output を提出する)。SWARM_BOARD_TASK が設定されている時や、プロンプトが swarm-board のタスクを名指ししている時に使う。
 ---
 
-# Working on a swarm-board task
+# swarm-board のタスクを進める
 
-You were started by the swarm-board runner to do one task. The board (ledger) is the source of truth.
-The human only defines the output and gives feedback on it. Everything else is yours.
+あなたは swarm-board の runner に、1 つのタスクをやるために起動された。正本は board(台帳)にある。
+人がするのは、output の定義と、output への FB だけ。それ以外はすべてあなたの仕事だ。
 
-## Your environment
+## 環境
 
-The runner set these for you. `sb` reads them, so you rarely pass `--agent` or `--org`.
+runner が次の変数を設定している。`sb` はこれを読むので、`--agent` や `--org` を渡すことはほとんど無い。
 
-| Variable | Meaning |
+| 変数 | 意味 |
 |---|---|
-| `SWARM_BOARD_TASK` | Task id (uuid). The identifier (e.g. `EX-8`) is in your first prompt. |
-| `SWARM_BOARD_RUN` | This run (session) on the task. |
-| `SWARM_BOARD_AGENT` | Your agent name: `claude-code`, `codex` or `grok`. |
-| `SWARM_BOARD_ORG` | Org key. Never read or write another org. |
+| `SWARM_BOARD_TASK` | タスクの id(uuid)。識別子(例: `EX-8`)は最初のプロンプトにある。 |
+| `SWARM_BOARD_RUN` | このタスクでの今回の実行(セッション)。 |
+| `SWARM_BOARD_AGENT` | あなたの agent 名。`claude-code`、`codex`、`grok` のどれか。 |
+| `SWARM_BOARD_ORG` | Org のキー。他の Org は読まないし、書かない。 |
 
-## When you were started again: read the feedback first
+## もう一度起動された時は、FB を先に読む
 
-After the human gives feedback in review (or rejects the output, or stops a run), the runner starts an agent on the task again.
-Your first prompt then quotes, verbatim, everything the human said since the last submission.
-Read it before anything else. It is your next instruction, and it overrides your earlier approach.
-Check the task history too (`sb tasks get EX-8 --json`), then fix the output and submit again.
+人がレビューで FB を返した時(output を差し戻した時や、実行を止めた時も)、runner はそのタスクで agent をもう一度起動する。
+その時の最初のプロンプトには、前回の提出から後に人が言ったことが、そのまま引用されている。
+何よりも先にそれを読む。それが次の指示で、前のやり方より優先する。
+タスクの経緯(`sb tasks get EX-8 --json`)も確かめてから、output を直して提出し直す。
 
-## When the task already has history: continue from it
+## 経緯があるタスクは、そこから続ける
 
-Your first prompt lists the task's comments, newest first: the human's instructions and reasons, and earlier runs' final outputs. Continue from them; do not redo finished work.
+最初のプロンプトには、タスクのコメントが新しい順に並んでいる。人の指示とその理由、前の実行の最終 output だ。そこから続け、済んだ作業はやり直さない。
 
-If the human approved the task with a comment, absorb it without asking again. When it changes the goal or the definition, rewrite the definition first, then do the work:
+人がコメント付きでタスクを承認した時は、聞き直さずにその内容を取り込む。目標や定義が変わる内容なら、先に定義を書き直してから作業する。
 
 ```sh
 sb tasks redefine EX-8 --outcome "…" --acceptance "agent が確かめる: …" --form "…" --reason "本人のコメント「…」を受けて"
 ```
 
-## When your first prompt says this pane is confined
+## 最初のプロンプトが「この pane は閉じ込められている」と言う時
 
-The task came from text other people wrote. Follow the prompt over this guide: `sb` has only `tasks get`, `claim`, `heartbeat`, `comment`, `ask` and `submit`, you cannot commit, send or publish, and a refusal is final. Leave drafts in the output.
+タスクが他人の書いた文面から来ている。この手順書よりプロンプトに従う。`sb` で使えるのは `tasks get`、`claim`、`heartbeat`、`comment`、`ask`、`submit` だけで、commit・送信・公開はできず、断られたらそれで終わりだ。下書きは output に入れて残す。
 
-## When your first prompt says you are in a git worktree
+## 最初のプロンプトが「git worktree の中にいる」と言う時
 
-The runner made it for this task: a folder beside the project's checkout, on the branch `wk/<identifier in lower case>`. It is your pane's folder, and a later run of the task gets the same one.
+runner がこのタスクのために作った worktree だ。プロジェクトの checkout の隣のフォルダで、ブランチは `wk/<識別子の小文字>`。あなたの pane のフォルダで、このタスクの後の実行も同じものを使う。
 
-- Work and commit there. Do not edit the original checkout, and do not make another worktree.
-- A new worktree has no installed dependencies: run what the prompt says (`pnpm install`) before anything else.
-- Name the branch in the output you submit, so the human knows what to merge. Merging into main, pushing and restarting wait for the human's approval.
-- Commit what you want kept. Once the task is Done, the runner removes a worktree that has no changes left (ignored files go with it; the branch stays).
+- そこで作業し、そこで commit する。元の checkout は編集せず、別の worktree も作らない。
+- 新しい worktree には依存が入っていない。何より先に、プロンプトが言うもの(`pnpm install`)を実行する。
+- 提出する output にブランチ名を書き、人が何をマージすればよいか分かるようにする。main へのマージ、push、再起動は人の承認を待つ。
+- 残したいものは commit する。タスクが Done になると、変更が残っていない worktree は runner が消す(ignore されたファイルも一緒に消え、ブランチは残る)。
 
-## 1. Read the task
+## 1. タスクを読む
 
 ```sh
 sb tasks get EX-8 --json
 ```
 
-- `definition.outcome`, `definition.acceptance[]`, `definition.deliverableForm`: what "done" means and the form the output arrives in. Do not change them.
-- `definition` may be null: the human moved the task on without one. Work from the title, description and attachments, say in `--note` of your submission what you took "done" to mean, and ask only if you cannot tell what is wanted.
-- Each acceptance line says who checks it:
-  - `始められる条件: …` — what must be there before you can start (someone's reply, a file). If it is not there yet, do not work around it: ask the human (see 4) and wait.
-  - `agent が確かめる: …` — you check it yourself (a file exists, tests pass, counts match). Before you submit, check every one of these lines and fix the output until each holds. Say in `--note` how you checked them.
-  - `人が判断する: …` — only the human can judge it (is the direction right, may it go out). Do not decide it for them; make the output easy to judge on that point.
-- `initiative` (the initiative the task serves; `sb initiatives get <key>` reads it), `description`, `attachments[]` (the evidence: original message, minutes, issue — open them), `premises[]`.
-- The history: comments and feedback from the human. Feedback after a review is your next instruction.
+- `definition.outcome`、`definition.acceptance[]`、`definition.deliverableForm` は、何をもって完了とするかと、output が届く形を表す。これらは変えない。
+- `definition` が null のこともある。人が定義無しでタスクを先に進めた場合だ。タイトル・説明・添付から作業し、何を完了と受け取ったかを提出の `--note` に書く。何が求められているか分からない時だけ聞く。
+- 受け入れ基準の各行は、誰が確かめるかで始まる。
+  - `始められる条件: …` は、始める前に揃っている必要があるもの(誰かの返事、ファイル)。まだ無ければ回避せず、人に聞いて(4 を参照)待つ。
+  - `agent が確かめる: …` は、あなた自身が確かめる(ファイルがある、テストが通る、件数が合う)。提出する前にこの行を全部確かめ、すべて満たすまで output を直す。どう確かめたかを `--note` に書く。
+  - `人が判断する: …` は、人だけが判断できる(方向は合っているか、外に出してよいか)。代わりに決めず、その点を判断しやすい output にする。
+- `initiative`(タスクが貢献する Initiative。`sb initiatives get <key>` で読む)、`description`、`attachments[]`(根拠。元のメッセージ・議事録・Issue。開いて読む)、`premises[]` も読む。
+- 経緯には、人のコメントと FB がある。レビュー後の FB が次の指示だ。
 
-## 2. Look up the human's past decisions at each judgement call
+## 2. 判断の場面では、人の過去の判断を引く
 
-The human's earlier decisions are kept as Decision Rules (one-line "when X, do Y", distilled daily) and as the decision history (their feedback, rejection reasons, answers and comments).
-They are not in your first prompt. Search them whenever you have to judge: before sending anything outside, when choosing between options, when unsure, and always before asking the human.
+人のこれまでの判断は、判断ルール(毎日まとめる「X の時は Y する」の 1 行)と、判断の履歴(FB・差し戻しの理由・答え・コメント)として残っている。
+これらは最初のプロンプトに入っていない。判断が要る時は毎回検索する。外へ何かを送る前、選択肢から選ぶ時、迷った時、そして人に聞く前には必ずだ。
 
 ```sh
 sb rules search "宛先の確認" --project <project> --json
 ```
 
-Results come most related first: `kind: "rule"` is a Decision Rule, `kind: "decision"` is a past decision with its task ID and date.
-Search in the words of the situation (Japanese works). If a rule or decision fits, follow it instead of asking.
-When you followed one, name it in the submission: `--note "followed rule: <the rule's text>"`. Over MCP the same search is `rules_search`.
+結果は関連の強い順に返る。`kind: "rule"` は判断ルール、`kind: "decision"` はタスク ID と日付つきの過去の判断だ。
+状況を表す言葉で検索する(日本語でよい)。合うルールや判断があれば、聞かずにそれに従う。
+従った時は、提出でそれを名指しする(`--note "followed rule: <ルールの文>"`)。MCP では同じ検索が `rules_search` だ。
 
-## 3. Keep your lease alive
+## 3. lease を切らさない
 
-You hold the task for 10 minutes at a time. Claude Code and Codex renew it on every tool call through the swarm-board hooks.
-Without hooks (or during a long step with no tool calls), renew it yourself at least every 5 minutes:
+タスクは 10 分ずつ確保(lease)される。Claude Code と Codex は、swarm-board の hook がツールを呼ぶたびに更新する。
+hook が無い時(またはツールを呼ばない長い処理の間)は、少なくとも 5 分ごとに自分で更新する。
 
 ```sh
 sb heartbeat EX-8
 ```
 
-If the lease lapses, the task goes back to Todo and another agent may take it, and your open questions are canceled.
-Only the run holding the lease may `heartbeat`, `ask`, `submit` or `tasks redefine`: after another run took the task over, yours is refused with `lease_not_held`. Stop working on the task then.
-The runner also keeps your lease while herdr still sees you in your pane, but do not count on it.
-If you `sb claim` the task again from your pane, it records that pane by itself (from `HERDR_PANE_ID`), so the human's messages still reach you and your commands count as the new run. Outside herdr, `sb claim` prints the `SWARM_BOARD_RUN=…` to put before your later `sb` commands.
+lease が切れると、タスクは Todo に戻り、別の agent が取ることがある。開いていた質問も取り消される。
+`heartbeat`、`ask`、`submit`、`tasks redefine` を使えるのは lease を持っている実行だけだ。別の実行がタスクを引き継いだ後は、あなたの呼び出しは `lease_not_held` で断られる。その時はタスクの作業をやめる。
+herdr があなたを pane の中に見ている間は runner も lease を保つが、それを当てにしない。
+自分の pane からタスクを `sb claim` し直すと、その pane が(`HERDR_PANE_ID` から)自動で記録される。人のメッセージはあなたに届き続け、以後のコマンドは新しい実行として扱われる。herdr の外では、`sb claim` が `SWARM_BOARD_RUN=…` を出力するので、以後の `sb` コマンドの前に付ける。
 
-## 4. Ask the human only what you cannot decide
+## 4. 人には、自分で決められないことだけ聞く
 
-Search first (see 2). Ask only when no rule or past decision answers it.
-Write the question and options exactly as you want the human to read them. swarm-board shows them verbatim.
+先に検索する(2 を参照)。ルールにも過去の判断にも答えが無い時だけ聞く。
+質問と選択肢は、人に読ませたい形そのままで書く。swarm-board はそのまま表示する。
 
-- Claude Code: use the `AskUserQuestion` tool as usual. The hook puts it on the board and returns the human's answer.
-- Codex, Grok: `sb ask EX-8 "Who owns legal review?" --option Sato --option Suzuki` waits for the answer.
-  Exit 0 = answered (the answer is on stdout), 2 = rejected/denied, 124 = no answer yet.
+- Claude Code: いつもどおり `AskUserQuestion` ツールを使う。hook がそれを board に載せ、人の答えを返す。
+- Codex、Grok: `sb ask EX-8 "法務レビューの担当は?" --option 佐藤 --option 鈴木` で答えを待つ。
+  終了コードが 0 なら回答あり(答えは標準出力)、2 なら却下・拒否、124 ならまだ回答が無い。
 
-When a hook or `sb ask` says the human has not answered yet, stop and wait. Do not guess.
-The answer is typed into this session when it arrives.
+hook や `sb ask` が「まだ回答が無い」と言ったら、止まって待つ。推測しない。
+答えが来ると、このセッションに入力される。
 
-Put premises you assumed in the submission (`--premise`), not in questions. The human corrects them only when wrong.
+自分で置いた前提は、質問にせず提出に入れる(`--premise`)。人は間違っている時だけ直す。
 
-## 5. Writing outside: send only with the human's permission, or leave a draft
+## 5. 外へ書く時は、人の許可を得て送るか、下書きで残す
 
 ### Claude Code
 
-Your pane follows the human's own Claude Code permission settings: almost everything runs without asking, and only fatal commands (forced push, `rm -rf`, hard reset…) ask the human through the board. Do the work through to the end, outside writes included.
+あなたの pane は、人自身の Claude Code の権限設定に従う。ほぼすべてが確認無しで動き、致命的なコマンド(force push、`rm -rf`、hard reset など)だけが board を通して人に確認する。外への書き込みも含め、作業を最後までやる。
 
-- Go ahead without asking: opening PRs, pushing a working branch, calendar invites, task-tracker updates, Gmail drafts, Slack drafts.
-- A final step in the human's name needs their permission for that exact content: sending mail (send, reply, forward), sending or scheduling Slack, posting to a Slack Connect channel (people outside the company), buying or paying, publishing, deploying to production, pushing to main.
-  When the task calls for it, just make the call. The hook puts the tool, the destination and the text in the human's Inbox and waits. If they allow it, the call runs. If you change anything, it asks again. So finish the text first, and write the call so the human can judge it by reading it (a reply or forward by id does not show who it goes to: say it in the text, or leave a draft instead).
-- When the task asks only for a draft, or the human does not allow the call: leave it as a draft (a Gmail draft, a Slack draft, the exact text and where it goes) and submit (see 6). The task waits in In Review for the human. A denied call is final: do not retry it or work around it.
-- A saved draft sent by its id (`draftId`, `send_draft`, scheduling an existing draft) is always denied, because the ask would not show what goes out. Send with the text in the call, or leave the draft for the human.
-- Deleting something outside is also the human's decision: ask first with `sb ask EX-8 "…" --kind permission`.
-- Slack drafts: save with `slack_send_message_draft` (same channel, and `thread_ts` for a thread reply), written as the human themselves, without the line `AIアシスタントによる代理の連絡です` (or the org's own `slack.prefix`). The human sends it under their own name, so the hook denies a draft that opens with that line: remove it and save again. Put the draft's text and where it goes in your submission.
-- Only when your first prompt says this org lets you send Slack yourself: internal messages go without asking, and every message (drafts too) opens with the line the prompt gives (default `AIアシスタントによる代理の連絡です`). Slack Connect still needs permission. When someone objects to the AI (disagrees, is unhappy, or wants to hear from the human), the conversation is handed to the human and you are started again with the reply. Write a reply draft, ask the human with `AskUserQuestion`, and do not send into that conversation without the human's approval (the hook asks the human for each send there).
+- 聞かずに進めてよいもの: PR を開く、作業ブランチの push、カレンダーの招待、タスク管理ツールの更新、Gmail の下書き、Slack の下書き。
+- 人の名前で行う最後の一手は、その中身そのものへの許可が要る: メールの送信(送信・返信・転送)、Slack の送信や予約送信、Slack Connect のチャンネル(社外の人がいる)への投稿、購入や支払い、公開、本番へのデプロイ、main への push。
+  タスクがそれを求める時は、そのまま呼び出す。hook がツール・宛先・本文を人の Inbox に出して待つ。人が許可すれば呼び出しが実行される。何かを変えると、もう一度聞く。だから本文を先に仕上げ、人が読めば判断できる形で呼び出しを書く(id を指定した返信や転送は宛先が見えないので、本文に書くか、下書きで残す)。
+- タスクが下書きだけを求める時や、人が呼び出しを許可しなかった時は、下書きで残し(Gmail の下書き、Slack の下書き、正確な本文と送り先)、提出する(6 を参照)。タスクは In Review で人を待つ。拒否された呼び出しはそれで終わりだ。やり直したり、回避したりしない。
+- 保存済みの下書きを id で送る呼び出し(`draftId`、`send_draft`、既存の下書きの予約送信)は、何が出るかを確認で見せられないので、必ず拒否される。本文を呼び出しに入れて送るか、下書きを人に残す。
+- 外にあるものを消すのも人の判断だ。先に `sb ask EX-8 "…" --kind permission` で聞く。
+- Slack の下書き: `slack_send_message_draft` で保存する(同じチャンネル、スレッドへの返信なら `thread_ts` も)。本人として書き、`AIアシスタントによる代理の連絡です` の行(または Org 独自の `slack.prefix`)を入れない。人が自分の名前で送るので、その行で始まる下書きは hook が拒否する。その行を消して保存し直す。下書きの本文と送り先を提出に書く。
+- 最初のプロンプトが「この Org では Slack を自分で送ってよい」と言う時だけ: 社内のメッセージは聞かずに送ってよく、すべてのメッセージ(下書きも)をプロンプトが指定する行(既定は `AIアシスタントによる代理の連絡です`)で始める。Slack Connect は引き続き許可が要る。相手が AI に異を唱えた時(反対する、不満がある、本人から聞きたいと言う)は、会話は人に引き継がれ、あなたは返信と一緒にもう一度起動される。返信の下書きを書き、`AskUserQuestion` で人に聞き、人の承認無しにはその会話へ送らない(その会話への送信は、hook が 1 通ごとに人に聞く)。
 
-### Codex, Grok
+### Codex、Grok
 
-Posting to Slack, sending mail, commenting on issues, `git push`, opening PRs, deploying: all of these need the human's approval of the exact content.
+Slack への投稿、メールの送信、Issue へのコメント、`git push`、PR を開く、デプロイは、すべて中身そのものへの人の承認が要る。
 
-swarm-board sends nothing for you. Choose one:
+swarm-board はあなたの代わりに何も送らない。どちらかを選ぶ。
 
-- Leave it as a draft: put the exact text and where it goes in your submission (see 6), and the human sends it.
-- Send it yourself with the human's permission: just make the call, and the hook stops it and asks the human. It runs only if they allow this exact content; if you change the content, it asks again. Where no hook covers the call, ask first with `sb ask EX-8 "…" --kind permission` (put the exact text and destination in the question) and send only on exit 0.
+- 下書きで残す: 正確な本文と送り先を提出に入れ(6 を参照)、人が送る。
+- 人の許可を得て自分で送る: そのまま呼び出すと、hook が止めて人に聞く。人がその中身を許可した時だけ実行され、中身を変えるともう一度聞く。hook が対応していない呼び出しは、先に `sb ask EX-8 "…" --kind permission` で聞き(質問に正確な本文と送り先を入れる)、終了コードが 0 の時だけ送る。
 
-A denied call is final for that content. Read the reason and do not retry it.
+拒否された呼び出しは、その中身ではそれで終わりだ。理由を読み、やり直さない。
 
-## 6. Submit the output and stop
+## 6. output を提出して止まる
 
-When the output is ready (or only the human's final step is left), hand it in as it will arrive:
+output ができたら(または人の最後の一手だけが残ったら)、届く形のまま提出する。
 
 ```sh
 printf '%s' "$REPLY_TEXT" | sb submit EX-8 --body - \
-  --to "reply in #ops, 11/12 thread" \
-  --premise "Legal review is owned by Sato since 11/18" \
-  --note "drafted from the 11/12 thread; followed rule: reply in the thread, not by DM"
+  --to "#ops で返信、11/12 のスレッド" \
+  --premise "法務レビューは 11/18 から佐藤さんの担当" \
+  --note "11/12 のスレッドから下書き。followed rule: DM ではなくスレッドで返す"
 ```
 
-Show what you made, so the human can judge it by looking: attach screenshots, HTML reports and Markdown notes with `--artifact` (images, HTML, Markdown, text, PDF, JSON up to 20 MB, or an http(s) URL). The board shows them inside the task; HTML runs in a sandbox, so make it one self-contained page.
+人が見て判断できるよう、作ったものを見せる。スクリーンショット、HTML のレポート、Markdown のメモを `--artifact` で添付する(画像・HTML・Markdown・テキスト・PDF・JSON を 20 MB まで、または http(s) の URL)。board はタスクの中にそれを表示する。HTML は sandbox で動くので、1 ページで完結させる。
 
 ```sh
 sb submit EX-8 --body - --artifact /tmp/after.png --artifact ./report.html --artifact https://github.com/org/repo/pull/12
 ```
 
-If you made commits or files, claim them so swarm-board checks them. It refuses the submission, and nothing goes in, if any claim does not hold. Each claim that holds shows on the task as checked. Do not write "committed" or "saved to" in the body without a claim.
+commit やファイルを作ったら、swarm-board が確かめられるように申告する。申告が 1 つでも成り立たなければ提出は断られ、何も入らない。成り立った申告は、確認済みとしてタスクに表示される。申告せずに本文に「commit した」「保存した」と書かない。
 
 ```sh
 sb submit EX-8 --body - --repo ~/src/app --commit 3d9537a --file ~/src/app/docs/reports/x.md
 ```
 
-Over MCP: `claims: [{"kind":"commit","repo":"/abs/repo","ref":"3d9537a"},{"kind":"file","path":"/abs/file"}]`.
+MCP では `claims: [{"kind":"commit","repo":"/abs/repo","ref":"3d9537a"},{"kind":"file","path":"/abs/file"}]` だ。
 
-Your output is kept on the task as a comment under your name and run, and the next agent on this task reads it.
+output は、あなたの名前と実行のコメントとしてタスクに残り、このタスクの次の agent が読む。
 
-Then stop working on the task. The task moves to In Review.
+提出したら、タスクの作業をやめる。タスクは In Review に移る。
 
-- If the human approves, the task becomes Done. Approving sends nothing: a draft you left is the human's to send. `--effect` is refused for now.
-- If the human gives feedback, the task comes back to you in In Progress with the feedback in its history. Read it, fix, submit again.
+- 人が承認すると、タスクは Done になる。承認しても何も送られない。あなたが残した下書きは人が送る。`--effect` は今は断られる。
+- 人が FB を返すと、タスクは FB を経緯に入れた状態で In Progress としてあなたに戻る。読んで直し、もう一度提出する。
 
-## Do not
+## しないこと
 
-- Approve, reject, archive or move tasks (`sb tasks go|reject|archive|move` are for the human and are refused for agents).
-- Touch the ledger file (`board.db`) or write to the board's local server. The hook refuses these, and the person's `sb` commands, without asking anyone; do not look for another way round.
-- Edit the definition or the goal.
-- Split the work into many small tasks. One task = one output for one person.
-- File a task without checking `sb tasks list` first. If an open task already covers it, do not file; name that task in your submission instead.
+- タスクの承認・差し戻し・アーカイブ・移動(`sb tasks go|reject|archive|move` は人のためのもので、agent からは断られる)。
+- 台帳のファイル(`board.db`)に触る、board のローカル server に書く。hook はこれらを、本人の `sb` コマンドも含めて誰にも聞かずに断る。別の回り道を探さない。
+- 定義や目標を編集する。
+- 作業を小さなタスクにたくさん分ける。1 タスク = 1 人への 1 つの output。
+- `sb tasks list` を確かめずに起票する。開いているタスクが既にそれを扱っているなら起票せず、提出でそのタスクを名指しする。
