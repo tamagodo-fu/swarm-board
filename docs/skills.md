@@ -86,7 +86,7 @@ runner がタスクで agent を起動すると、`SWARM_BOARD_TASK` などの�
 2. **過去の判断を引く**: 判断の場面では、聞く前に `sb rules search` で判断ルールと過去の判断を探す。
 3. **lease を切らさない**: 10 分ずつの確保を、hook か `sb heartbeat` で更新する。
 4. **決められないことだけ聞く**: Claude Code は `AskUserQuestion`、Codex・Grok は `sb ask`。答えが来るまで止まって待つ。
-5. **外へ書く時は許可を得るか、承認の後に送る**: メール・Slack の送信、公開、main への push などは、hook が中身を人の Inbox に出して許可を待つ。GitHub のレビューのように見てから送るものは `sb submit --send` で出し、承認の後に送って `--sent` で完了にする。
+5. **外へ書く時は許可を得るか、承認の後に送る**: メール・Slack の送信、公開、main への push などは、hook が中身を人の Inbox に出して許可を待つ。GitHub のレビューのように見てから送るものは `sb submit --send` で出し、送る承認の後に送って `--sent` で完了にする(送らない承認の Org では本人が送る)。
 6. **提出して止まる**: `sb submit EX-8 --body - …` で output を出す。commit やファイルは `--commit`・`--file` で申告し、swarm-board が確かめる。
 
 **repo の本体を直す時**: runner が worktree を作らない project でも、他の作業と重なりそうな部分(skill・指示ファイル・正本の文書・コードなど)を直すタスクは、agent が自分で worktree を作る。repo を文脈に読んで資料を作るだけなら作らない。

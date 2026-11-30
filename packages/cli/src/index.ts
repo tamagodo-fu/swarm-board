@@ -11,3 +11,4 @@ export { REPO_NAME, systemProjectOf } from "./system-project.ts";
 export { queuePath, readStartQueue, startLine, startStatus, writeStartQueue, type QueueRun, type QueueWait, type StartQueue, type StartStatus, type WaitReason } from "./start-queue.ts";
 export { DEFAULT_AGENTS, launchFor, NO_KEY, NO_RESUME_DIALOG, paneCommand, readRunVars, resumeOrFresh, splitSecrets, writeRunVars, type Launch, type LaunchInput } from "./launch.ts";
 export { helperPrompt, startHelper, type HelperInput, type HelperStarted, type HerdrCall } from "./helper.ts";
+export { deliveryProblems, sendKinds, sendsOnApprovalFor, type DeliveryConfig, type DeliveryMode } from "./delivery.ts";

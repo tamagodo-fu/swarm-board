@@ -2,7 +2,8 @@
 // org's rules are already in the conversation.
 import type { EventType, Task, TaskEvent } from "@swarm-board/core";
 import { handoverLines, jst } from "./handover-prompt.ts";
-import { approvedSendLines, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
+import { isPaneTalk } from "./pane-talk.ts";
+import { approvedSendLines, withdrawnSendLines, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
 
 const HAPPENED: readonly EventType[] = [
   "updated",
@@ -26,6 +27,8 @@ export function resumePrompt(input: {
   files: ReadonlyArray<{ title: string; path: string; addedAt: string }>;
   /** `output.send` the person has approved and nobody has done yet. */
   approvedSend?: string;
+  /** From `sendWithdrawn`. */
+  withdrawnSend?: boolean;
 }): string {
   const { task, since } = input;
   const recent = input.events.filter((e) => e.createdAt >= since);
@@ -44,13 +47,14 @@ export function resumePrompt(input: {
     }
   }
   if (input.approvedSend) lines.push(...approvedSendLines(task.identifier, input.approvedSend));
+  if (input.withdrawnSend) lines.push(...withdrawnSendLines(task.identifier));
   if (feedback.length) {
     lines.push("The human gave this feedback since your last submission. Address it before anything else:");
     for (const f of feedback) lines.push(`- ${f}`);
   }
   if (go) lines.push(`The human approved this task with a comment: 「${go}」`);
-  // Its own comments are already in the conversation.
-  const others = recent.filter((e) => e.actor.kind !== "agent" && !feedback.includes(e.body));
+  // Its own comments, and what was said in its pane, are already in the conversation.
+  const others = recent.filter((e) => e.actor.kind !== "agent" && !feedback.includes(e.body) && !isPaneTalk(e.body));
   lines.push(...handoverLines(others, "New comments, newest first:"));
   const files = input.files.filter((f) => f.addedAt >= since);
   if (files.length) {

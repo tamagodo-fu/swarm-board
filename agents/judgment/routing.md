@@ -1,12 +1,12 @@
 ---
 name: routing
-description: ルーティング: just-do(承認を飛ばす)か define(本人が定義を見る)か
-used-by: triage の 6 番
+description: "ルーティング: just-do(承認を飛ばす)か define(本人が定義を見る)か"
+used-by: "triage の 6 番"
 ---
 
-6. Route ("routeReason": one Japanese line why):
-- "just-do" (starts at once with your definition, without the person) only if ALL hold:
-  - what finishes it is clear from the title, description and attachments in one reading;
-  - the person has nothing to judge or prefer (direction, wording, priority);
-  - nothing cannot be taken back, except as the last step the agent prepares and leaves for the person (mail outside the company, paying, deleting, publishing, deploying). An internal Slack draft or a calendar invite is fine.
-- Else, or when in doubt → "define".
+6. ルート("route"。"routeReason" には理由を日本語 1 行で書きます):
+- "just-do"(本人を待たず、あなたの定義ですぐ始める)は、次がすべて成り立つ時だけです:
+  - 何をすれば終わるかが、title・説明・添付を一度読めば分かる。
+  - 本人が判断や好みを示すこと(方向、言い回し、優先度)が無い。
+  - 取り返せない操作(社外へのメール、支払い、削除、公開、deploy)が無い。あっても、agent が準備して本人に残す最後の一手だけ。社内向けの Slack の下書きやカレンダーの招待は問題ありません。
+- それ以外と、迷う時は "define" です。

@@ -183,7 +183,7 @@ export function agentApi(ctx: Ctx) {
             "SELECT id FROM grants WHERE task_id = ? AND scope = 'output' AND content_hash = ? AND revoked_at IS NULL AND expires_at > ?",
             [t.id, contentHash(t.output), now],
           );
-          if (!t.output?.send || !approved) fail("invalid_transition", `${t.identifier} has no approved send: submit it for review instead`);
+          if (!t.output?.send || !approved) fail("invalid_transition", `${t.identifier} has no approved send (the permission may have been taken back): submit it for review instead, and say whether anything went out`);
         }
         await update(tx, "leases", l.id, { released_at: now, release_reason: "submitted" });
         await update(tx, "runs", l.runId, { status: "ended", ended_at: now });
@@ -216,6 +216,11 @@ export function agentApi(ctx: Ctx) {
         }
         const extra: Record<string, string> = {};
         if (input.output !== undefined) extra.output = toJson(input.output);
+        // Sent: nothing is left to send. (A Done output that still names a send is one nobody sent.)
+        if (input.sent) {
+          const { send: _send, sendKind: _kind, ...rest } = input.output ?? t.output!;
+          extra.output = toJson(rest);
+        }
         if (input.premises !== undefined) extra.premises = toJson(input.premises);
         await setState(ctx, tx, t, input.sent ? "Done" : "In Review", undefined, extra);
         await appendEvent(ctx, tx, {
@@ -259,6 +264,23 @@ export function agentApi(ctx: Ctx) {
     async getAsk(askId: string) {
       const r = await db.get<R>("SELECT * FROM asks WHERE id = ?", [askId]);
       return r ? toAsk(r) : null;
+    },
+    async closeAskFromPane(askId: string, outcome: "allowed" | "denied" | "canceled") {
+      return db.transaction(async (tx) => {
+        const r = await tx.get<R>("SELECT * FROM asks WHERE id = ?", [askId]);
+        if (!r) return false;
+        const ask = toAsk(r);
+        if (ask.kind !== "permission") fail("validation", "only a permission is answered in a pane");
+        const allow = outcome === "allowed";
+        const answer = outcome === "canceled" ? null : toJson({ allow, via: "pane" });
+        const n = await tx.run("UPDATE asks SET status = ?, answer = ?, answered_at = ? WHERE id = ? AND status = 'open'", [outcome, answer, ctx.now(), askId]);
+        if (n !== 1) return false;
+        const t = await mustTask(ctx, tx, ask.taskId);
+        const about = { orgId: t.orgId, taskId: t.id, data: { askId, allow, via: "pane" } };
+        if (outcome === "canceled") await appendEvent(ctx, tx, { ...about, type: "comment", actor: SYSTEM, body: "agent の pane が閉じたので、許可の依頼を取り消した" });
+        else await appendEvent(ctx, tx, { ...about, type: allow ? "ask_answered" : "rejected", actor: { kind: "human", name: "you" }, body: allow ? "pane で許可した" : "pane で許可しなかった" });
+        return true;
+      });
     },
     async listOpenAsks(orgId: string) {
       return (await db.all<R>("SELECT * FROM asks WHERE org_id = ? AND status = 'open' ORDER BY created_at, id", [orgId])).map(toAsk);

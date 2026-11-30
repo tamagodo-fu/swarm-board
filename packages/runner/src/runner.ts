@@ -15,11 +15,12 @@ import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from
 import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { DEFAULT_AGENTS, launchFor } from "./profiles.ts";
 import { isSplitParent } from "./shape.ts";
+import { createPaneTalk } from "./pane-talk.ts";
 import { recordRunOutputs } from "./run-outputs.ts";
 import { handoverLines } from "./handover-prompt.ts";
 import { recordFallbacks, recordSession, resumableSession } from "./resume.ts";
 import { resumePrompt } from "./resume-prompt.ts";
-import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
+import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission, sendWithdrawn } from "./prompt.ts";
 import { ensureSecretaryTab } from "./secretary-window.ts";
 import { closeEarlierTabs, closeFinishedTabs, forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
 import { createProjectChooser } from "./project-choice.ts";
@@ -97,6 +98,8 @@ export interface TickReport {
   nudged: string[];
   /** Ask ids whose late answer was typed into the agent's session. */
   relayed: string[];
+  /** Tasks that got what was said in their pane as comments (pane-talk.ts). */
+  talk: string[];
   /** Tasks that got a finished run's final output as the agent's comment (runs that ended without sb submit). */
   outputs: string[];
   /** herdr tabs closed because their run is over (submitted, expired, stopped, Done / Canceled), unless it waits on the human. */
@@ -134,6 +137,7 @@ export function createRunner(opts: RunnerOptions) {
   const home = env.HOME ?? "";
   const now = opts.now ?? (() => new Date());
   const paneWatch = createPaneWatch(store, herdr, opts.stateDir, opts.stalled);
+  const paneTalk = createPaneTalk(store, { claudeProjectsDir: join(home, ".claude", "projects"), now });
   const chooseProject = createProjectChooser({ store, env, stateDir: opts.stateDir, projectRoots: opts.projectRoots });
 
   /** The task with the project its content points to. A failed judgement never keeps it from starting. */
@@ -266,19 +270,21 @@ export function createRunner(opts: RunnerOptions) {
       const { output } = claim.task;
       const approved = output?.send && (await store.checkGrant(task.id, "output", output)).ok;
       const approvedSend = approved ? output.send : undefined;
+      const withdrawnSend = !approved && sendWithdrawn(claim.task, events);
       const cwd = worktree?.path ?? dir;
       const earlier = resumableSession({ env, stateDir: opts.stateDir, task: claim.task, runId: claim.run.id, agent, cwd, confined });
       const marker = recordSession(opts.stateDir, claim.run.id, { cwd, confined });
       const files = listTaskFiles(opts.stateDir, task.id);
       const resume = earlier && {
         sessionId: earlier.sessionId,
-        prompt: resumePrompt({ task: claim.task, events, since: earlier.since, files: confined ? [] : files, approvedSend }),
+        prompt: resumePrompt({ task: claim.task, events, since: earlier.since, files: confined ? [] : files, approvedSend, withdrawnSend }),
         marker,
       };
       const prompt = agentPrompt({
         org,
         claim,
         approvedSend,
+        withdrawnSend,
         orgsDir: opts.orgsDir,
         agentGuide: opts.agentGuide,
         slackUserId: opts.slackUserId,
@@ -345,7 +351,7 @@ export function createRunner(opts: RunnerOptions) {
 
   async function tick(): Promise<TickReport> {
     const org = await resolveOrg();
-    const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], relayed: [], outputs: [], closed: [], started: [], skipped: [] };
+    const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], relayed: [], talk: [], outputs: [], closed: [], started: [], skipped: [] };
     const watched = await paneWatch.tick(org.id, now());
     report.kept = watched.kept;
     report.nudged = watched.nudged;
@@ -354,6 +360,10 @@ export function createRunner(opts: RunnerOptions) {
     report.expired = (await store.expireLeases(org.id)).map((t) => t.identifier);
     report.relayed = await relayLateAnswers(store, herdr, opts.stateDir, org.id);
     await recordFallbacks(store, opts.stateDir);
+    report.talk = await paneTalk.tick(org.id).catch((err: unknown) => {
+      alert(`could not copy what was said in panes: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    });
     report.outputs = await recordRunOutputs(store, org.id, { claudeProjectsDir: join(home, ".claude", "projects"), now: now() });
     report.closed = await closeFinishedTabs(store, herdr, opts.stateDir, org.id, alert);
     removeClosedPanes(opts.stateDir);

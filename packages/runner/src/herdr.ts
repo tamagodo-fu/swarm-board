@@ -40,11 +40,16 @@ export interface Herdr {
   closeTab(tab: string): Promise<void>;
   /** Types `command` into the pane's shell and runs it. */
   runInPane(pane: string, command: string): Promise<void>;
-  /** Submits `text` as a prompt to the agent in `pane` (bracketed paste + Enter). */
+  /**
+   * Submits `text` as a prompt to the agent in `pane` (bracketed paste + Enter). Throws instead while the pane
+   * shows a dialog (`blocked`): the Enter would choose its first option, "Yes" on a permission.
+   */
   prompt(pane: string, text: string): Promise<void>;
   /** Sends a logical key (e.g. "esc" interrupts Claude Code / Codex) to the agent in `pane`. */
   sendKeys(pane: string, key: string): Promise<void>;
 }
+
+export const PANE_BLOCKED = "pane が確認のダイアログで待っているので打ち込みませんでした。pane か Inbox で先に答えてください";
 
 export function createHerdr(env: Env, bin = "herdr"): Herdr {
   // Some herdr commands (e.g. "pane run") print nothing on success.
@@ -63,7 +68,7 @@ export function createHerdr(env: Env, bin = "herdr"): Herdr {
     tab: result.tab.tab_id,
     pane: result.root_pane.pane_id,
   });
-  return {
+  const herdr: Herdr = {
     async getPane(pane) {
       try {
         const { result } = await call(["pane", "get", pane]);
@@ -115,10 +120,14 @@ export function createHerdr(env: Env, bin = "herdr"): Herdr {
       await call(["pane", "run", pane, command]);
     },
     async prompt(pane, text) {
+      // A pane whose state cannot be read is not typed into either: this throws.
+      const now = await herdr.getPane(pane);
+      if (now?.status === "blocked") throw new Error(PANE_BLOCKED);
       await call(["agent", "prompt", pane, text]);
     },
     async sendKeys(pane, key) {
       await call(["agent", "send-keys", pane, key]);
     },
   };
+  return herdr;
 }

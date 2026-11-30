@@ -10,6 +10,7 @@
   "autoClose": { "enabled": false },
   "shapingReview": { "enabled": false },
   "slack": { "autoSend": false },
+  "delivery": { "afterApproval": "draft" },
   "mcpServers": {
     "example-docs": {
       "type": "http",

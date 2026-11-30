@@ -9,6 +9,7 @@ import { loadInitiatives } from "./initiatives.ts";
 import { loadTask, mustTask, queryTasks } from "./load.ts";
 import { toAgent, toEvent, toOrg, toProject } from "./rows.ts";
 import { checkReadyForTodo } from "./rules.ts";
+import { revokeGrants } from "./transition.ts";
 
 type R = Row & Record<string, any>;
 
@@ -177,12 +178,17 @@ export function taskApi(ctx: Ctx) {
         return mustTask(ctx, tx, t.id);
       });
     },
-    async comment(taskId: string, body: string, actor: Actor = YOU, o: { createdAt?: string; keepPutOff?: boolean } = {}) {
+    async comment(taskId: string, body: string, actor: Actor = YOU, o: { createdAt?: string; keepPutOff?: boolean; keepSend?: boolean } = {}) {
       if (o.createdAt !== undefined && Number.isNaN(Date.parse(o.createdAt))) fail("validation", "createdAt must be an ISO time");
       const createdAt = o.createdAt === undefined ? undefined : new Date(o.createdAt).toISOString();
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
-        const id = await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor, body, createdAt });
+        const revokedSend = actor.kind === "human" && createdAt === undefined && !o.keepSend && !!t.sendPermitted;
+        const id = await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor, body, createdAt, ...(revokedSend ? { data: { revokedSend } } : {}) });
+        if (revokedSend) {
+          await revokeGrants(ctx, tx, t.id, undefined, "output");
+          await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor: SYSTEM, body: "コメントがあったので、送る許可を取り消しました。agent は送らず、もう一度レビューに出します" });
+        }
         // Your comment takes it off the end (an imported one is history). No version bump: a comment never blocks undo.
         if (actor.kind === "human" && createdAt === undefined && !o.keepPutOff && t.putOffAt) await update(tx, "tasks", t.id, { put_off_at: null });
         return toEvent((await tx.get<R>("SELECT * FROM events WHERE id = ?", [id]))!);

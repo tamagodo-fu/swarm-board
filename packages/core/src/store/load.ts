@@ -1,14 +1,15 @@
 // Loads task rows and hydrates them into `Task` (relations, runs, asks, effects, lease, blockers).
 import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
+import { contentHash } from "../hash.ts";
 import { stateOf } from "../states.ts";
-import type { Ask, Effect, Lease, Priority, Run, StateName, Task, TaskRelation } from "../types.ts";
+import type { Ask, Effect, Lease, Output, Priority, Run, StateName, Task, TaskRelation } from "../types.ts";
 import { type Ctx, fromJson } from "./context.ts";
 import { toAsk, toEffect, toLease, toRun } from "./rows.ts";
 
 type R = Row & Record<string, any>;
 
-const TASK_SELECT = "SELECT t.*, p.name AS project_name FROM tasks t LEFT JOIN projects p ON p.id = t.project_id";
+const TASK_SELECT = "SELECT t.*, p.name AS project_name, o.key AS org_key FROM tasks t JOIN orgs o ON o.id = t.org_id LEFT JOIN projects p ON p.id = t.project_id";
 
 function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();
@@ -57,6 +58,15 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
     await tx.all<R>(`SELECT id, parent_id FROM tasks WHERE parent_id IN (${inList}) ORDER BY number`, ids),
   ];
 
+  // live approvals of the outputs that still name a send
+  const toSend = rows.filter((r) => fromJson<Output | null>(r.output, null)?.send).map((r) => r.id as string);
+  const approvals = toSend.length
+    ? await tx.all<R>(
+        `SELECT task_id, content_hash FROM grants WHERE scope = 'output' AND revoked_at IS NULL AND expires_at > ? AND task_id IN (${toSend.map(() => "?").join(", ")})`,
+        [now, ...toSend],
+      )
+    : [];
+
   const runsBy = groupBy(runs.map(toRun), (r: Run) => r.taskId);
   const asksBy = groupBy(asks.map(toAsk), (a: Ask) => a.taskId);
   const effectsBy = groupBy(effects.map(toEffect), (e: Effect) => e.taskId);
@@ -75,7 +85,16 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       }
     }
     const taskEffects = effectsBy.get(r.id) ?? [];
+    const output = fromJson<Output | null>(r.output, null);
+    const send = output?.send
+      ? {
+          sendsOnApproval: ctx.opts.sendsOnApproval(r.org_key as string, output),
+          // Todo too: a lost lease puts the task back there with the approval still live
+          sendPermitted: (r.state_name === "In Progress" || r.state_name === "Todo") && approvals.some((g) => g.task_id === r.id && g.content_hash === contentHash(output)),
+        }
+      : {};
     return {
+      ...send,
       id: r.id,
       orgId: r.org_id,
       identifier: r.identifier,
@@ -104,7 +123,7 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       archivedAt: r.archived_at,
       definition: fromJson(r.definition, null),
       premises: fromJson(r.premises, []),
-      output: fromJson(r.output, null),
+      output,
       drafting: Number(r.drafting) === 1,
       stateChangedAt: r.state_changed_at,
       heldByHand: Number(r.held_by_hand) === 1,

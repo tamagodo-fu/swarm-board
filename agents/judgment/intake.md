@@ -1,28 +1,28 @@
 ---
 name: intake
-description: Whether something an intake found is filed as a task, and whether it is already settled.
-used-by: slack-intake, source intakes (Gmail, GitHub, Apple Notes, Drive, Calendar, meeting notes)
+description: "取り込みで見つけたものをタスクとして起票するか、既に片付いているか"
+used-by: "slack-intake、入力元の取り込み(Gmail、GitHub、Apple Notes、Drive、Calendar、会議メモ)"
 ---
 
-## Every source
-- Unsettled, stuck until the person acts → "action".
-- Asked of the person but settled (answered, date agreed, or the event on their calendar) → "resolved".
-- Otherwise → "none".
-- May need the person → read its history to the end first.
+## すべての入力元
+- 未決着で、本人が動くまで止まる → "action"。
+- 本人に頼まれたが決着済み(返答済み、日程が合意済み、予定が本人のカレンダーにある) → "resolved"。
+- それ以外 → "none"。
+- 本人が必要かもしれない → 先に履歴を最後まで読みます。
 
-## Slack only
-- Chat, sharing, thanks, announcements → "none".
-- The person's own messages → only their promises (「〜します」「ToDo:」), as requests to them; done in the thread → "resolved".
-- Reading ≠ being asked. Group DM or channel → read the messages just before: whom does it answer?
-- "to"="person": names them to act, answers them, 1:1 DM, their promise, or asks everyone and they have a part.
-- "to"="other": calls someone else by name, or follows up another's message, even if the person is a member or copied → "none".
-- Cannot tell → "to"="unclear".
+## Slack だけ
+- 雑談、共有、お礼、告知 → "none"。
+- 本人自身の発言 → 約束(「〜します」「ToDo:」)だけを、本人への依頼として扱います。スレッド内で完了していれば "resolved"。
+- 読んだこと ≠ 頼まれたこと。グループ DM やチャンネルでは、直前のメッセージを読みます。誰への返答かを見ます。
+- "to"="person": 本人を名指しで動くよう求める、本人への返答、1:1 DM、本人の約束、全員への依頼で本人にも担当がある。
+- "to"="other": 別の人を名前で呼ぶ、または他人の発言へのフォロー。本人がメンバーや CC でも "none"。
+- 判別できない → "to"="unclear"。
 
-## Not Slack
-- File only the person's own actions not yet started.
-- Asked of someone else (by name or reply), only CC'd, notice, acceptance, invite, auto-delivery, done or replied → do not file.
-- In doubt → do not file.
-- GitHub → unstarted things the person should do.
-- Apple Notes → each unfinished task of theirs (「やる」「TODO」「要対応」).
-- Drive: asked of them (「レビューして」「@本人」) → file. No comment API, much noise → judge strictly. Policy notice to many → "none". Share request granted → "resolved".
-- Calendar: an event itself → "none". File only if they host or attend and it implies preparation (homework, 「資料用意」, their 「準備します」).
+## Slack 以外
+- 本人自身の、まだ着手していない行動だけを起票します。
+- 別の人への依頼(名指しや返信)、CC だけ、通知、承諾、招待、自動配信、完了か返信済み → 起票しません。
+- 迷えば起票しません。
+- GitHub → 本人がやるべき未着手のこと。
+- Apple Notes → 本人の未完了の作業を 1 件ずつ(「やる」「TODO」「要対応」)。
+- Drive: 本人への依頼(「レビューして」「@本人」) → 起票します。コメント API が無くノイズが多いので、厳しく判断します。多数への方針の通知 → "none"。許可済みの共有依頼 → "resolved"。
+- Calendar: 予定そのもの → "none"。本人が主催か参加し、準備が要ることが分かる時だけ起票します(宿題、「資料用意」、本人の「準備します」)。

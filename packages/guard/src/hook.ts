@@ -1,4 +1,4 @@
-import { SwarmBoardError, type Ask, type Store } from "@swarm-board/core";
+import { contentHash, SwarmBoardError, type Ask, type Store } from "@swarm-board/core";
 import { leaveLateNote } from "./late.ts";
 import { autonomyStop } from "./autonomy.ts";
 import { configWrite, type Installed } from "./config-write.ts";
@@ -47,15 +47,30 @@ export interface GuardContext {
   slackAutoSend?: boolean;
   /** tools.json `slack.prefix`; default DEFAULT_SLACK_PREFIX. */
   slackPrefix?: string;
+  /**
+   * PermissionRequest only: resolves when Claude Code ends the hook because its dialog in the pane was settled
+   * without it. "refused": the person chose No (or Esc). "closed": the pane or the session went away.
+   */
+  dismissed?: Promise<Dismissal>;
 }
+
+export type Dismissal = "refused" | "closed";
+
+/**
+ * Permission modes where a PreToolUse "ask" is known to put the dialog in front of the person (hooks docs, and
+ * seen on Claude Code 2.1.332). In any other mode the guard holds the call itself, as before.
+ */
+const DIALOG_MODES = new Set(["default", "acceptEdits", "auto"]);
 
 /** Hook stdout. `null` = print nothing (the agent's normal flow continues). */
 export type HookOutput = Record<string, unknown> | null;
 
 export async function handleHook(input: HookInput, ctx: GuardContext): Promise<HookOutput> {
-  if (input.hook_event_name === "PostToolUse") {
+  if (input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure") {
     await heartbeat(ctx);
-    if (ctx.autonomous) await recordSent(input, ctx);
+    if (!ctx.autonomous) return null;
+    await allowedInPane(input, ctx);
+    if (input.hook_event_name === "PostToolUse") await recordSent(input, ctx);
     return null;
   }
   if (input.hook_event_name !== "PreToolUse" && input.hook_event_name !== "PermissionRequest") return null;
@@ -111,11 +126,19 @@ const SLACK_DRAFT = (prefix: string) => (task: string) =>
 const DRAFT_PREFIX = (prefix: string) => `swarm-board: the person sends this Slack draft under their own name. Remove the line "${prefix}" (and the blank line after it) and save the draft again.`;
 const CONNECT_REASON = "社外の人がいる Slack Connect のチャンネルへの送信";
 
+/** A call that needs the person: what the ledger shows them, and what the agent is told when they say no. */
+interface Send {
+  what: string;
+  payload: Record<string, unknown>;
+  refused: (ask: Ask) => string | Promise<string>;
+}
+type Gate = { deny: string } | { send: Send } | null;
+
 /**
  * Only swarm-board's own flow is checked here; whether a tool may run at all is left to Claude Code's
  * permissions (~/.claude/settings.json). "allow" is returned only for content the person allowed.
  */
-async function autonomousPreToolUse(input: HookInput, ctx: GuardContext): Promise<HookOutput> {
+function gateOf(input: HookInput, ctx: GuardContext): Gate {
   const stop = autonomyStop(input.tool_name, input.tool_input);
   if (stop) {
     // A command's destination depends on the folder it runs in (which package, which remote).
@@ -131,23 +154,51 @@ async function autonomousPreToolUse(input: HookInput, ctx: GuardContext): Promis
     : `sending a Slack message (${msg.op}, channel=${msg.channel})`;
   const extra = connect ? { reason: CONNECT_REASON } : {};
   if (!ctx.slackAutoSend) {
-    if (msg.draft) return hasPrefix(msg.text, prefix) ? preToolUseDeny(DRAFT_PREFIX(prefix)) : null;
+    if (msg.draft) return hasPrefix(msg.text, prefix) ? { deny: DRAFT_PREFIX(prefix) } : null;
     return finalStep(input, ctx, what, SLACK_DRAFT(prefix), extra);
   }
   // The person answers this conversation now: a draft for them is fine, a send needs their approval.
-  if (ctx.stateDir && isHumanHandled(ctx.stateDir, msg.channel, msg.threadTs)) return msg.draft ? null : outsideWrite(input, ctx);
-  if (!hasPrefix(msg.text, prefix)) return preToolUseDeny(NO_PREFIX(prefix));
+  if (ctx.stateDir && isHumanHandled(ctx.stateDir, msg.channel, msg.threadTs)) {
+    return msg.draft ? null : { send: { what, payload: permissionPayload(input), refused: denyMessage } };
+  }
+  if (!hasPrefix(msg.text, prefix)) return { deny: NO_PREFIX(prefix) };
   return connect && !msg.draft ? finalStep(input, ctx, what, FINAL(what), extra) : null;
 }
 
 /** A send in the person's name: runs once they allow this content, else the agent leaves a draft for review. */
-function finalStep(input: HookInput, ctx: GuardContext, what: string, draft: (task: string) => string, extra: Record<string, unknown>): Promise<HookOutput> {
-  return outsideWrite(input, ctx, { ...permissionPayload(input), ...extra }, async (ask) => {
+function finalStep(input: HookInput, ctx: GuardContext, what: string, draft: (task: string) => string, extra: Record<string, unknown>): Gate {
+  const refused = async (ask: Ask) => {
     await ctx.store.comment(ctx.taskId, `送信は許可されなかった: ${what}。下書きを残して In Review に回す`, { kind: "agent", name: ctx.agent });
     const task = await ctx.store.getTask(ctx.taskId);
     const said = ask.answer?.comment ? `\nThe person's comment: ${ask.answer.comment}` : "";
     return `${draft(task?.identifier ?? ctx.taskId)}${said}`;
-  });
+  };
+  return { send: { what, payload: { ...permissionPayload(input), ...extra }, refused } };
+}
+
+/**
+ * The person is asked in the pane: Claude Code shows its dialog, and the PermissionRequest hook that runs beside
+ * it puts the same request on the board. Whichever is answered first settles both.
+ */
+async function autonomousPreToolUse(input: HookInput, ctx: GuardContext): Promise<HookOutput> {
+  const gate = gateOf(input, ctx);
+  if (!gate) return null;
+  if ("deny" in gate) return preToolUseDeny(gate.deny);
+  const { what, payload, refused } = gate.send;
+  if (!DIALOG_MODES.has(String(input.permission_mode))) return outsideWrite(input, ctx, payload, refused);
+  if ((await ctx.store.checkGrant(ctx.taskId, "permission", payload)).ok) return preToolUseAllow();
+  const reason = `swarm-board: ${what} はあなたの許可が要ります。ここで答えるか、Inbox か Board のタスクで答えてください`;
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason } };
+}
+
+/** A tool that ran while its request was still open on the board was allowed in the pane's dialog. */
+async function allowedInPane(input: HookInput, ctx: GuardContext): Promise<void> {
+  const task = await ctx.store.getTask(ctx.taskId);
+  const ran = contentHash(permissionPayload(input));
+  const ask = task?.asks.find(
+    (a) => a.status === "open" && a.kind === "permission" && a.runId === ctx.runId && contentHash({ tool_name: a.payload.tool_name, tool_input: a.payload.tool_input }) === ran,
+  );
+  if (ask) await ctx.store.closeAskFromPane(ask.id, "allowed");
 }
 
 /** After a Slack send, where it went: kept for the Slack intake (replies) and in the task's history. */
@@ -179,16 +230,26 @@ async function outsideWrite(
 ): Promise<HookOutput> {
   const granted = await ctx.store.checkGrant(ctx.taskId, "permission", payload);
   const answered = granted.ok ? null : await askHuman(input, ctx, "permission", payload);
-  if (granted.ok || answered?.status === "allowed") {
-    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
-  }
+  if (granted.ok || allowedOnBoard(answered)) return preToolUseAllow();
+  // No dialog is up on this path, so an ask closed "from the pane" was not closed by the person: nothing runs.
+  if (answered?.answer?.via === "pane") return preToolUseDeny(STILL_WAITING);
   return preToolUseDeny(answered ? await refused(answered) : STILL_WAITING);
 }
+
+/**
+ * The only answer that lets a held call run. Closing an ask as "answered in the pane" takes no proof (a hook
+ * input can be made up), so it never counts: in the pane, Claude Code's dialog itself runs the call.
+ */
+const allowedOnBoard = (ask: Ask | null): boolean => ask?.status === "allowed" && ask.answer?.via !== "pane";
 
 interface Question {
   question: string;
   options?: Array<{ label: string; description?: string }>;
   [k: string]: unknown;
+}
+
+function preToolUseAllow(): HookOutput {
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
 }
 
 function preToolUseDeny(reason: string): HookOutput {
@@ -231,8 +292,15 @@ async function heartbeat(ctx: GuardContext): Promise<void> {
 async function askHuman(input: HookInput, ctx: GuardContext, kind: Ask["kind"], payload: Record<string, unknown>) {
   const ask = await ctx.store.openAsk(ctx.taskId, { agent: ctx.agent, kind, payload, runId: ctx.runId, pane: ctx.pane });
   const timer = setInterval(() => void heartbeat(ctx).catch(() => undefined), ctx.renewMs);
+  let gone = false;
+  const dismissed = ctx.dismissed?.then(async (how) => {
+    gone = true;
+    await ctx.store.closeAskFromPane(ask.id, how === "refused" ? "denied" : "canceled");
+    return ctx.store.getAsk(ask.id);
+  });
   try {
-    const answered = await waitForAnswer(ctx.store, ask.id, ctx.pollMs, ctx.timeoutMs);
+    const waited = waitForAnswer(ctx.store, ask.id, ctx.pollMs, ctx.timeoutMs, () => gone);
+    const answered = await (dismissed ? Promise.race([dismissed, waited.then((a) => (gone ? dismissed : a))]) : waited);
     if (!answered && ctx.stateDir) leaveLateNote(ctx.stateDir, { askId: ask.id, taskId: ctx.taskId, runId: ask.runId, event: input.hook_event_name });
     return answered;
   } finally {
@@ -245,15 +313,22 @@ function permissionPayload(input: HookInput): Record<string, unknown> {
   return { tool_name, tool_input };
 }
 
+/**
+ * Runs while Claude Code shows its dialog: a decision returned here closes the dialog with the same answer, and
+ * giving up (a deny) closes it too, so that nothing typed later into the pane can answer it.
+ */
 async function permissionRequest(input: HookInput, ctx: GuardContext): Promise<HookOutput> {
-  const payload = permissionPayload(input);
+  const gate = ctx.autonomous ? gateOf(input, ctx) : null;
+  const send = gate && "send" in gate ? gate.send : null;
+  const payload = send?.payload ?? permissionPayload(input);
   const granted = await ctx.store.checkGrant(ctx.taskId, "permission", payload);
   const answered = granted.ok ? null : await askHuman(input, ctx, "permission", payload);
-  const decision =
-    granted.ok || answered?.status === "allowed"
-      ? { behavior: "allow" }
-      : { behavior: "deny", message: denyMessage(answered) };
-  return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision } };
+  // Settled in the pane: the dialog has its answer already. Saying anything here would be a second one, and a
+  // closed ask must never turn into an "allow" (closing it is open to whoever can run this hook).
+  if (answered?.answer?.via === "pane") return null;
+  if (granted.ok || allowedOnBoard(answered)) return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+  const message = answered && send ? await send.refused(answered) : denyMessage(answered);
+  return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message } } };
 }
 
 export const STILL_WAITING =

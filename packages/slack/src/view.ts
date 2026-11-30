@@ -112,7 +112,8 @@ function bodyOf(item: InboxItem): { text: string; cut: boolean } {
   if (item.kind === "review") {
     if (!t.output) return { text: "output はありません", cut: false };
     // What approval sends comes first, so a long body never pushes it off.
-    const body = cut([t.output.send ? `承認すると agent が送る: ${t.output.send}` : "", t.output.body].filter(Boolean).join("\n\n"));
+    const head = t.sendsOnApproval === false ? "承認しても送らない(自分で送る)" : "承認すると agent が送る";
+    const body = cut([t.output.send ? `${head}: ${t.output.send}` : "", t.output.body].filter(Boolean).join("\n\n"));
     return { text: `${t.output.to ? `*送り先:* ${esc(t.output.to)}\n` : ""}${esc(body.text)}`, cut: body.cut };
   }
   if (!t.definition) return { text: "定義の案はまだありません", cut: false };
@@ -135,8 +136,10 @@ function buttons(item: InboxItem, key: string): Block[] {
     const opts = questionOf(ask).options.map((o, i) => button(`${String.fromCharCode(97 + i)}. ${o.label}`.slice(0, 75), `sb_opt_${i}`, key));
     return [...opts, button("コメントで答える", "sb_go_comment", key), button("棄却", "sb_reject", key, "danger"), later];
   }
+  // an output with a send still to do: the button says whether approving sends it (the org's setting)
+  const go = item.kind === "review" && item.task.output?.send ? (item.task.sendsOnApproval === false ? "承認(送るのは自分)" : "承認して送る") : "進める";
   return [
-    button("進める", "sb_go", key, "primary"),
+    button(go, "sb_go", key, "primary"),
     button("コメントして進める", "sb_go_comment", key),
     button("棄却", "sb_reject", key, "danger"),
     button("理由をつけて棄却", "sb_reject_comment", key),
@@ -199,30 +202,10 @@ export function commentModal(title: string, metadata: string): Block {
   };
 }
 
-/** The choices for a text the owner wrote in the DM, by the kind of item shown. `id` names the text. */
-const CHOICE_LABELS = {
-  permission: { sb_cgo: "このコメントで許可", sb_creject: "このコメントで拒否" },
-  question: { sb_cgo: "これで答える" },
-  other: { sb_cgo: "このコメントで進める", sb_creject: "このコメントで棄却", sb_carchive: "このコメントでアーカイブ" },
-} as const;
-const STYLES: Record<string, "primary" | "danger"> = { sb_cgo: "primary", sb_creject: "danger" };
-
-const choicesFor = (item: InboxItem): Record<string, string> => {
-  if (cutPermission(item)) return { sb_creject: CHOICE_LABELS.permission.sb_creject };
-  return item.ask?.kind === "permission" ? CHOICE_LABELS.permission : item.ask ? CHOICE_LABELS.question : CHOICE_LABELS.other;
-};
-
-/** What a choice reads for this item ("このコメントで許可" …). */
-export const choiceLabel = (item: InboxItem, actionId: string): string => choicesFor(item)[actionId] ?? actionId;
-
-export function choiceMessage(item: InboxItem, said: string, id: string): { text: string; blocks: Block[] } {
-  const choices = [
-    ...Object.entries(choicesFor(item)).map(([actionId, label]) => button(label, actionId, id, STYLES[actionId])),
-    button("Chief of Staff に送る", "sb_csecretary", id),
-  ];
-  const quote = cut(said).text;
-  const text = `「${quote}」をどうしますか(${item.task.identifier} ${item.task.title})`;
-  return { text, blocks: [section(esc(text)), { type: "actions", elements: choices }] };
+/** Approved without sending: what is left for the owner to send. */
+export function selfSendNote(identifier: string, output: { to?: string; send?: string }): { text: string; blocks: Block[] } {
+  const to = output.to ? `送り先: ${output.to}\n` : "";
+  return noteMessage(`${identifier} は swarm-board からは送っていません。まだなら自分で送ってください\n${to}${output.send}`);
 }
 
 /** A plain line in the DM: a note from the bot, or the secretary's reply. */

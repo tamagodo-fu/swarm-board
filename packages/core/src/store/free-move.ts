@@ -30,7 +30,7 @@ async function takeBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, reason: "stoppe
 }
 
 /** Null when there is nothing to change. */
-export async function moveFreely(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, to: StateName, c: string, actor: Actor): Promise<Outcome | null> {
+export async function moveFreely(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, to: StateName, c: string, actor: Actor, send?: boolean): Promise<Outcome | null> {
   const from = t.state.name;
   // An approved output that is still sending sits in In Review: Done is where it is already heading.
   if (t.landing ? to === "Done" : to === from) return null;
@@ -44,7 +44,7 @@ export async function moveFreely(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, to: St
     return { ...o, data: { ...o.data, ...data } };
   };
 
-  if (from === "In Review" && to === "Done" && !t.landing) return withData(approveOutput(ctx, tx, freed, tr, actor));
+  if (from === "In Review" && to === "Done" && !t.landing) return withData(approveOutput(ctx, tx, freed, tr, actor, send));
   // Moving it elsewhere takes back the permission to send.
   if (to !== "Done") await revokeGrants(ctx, tx, t.id, tr, "output");
   if (to === "Canceled") return withData(archive(ctx, tx, freed, tr, c));

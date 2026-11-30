@@ -22,4 +22,9 @@ describe("the task's history", () => {
     expect(l!.head).toBe("最終出力(提出) · run 0123abcd");
     expect(l!.text).toBe("## 結果\n- 一覧");
   });
+
+  it("shows talk in the task's pane with where it was said as the heading, yours and the agent's", () => {
+    const lines = historyLines([ev("comment", "pane での発言\n表も足して\n配信はまだ"), ev("comment", "pane での返答\n足しました", { kind: "agent", name: "claude-code" })]);
+    expect(lines.map((l) => [l.head, l.text])).toEqual([["pane での発言", "表も足して\n配信はまだ"], ["pane での返答", "足しました"]]);
+  });
 });

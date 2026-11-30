@@ -17,6 +17,8 @@ import {
   type Store,
   type SubmitInput,
   type Task,
+  SEND_KINDS,
+  type SendKind,
 } from "@swarm-board/core";
 import { saveArtifacts, type OutputArtifact } from "./artifacts.ts";
 import { runOutputComment, shortRun } from "./run-output.ts";
@@ -93,19 +95,33 @@ export function optionIndex(option: string | number | undefined): number | undef
   throw new SwarmBoardError("validation", `option must be a letter (a, b, …) or an index, got ${option}`);
 }
 
+export function sendKind(s: string): SendKind {
+  if ((SEND_KINDS as readonly string[]).includes(s)) return s as SendKind;
+  throw new SwarmBoardError("validation", `unknown send kind ${s} (one of ${SEND_KINDS.join(", ")})`);
+}
+
+/** `--send` / `--no-send` on an approval (neither: the org's setting). */
+export const SEND_OPTIONS = { send: { type: "boolean" }, "no-send": { type: "boolean" } } as const;
+export function sendChoice(values: Record<string, unknown>): boolean | undefined {
+  if (values.send === true && values["no-send"] === true) throw new SwarmBoardError("validation", "--send and --no-send are opposites: pass one");
+  return values["no-send"] === true ? false : values.send === true ? true : undefined;
+}
+
 export async function act(
   ctx: OpsContext,
   task: string,
   action: HumanAction,
-  opts: { comment?: string; option?: string | number; askId?: string } = {},
+  opts: { comment?: string; option?: string | number; askId?: string; send?: boolean } = {},
 ) {
   const t = await getTask(ctx, task);
-  return decided(ctx, await ctx.store.act(t.id, action, { comment: opts.comment, option: optionIndex(opts.option), askId: opts.askId }), opts.comment);
+  return decided(ctx, await ctx.store.act(t.id, action, { comment: opts.comment, option: optionIndex(opts.option), askId: opts.askId, send: opts.send }), opts.comment, { keepSend: true });
 }
 
-export async function move(ctx: OpsContext, task: string, to: StateName, comment?: string) {
+export async function move(ctx: OpsContext, task: string, to: StateName, comment?: string, send?: boolean) {
   const t = await getTask(ctx, task);
-  return decided(ctx, await ctx.store.move(t.id, to, { comment }), comment);
+  const moved = await ctx.store.move(t.id, to, { comment, send });
+  // A move that changed nothing decided nothing: its comment is just the person's word, and takes a send back.
+  return decided(ctx, moved, comment, { keepSend: moved.version !== t.version });
 }
 
 export async function snooze(ctx: OpsContext, task: string, clear: boolean, comment?: string) {
@@ -115,7 +131,7 @@ export async function snooze(ctx: OpsContext, task: string, clear: boolean, comm
 }
 
 /** A decision's comment also stays on the task as the person's comment, right after the decision (nothing when empty). */
-async function decided(ctx: OpsContext, result: Task, comment: string | undefined, o?: { keepPutOff: boolean }): Promise<Task> {
+async function decided(ctx: OpsContext, result: Task, comment: string | undefined, o?: { keepPutOff?: boolean; keepSend?: boolean }): Promise<Task> {
   const text = comment?.trim();
   if (text) await ctx.store.comment(result.id, text, YOU, o);
   return result;
@@ -347,7 +363,7 @@ export async function prioritize(ctx: OpsContext, task: string, agent: string, p
   if (["Done", "Canceled"].includes(t.state.name)) throw new SwarmBoardError("invalid_transition", `${t.identifier} is ${t.state.name}`);
   const actor = { kind: "agent", name: agent } as const;
   const updated = await ctx.store.updateTask(t.id, { priority: priority as Priority }, actor);
-  await ctx.store.comment(t.id, `優先度 ${t.priority} → ${priority}: ${reason.trim()}`, actor);
+  await ctx.store.comment(t.id, `優先度 ${t.priority} → ${priority}: ${reason.trim()}`, actor, { keepSend: true });
   return updated;
 }
 

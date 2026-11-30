@@ -2,7 +2,7 @@
 // The conversation is kept as events with no task (type "org_message"), so it shares the org's event numbers.
 import type { Row } from "../db/sql.ts";
 import { fail } from "../errors.ts";
-import type { Actor, OrgMessage, OrgMessageAuthor, OrgMessageInput } from "../types.ts";
+import type { Actor, OrgMessage, OrgMessageAuthor, OrgMessageInput, ShownCard } from "../types.ts";
 import { appendEvent, type Ctx, fromJson, YOU } from "./context.ts";
 
 type R = Row & Record<string, any>;
@@ -10,15 +10,19 @@ type R = Row & Record<string, any>;
 const SECRETARY: Actor = { kind: "agent", name: "secretary" };
 const actorOf = (a: OrgMessageAuthor): Actor => (a === "you" ? YOU : SECRETARY);
 
-const toMessage = (r: R): OrgMessage => ({
-  id: r.id,
-  orgId: r.org_id,
-  seq: Number(r.seq),
-  author: r.actor_kind === "human" ? "you" : "secretary",
-  body: r.body,
-  refs: fromJson<{ refs?: string[] }>(r.data, {}).refs ?? [],
-  createdAt: r.created_at,
-});
+const toMessage = (r: R): OrgMessage => {
+  const data = fromJson<{ refs?: string[]; card?: ShownCard }>(r.data, {});
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    seq: Number(r.seq),
+    author: r.actor_kind === "human" ? "you" : "secretary",
+    body: r.body,
+    refs: data.refs ?? [],
+    ...(data.card ? { card: data.card } : {}),
+    createdAt: r.created_at,
+  };
+};
 
 export function orgApi(ctx: Ctx) {
   const { db } = ctx;
@@ -37,7 +41,7 @@ export function orgApi(ctx: Ctx) {
           const t = await tx.get<R>("SELECT id FROM tasks WHERE org_id = ? AND identifier = ?", [orgId, ref]);
           if (!t) fail("validation", `no task ${ref} in this org`);
         }
-        const id = await appendEvent(ctx, tx, { id: i.id, orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs } });
+        const id = await appendEvent(ctx, tx, { id: i.id, orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs, ...(i.card ? { card: i.card } : {}) } });
         return toMessage((await tx.get<R>("SELECT * FROM events WHERE id = ?", [id]))!);
       });
     },

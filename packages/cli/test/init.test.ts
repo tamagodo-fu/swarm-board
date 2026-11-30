@@ -51,7 +51,7 @@ describe("sb init --yes", () => {
     const r = await w.sb([...YES, "--internal-domain", "example.com,example.jp", "--project-root", "~/work", "--agent", "claude-code", "--agent", "codex"]);
 
     expect(r.code, r.stderr).toBe(0);
-    expect(w.tools()).toEqual({ internalDomains: ["example.com", "example.jp"], projectRoots: ["~/work"], runner: { agents: ["claude-code", "codex"] } });
+    expect(w.tools()).toEqual({ internalDomains: ["example.com", "example.jp"], projectRoots: ["~/work"], runner: { agents: ["claude-code", "codex"] }, delivery: { afterApproval: "draft" } });
     expect(readFileSync(join(w.orgs, "acme", "instructions.md"), "utf8")).toContain("Acme Inc");
     expect(readdirSync(join(w.orgs, "acme", "context"))).toEqual([]);
     expect(await w.store.getOrg("ACME")).toMatchObject({ name: "Acme Inc" });
@@ -61,7 +61,7 @@ describe("sb init --yes", () => {
     const w = await world();
     const r = await w.sb(["--yes", "--key", "ACME"]);
 
-    expect(w.tools()).toEqual({ internalDomains: [], projectRoots: ["~/src"], runner: { agents: ["claude-code"] } });
+    expect(w.tools()).toEqual({ internalDomains: [], projectRoots: ["~/src"], runner: { agents: ["claude-code"] }, delivery: { afterApproval: "draft" } });
     expect((await w.store.getOrg("ACME"))!.name).toBe("ACME");
     expect(r.stdout).toContain("本人のメールのドメイン");
   });
@@ -177,7 +177,7 @@ describe("sb init: interactive", () => {
     expect(r.questions[2]).not.toContain("grok");
     expect(r.questions[3]).toContain("本人のメールのドメイン");
     expect(r.questions[4]).toContain("~/src");
-    expect(w.tools()).toEqual({ internalDomains: ["example.com"], projectRoots: ["~/src"], runner: { agents: ["claude-code", "codex"] } });
+    expect(w.tools()).toEqual({ internalDomains: ["example.com"], projectRoots: ["~/src"], runner: { agents: ["claude-code", "codex"] }, delivery: { afterApproval: "draft" } });
   });
 
   it("asks only what the flags left open, and takes the defaults on an empty answer", async () => {
@@ -186,7 +186,7 @@ describe("sb init: interactive", () => {
 
     expect(r.code, r.stderr).toBe(0);
     expect(r.questions).toHaveLength(3);
-    expect(w.tools()).toEqual({ internalDomains: ["example.com"], projectRoots: ["~/src"], runner: { agents: ["claude-code"] } });
+    expect(w.tools()).toEqual({ internalDomains: ["example.com"], projectRoots: ["~/src"], runner: { agents: ["claude-code"] }, delivery: { afterApproval: "draft" } });
     expect((await w.store.getOrg("ACME"))!.name).toBe("ACME");
   });
 

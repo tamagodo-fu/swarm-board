@@ -164,15 +164,15 @@ export const secretaryCommands: Record<string, Command> = {
   },
   "secretary move": {
     human: true,
-    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; the words need no task number: pick the task the conversation is about)',
-    options: { ...SAID, comment: { type: "string" } },
+    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--no-send] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; the words need no task number: pick the task the conversation is about; approving an output with a send follows tools.json delivery; --no-send when they say not to send it. Sending against the setting is the human\'s own button on the card)',
+    options: { ...SAID, comment: { type: "string" }, "no-send": { type: "boolean" } },
     run: async (a) => {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const to = ops.stateName(need(a, 1, "state"));
       const marked = markFor(words.text, t.identifier);
       const extra = ((a.values.comment as string | undefined) ?? "").trim();
-      const moved = await ops.move(a.ctx, t.identifier, to, [extra, marked].filter(Boolean).join("\n"));
+      const moved = await ops.move(a.ctx, t.identifier, to, [extra, marked].filter(Boolean).join("\n"), a.values["no-send"] === true ? false : undefined);
       words.log({ command: "move", task: t.identifier, from: t.state.name, to });
       return out(moved);
     },
@@ -202,7 +202,7 @@ export const secretaryCommands: Record<string, Command> = {
       const option = ops.optionIndex(a.values.option as string | undefined);
       const comment = ((a.values.comment as string | undefined) ?? "").trim() || (option === undefined ? words.text : undefined);
       const answered = await a.ctx.store.act(t.id, "go", { comment, option, askId: ask.id });
-      await a.ctx.store.comment(t.id, `質問に回答 ${marked}`, YOU);
+      await a.ctx.store.comment(t.id, `質問に回答 ${marked}`, YOU, { keepSend: true });
       words.log({ command: "answer", task: t.identifier });
       return out(answered);
     },
@@ -236,7 +236,7 @@ export const secretaryCommands: Record<string, Command> = {
       if (!given) throw new SwarmBoardError("validation", `${path}: not a file given in this org's conversation`);
       const kept = addTaskFile(stateDir, t.id, given.file.title, given.body);
       const at = listTaskFiles(stateDir, t.id).find((f) => f.name === kept.name)!.path;
-      await a.ctx.store.comment(t.id, `ファイルを添付: ${kept.title}(${at})\n${mark(words.text)}`, YOU);
+      await a.ctx.store.comment(t.id, `ファイルを添付: ${kept.title}(${at})\n${mark(words.text)}`, YOU, { keepSend: true });
       words.log({ command: "attach", task: t.identifier, file: kept.title });
       return { value: kept, text: `${t.identifier}: attached ${kept.title}\n` };
     },
@@ -252,7 +252,7 @@ export const secretaryCommands: Record<string, Command> = {
       const priority = PRIORITIES[raw] ?? (/^[0-4]$/.test(raw) ? (Number(raw) as Priority) : undefined);
       if (priority === undefined) throw new SwarmBoardError("validation", `priority must be urgent, high, medium, low, none or 0-4, got ${raw}`);
       const updated = await a.ctx.store.updateTask(t.id, { priority }, YOU);
-      await a.ctx.store.comment(t.id, `優先度 ${t.priority} → ${priority} ${mark(words.text)}`, YOU);
+      await a.ctx.store.comment(t.id, `優先度 ${t.priority} → ${priority} ${mark(words.text)}`, YOU, { keepSend: true });
       words.log({ command: "priority", task: t.identifier, from: t.priority, to: priority });
       return out(updated);
     },
@@ -265,7 +265,7 @@ export const secretaryCommands: Record<string, Command> = {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const updated = await ops.setProject(a.ctx, t.identifier, need(a, 1, "project"), undefined);
-      await a.ctx.store.comment(t.id, `project ${t.project ?? "なし"} → ${updated.project} ${mark(words.text)}`, YOU);
+      await a.ctx.store.comment(t.id, `project ${t.project ?? "なし"} → ${updated.project} ${mark(words.text)}`, YOU, { keepSend: true });
       words.log({ command: "project", task: t.identifier, from: t.project, to: updated.project });
       return out(updated);
     },
@@ -280,7 +280,7 @@ export const secretaryCommands: Record<string, Command> = {
       // What they ask for is already so: no failure to report back to them.
       if (t.lease) return { value: t, text: `${t.identifier}\talready running (${t.lease.agent}): nothing to start\n` };
       const updated = await a.ctx.store.updateTask(t.id, nowPatch(t), YOU);
-      await a.ctx.store.comment(t.id, `今すぐ進める(次の tick で最初に起動) ${mark(words.text)}`, YOU);
+      await a.ctx.store.comment(t.id, `今すぐ進める(次の tick で最初に起動) ${mark(words.text)}`, YOU, { keepSend: true });
       words.log({ command: "now", task: t.identifier, state: t.state.name });
       return out(updated);
     },

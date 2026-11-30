@@ -199,3 +199,21 @@ describe("auto close", () => {
     expect(alerts.join("\n")).toContain("auto close");
   });
 });
+
+describe("auto close and a send still to do", () => {
+  it.each([
+    [true, "In Review"],
+    [false, "Done"],
+  ])("approval would send: %s → the review is left %s", async (sends, state) => {
+    const w = await world({ sendsOnApproval: () => sends });
+    w.clock.now = NOON;
+    const t = await w.store.createTask(w.org.id, { title: "返信", state: "Todo" });
+    await w.store.claimTask(t.id, { agent: "claude-code" });
+    await w.store.submitForReview(t.id, "claude-code", { output: { body: "draft", send: "post it" } });
+    verdicts(w, [{ task: t.identifier, result: "done", state: "返信済み", evidence: "https://example.com/thread" }]);
+
+    await closerFor(w).closer.run();
+
+    expect((await w.store.getTask(t.id))!.state.name).toBe(state);
+  });
+});

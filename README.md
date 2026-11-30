@@ -11,7 +11,7 @@
 ## できること
 
 - **Inbox**: agent が判断を待っているもの(定義の承認・作業中の質問・納品前レビュー)が 1 件ずつ並びます。進める・棄却・完了・アーカイブ・後回しを、ボタンかキーボードで選びます。
-- **Chief of Staff**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、Chief of Staff が DB を書き換え、判断のカードを会話に出します。Chief of Staff が自分の判断でタスクを決めることはありません。`slackIntake` を有効にした Org では、Slack の検索と読み取りもできます(投稿・下書きはしません)。
+- **Chief of Staff**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、Chief of Staff が DB を書き換え、判断のカードを会話に出します。Slack の DM に書いた文は、カードが出ている時もまず Chief of Staff に渡ります(出ているカードは文脈として伝えます)。Chief of Staff が自分の判断でタスクを決めることはありません。`slackIntake` を有効にした Org では、Slack の検索と読み取りもできます(投稿・下書きはしません)。
 - **Board と List**: Linear に近い見た目で、全タスクを状態ごとに見られます。状態は手でどこへでも動かせます。
 - **runner**: あなたが承認したタスクを、空きを見て herdr の tab で agent に渡します。心拍が途切れた agent のタスクは自動で戻します。
 - **guard**: agent があなたの名前でメール・投稿・公開をしようとすると、送る中身と宛先を Inbox に出し、あなたが許可した中身だけを実行させます。
@@ -115,15 +115,25 @@ stateDiagram-v2
 
 - ① **定義の承認**: 何ができたら終わりかを、agent が書いた下書きで確かめます。
 - ② **質問**: agent が自分で決められない時だけ届きます。先に判断ルールを検索してから聞く決まりです。
-- ③ **納品前レビュー**: output を見て、承認するか FB を返します。swarm-board 自体は外へ何も送りません。「承認すると送る中身」がある output だけは、承認の後に agent が送ります。ほかの送信は、納品を待たずに作業の途中で扱います([外への送信](#外への送信-許可した中身だけを-agent-が送る))。
+- ③ **納品前レビュー**: output を見て、承認するか FB を返します。swarm-board 自体は外へ何も送りません。「承認すると送る中身」がある output だけは、設定と選び方に応じて、承認の後に agent が送るか、本人が自分で送ります。ほかの送信は、納品を待たずに作業の途中で扱います([外への送信](#外への送信-許可した中身だけを-agent-が送る))。
+
+### pane で直接話したことも、タスクの経緯に残る
+
+タスクの pane で agent に直接打ち込んだ言葉と、その回の agent の最後の返答は、runner がタスクのコメント(「pane での発言」「pane での返答」)に写します。runner の次の確認(既定 15 秒ごと)で載り、返答は agent の番が終わってから載ります。Claude Code の会話の記録を読むので、Codex と Grok の pane は対象外です。pane で `/clear` した後の会話も載りません。対象は直近 24 時間の発言で、起動の指示や runner の声かけ、画面から送った指示(既にコメントにあるもの)は写しません。pane に貼った内容もそのまま残るので、共有の DB を使う時は注意してください。
 
 ### 外への送信: 許可した中身だけを agent が送る
 
 agent がメールの送信・返信・転送、Slack の送信・予約、Slack Connect(社外)への投稿、購入、公開、本番への deploy、main への push をしようとすると、guard が止めて Inbox に許可の依頼を出します。依頼には、ツール名・宛先・本文(コマンドなら実行するフォルダも)がそのまま載ります。
 
 - 許可すると、agent がそのまま実行します。許可は中身に結び付き、本文や宛先が変わると依頼し直します。
+- Claude Code では、同じ依頼が agent の pane の許可ダイアログ、Inbox、Board のタスクに出ます。どこで答えても先の答えで確定します。pane で許可した時は、その呼び出し 1 回だけが実行されます(画面で台帳が閉じるのは、呼び出しが終わった時です)。pane で「No」を選ぶと agent の作業はそこで中断します。runner は、ダイアログが出ている pane には打ち込みません。agent が pane にキーを送るコマンド(`herdr pane send-keys` など)は guard が拒否します。
+- `permission_mode` が `default`・`acceptEdits`・`auto` 以外の pane、Codex、Grok では pane にダイアログは出ず、hook が Inbox と Board の答えを待ちます。
 - 拒否すると、agent は下書きを残して納品前レビューに回し、本人が自分で送ります。
-- GitHub のレビューのように、見てから送りたいものは、agent が「承認すると送る中身」を付けて納品前レビューに出します。承認(か「完了」)すると agent がもう一度起き、その中身だけを送り、届いたことを確かめてから Done にします。swarm-board 自体は何も送りません。
+- GitHub のレビューのように、見てから送りたいものは、agent が「承認すると送る中身」を付けて納品前レビューに出します。送る設定なら、承認(か「完了」)で agent がもう一度起き、その中身だけを送り、届いたことを確かめてから Done にします。swarm-board 自体は何も送りません。
+- 承認の後に送るかは、Org の `tools.json` の `delivery` で決めます(下)。画面のカードには「承認して送る」と「承認だけ(自分で送る)」の 2 つのボタンが出て、設定の方が主ボタンです。`sb tasks go` / `done` / `move` は `--send` / `--no-send` で上書きできます。Chief of Staff は「送らないで承認」だけを扱い、Slack と MCP は設定に従います。
+- 送らずに承認したタスクは Done になり、送る中身と送り先がタスクに残ります。自分で送ってください。
+- 送っている途中に本人がコメントする、許可の依頼を断る、止める、移すと、送る許可を取り消します。agent は送らずに、もう一度レビューに出します。
+- 送る設定の納品前レビューは、自動で閉じる処理(`autoClose`)の対象にしません。
 - 保存済みの下書きを ID で送る操作は、依頼に中身が載らないので止めます。本人が自分で送ります。
 - `tools.json` の `slack.autoSend: true` の Org では、社内の Slack は許可なしで送れます。文頭の `prefix` が無い送信は止めます。Slack Connect と、本人が引き取った会話は、許可が要ります。
 
@@ -327,6 +337,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `autoClose` | 1 日 2 回、誰も作業していないタスクの成果物を読み、終わったもの(URL の根拠つき)を Done にする。取り消せる | `packages/runner/src/org-config.ts` |
 | `shapingReview` | 週に 1 回、その週の数字を数えて判断の規則を採点し、点が上がる改善案だけを Triage に出す | 同上 |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
+| `delivery.afterApproval`・`delivery.byKind` | 承認の後に agent が送る(`send`)か、送らずに Done にして本人が送る(`draft`)か。`byKind` は送り先の種類ごとの上書きで、種類は `slack-internal`・`slack-external`・`email-internal`・`email-external`・`github`・`other`(agent が `sb submit --send-kind` で付けます。省くと `other`)。送る中身と送り先に `internalDomains` の外のメールアドレスや Slack Connect のチャンネル ID があれば社外にも数え、チャンネル ID の無い `slack-internal` も社外に数えます。数えた種類がすべて `send` の時だけ送ります。`delivery` が無ければ `send`、`sb init` で作る Org は `draft`、読めない値は `draft` | `packages/cli/src/delivery.ts` |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
 | `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |

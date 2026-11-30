@@ -19,7 +19,9 @@ function fakeHerdr(exit = 0) {
   dirs.push(dir);
   mkdirSync(join(dir, "bin"));
   const log = join(dir, "calls");
-  writeFileSync(join(dir, "bin/herdr"), `#!/bin/sh\necho "$@" >> '${log}'\nexit ${exit}\n`);
+  // The pane's state is read before anything is typed; only what acts on the pane is written down.
+  const state = `if [ "$1 $2" = "pane get" ]; then echo '{"result":{"pane":{"pane_id":"w1:p1","agent":"codex","agent_status":"idle"}}}'; exit ${exit}; fi`;
+  writeFileSync(join(dir, "bin/herdr"), `#!/bin/sh\n${state}\necho "$@" >> '${log}'\nexit ${exit}\n`);
   chmodSync(join(dir, "bin/herdr"), 0o755);
   return {
     env: { PATH: `${join(dir, "bin")}:/usr/bin:/bin` },

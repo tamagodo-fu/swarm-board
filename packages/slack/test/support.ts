@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openSqliteStore, type Store, type TaskInput } from "@swarm-board/core";
+import { openSqliteStore, type StoreOptions, type Store, type TaskInput } from "@swarm-board/core";
 import { createSlackInbox, type SlackClient, type SlackInboxOptions } from "../src/index.ts";
 
 export const ME = "U0OWNER";
@@ -61,8 +61,8 @@ export function button(blocks: unknown[], actionId: string): { action_id: string
 export const DEF = { outcome: "返信が届いている", acceptance: ["相手が読める"], deliverableForm: "Slack の返信" };
 export const SRC = [{ url: "https://example.com/thread", title: "元のスレッド" }];
 
-export async function setup(extra: Partial<SlackInboxOptions> = {}) {
-  const store: Store = await openSqliteStore(":memory:", extra.now ? { now: extra.now } : {});
+export async function setup(extra: Partial<SlackInboxOptions> = {}, store_?: StoreOptions) {
+  const store: Store = await openSqliteStore(":memory:", { ...(extra.now ? { now: extra.now } : {}), ...(store_ ?? {}) });
   const org = await store.createOrg({ key: "EX", name: "Example" });
   const slack = fakeSlack();
   const stateDir = mkdtempSync(join(tmpdir(), "sb-slack-"));

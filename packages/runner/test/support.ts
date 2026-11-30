@@ -17,7 +17,7 @@ export interface World {
   todo(input?: Partial<TaskInput>): ReturnType<Store["createTask"]>;
 }
 
-export async function world(): Promise<World> {
+export async function world(opts: { sendsOnApproval?: () => boolean } = {}): Promise<World> {
   const fakes = makeFakes();
   const home = fakes.env.HOME!;
   const clock = {
@@ -27,7 +27,7 @@ export async function world(): Promise<World> {
     },
   };
   const dbPath = join(fakes.root, "board.db");
-  const store = await openSqliteStore(dbPath, { now: () => clock.now });
+  const store = await openSqliteStore(dbPath, { now: () => clock.now, ...opts });
   const org = await store.createOrg({ key: "EX", name: "Example" });
   return {
     store,

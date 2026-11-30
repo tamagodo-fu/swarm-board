@@ -24,7 +24,8 @@
 
 ## 書き方の決まり
 
-- 規則だけを if-then の短い箇条書きで、英語で書く。背景・言い換え・長い例は書かない(例は 1〜2 語句まで)。
+- 規則だけを if-then の短い箇条書きで、日本語で書く。背景・言い換え・長い例は書かない(例は 1〜2 語句まで)。JSON の項目名と値、コマンド、パス、置き換え記号はそのまま残す。日本語にしているのは、本人が読んで直せるようにするためである。
+- frontmatter の `description` と `used-by` の値は `"` で囲む(囲まないと `: ` を含む値で YAML が壊れる)。
 - 1 ファイルの本文(`---` の部分を除く)は 1,500 字まで。超えると試験が落ち、改善案も出ない。
 - 本人の判断ルールと過去の判断は、規則のファイルに書き足さない。triage は `sb rules search` で関係するものだけを差し込む。
 - 返す JSON の項目名と安全の決まりはコード(`packages/runner/src/` の `triage-prompt.ts`・`secretary-prompt.ts`・`slack-intake.ts`・`intake-sources.ts`・`auto-close-prompt.ts`・`decisions-proposal.ts`)にある。項目を足す時はコードの parse も直す。

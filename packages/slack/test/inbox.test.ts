@@ -108,9 +108,6 @@ describe("asks", () => {
     expect(shown.indexOf("last@example.org")).toBeGreaterThan(-1);
     expect(shown.indexOf("last@example.org")).toBeLessThan(shown.indexOf("body:"));
     expect(actionIds(first.blocks)).toEqual(["sb_reject", "sb_reject_comment", "sb_later"]);
-
-    await inbox.handleMessage({ user: ME, text: "よさそう", ts: "901.000" });
-    expect(actionIds(slack.posted.at(-1)!.blocks)).toEqual(["sb_creject", "sb_csecretary"]);
   });
 
   it("does not let a field name pose as another field", async () => {

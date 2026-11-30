@@ -90,7 +90,7 @@ describe("Socket Mode wiring", () => {
 
     await bolt.message({ user: ME, text: "もっと短く" });
 
-    expect(slack.posted.at(-1)!.text).toContain("「もっと短く」をどうしますか");
+    expect(slack.posted.at(-1)!.text).toContain("Chief of Staff に送りました: 「もっと短く」");
   });
 
   it.each([

@@ -165,10 +165,13 @@ export const eventText = (e: TaskEvent): string => {
 /** First line of an agent's final output (cli run-output.ts): "最終出力(提出) · run 0123abcd". */
 const RUN_HEAD = /^最終出力\([^)]+\) · run [0-9a-f]{8}$/;
 
+/** First line of what was said in the task's pane (runner pane-talk.ts). */
+const PANE_HEAD = /^pane での(発言|返答)$/;
+
 export interface HistoryLine {
   e: TaskEvent;
   text: string;
-  /** For an agent's final output: which run, shown next to who. */
+  /** For an agent's final output: which run; for talk in the pane: that it was said there. Shown next to who. */
   head?: string;
 }
 
@@ -179,7 +182,7 @@ export function historyLines(events: readonly TaskEvent[]): HistoryLine[] {
     const repeated = e.type !== "comment" && !!e.body && next?.type === "comment" && next.actor.kind === "human" && next.body === e.body;
     if (repeated) return { e, text: EVENT_LABEL[e.type] ?? e.type };
     const [first = "", ...rest] = e.body.split("\n");
-    if (e.type === "comment" && e.actor.kind === "agent" && RUN_HEAD.test(first)) return { e, text: rest.join("\n").trim(), head: first };
+    if (e.type === "comment" && ((e.actor.kind === "agent" && RUN_HEAD.test(first)) || PANE_HEAD.test(first))) return { e, text: rest.join("\n").trim(), head: first };
     return { e, text: eventText(e) };
   });
 }

@@ -5,127 +5,66 @@ import { actionIds, button, ME, setup, STRANGER, working } from "./support.ts";
 let n = 0;
 const said = (text: string, user = ME) => ({ user, text, ts: `9${++n}.000` });
 
-/** The choice message the bot posted for a DM text (the newest post). */
+/** The newest post. */
 const lastPost = (slack: Awaited<ReturnType<typeof setup>>["slack"]) => slack.posted.at(-1)!;
 
-describe("a text in the DM becomes a comment on the item shown", () => {
-  it("answers the owner's text with one message of choices", async () => {
-    const { inbox, slack, triage } = await setup();
+describe("a text in the DM goes to the secretary", () => {
+  it("with a card shown, hands over the words with the card as context and leaves the task alone", async () => {
+    const { inbox, slack, store, org, triage } = await setup();
     await triage("Aさんへの返信");
     await inbox.sync();
 
-    await inbox.handleMessage(said("もっと短く"));
+    await inbox.handleMessage(said("いや、コメントじゃなくて新しいタスクとして起票して"));
 
+    const lines = await store.listOrgMessages(org.id);
+    expect(lines.map((m) => [m.author, m.body])).toEqual([["you", "いや、コメントじゃなくて新しいタスクとして起票して"]]);
+    expect(lines[0]!.card).toEqual({ identifier: "EX-1", title: "Aさんへの返信", kind: "definition" });
     expect(slack.posted).toHaveLength(2);
-    const choice = lastPost(slack);
-    expect(choice.channel).toBe(`D-${ME}`);
-    expect(choice.text).toContain("「もっと短く」をどうしますか");
-    expect(actionIds(choice.blocks)).toEqual(["sb_cgo", "sb_creject", "sb_carchive", "sb_csecretary"]);
+    expect(lastPost(slack).text).toContain("Chief of Staff に送りました");
+    expect(actionIds(lastPost(slack).blocks)).toEqual([]);
+    const t = (await store.getTask("EX-1"))!;
+    expect(t.state.name).toBe("Triage");
+    expect((await store.listEvents(t.id)).filter((e) => e.type === "comment")).toHaveLength(0);
   });
 
-  it("このコメントで進める moves the task on and leaves the comment on it", async () => {
+  it("the card's own buttons still work afterwards", async () => {
     const { inbox, slack, store, triage } = await setup();
     await triage("Aさんへの返信", { initiative: "kr/1" });
-    await triage("Bさんへの返信");
     await inbox.sync();
-    const item = slack.posted[0]!;
-    await inbox.handleMessage(said("宛先に Cさんも"));
-    const choice = lastPost(slack);
+    const card = slack.posted[0]!;
+    await inbox.handleMessage(said("別件を起票して"));
 
-    await inbox.handleAction({ user: ME, ...button(choice.blocks, "sb_cgo") });
+    await inbox.handleAction({ user: ME, ...button(card.blocks, "sb_go") });
 
-    const t = (await store.getTask("EX-1"))!;
-    expect(t.state.name).toBe("Todo");
-    const comments = (await store.listEvents(t.id)).filter((e) => e.type === "comment");
-    expect(comments.map((e) => [e.actor.kind, e.body])).toEqual([["human", "宛先に Cさんも"]]);
-    expect(slack.latest(item.ts)!.text).toContain("済:");
-    expect(slack.latest(choice.ts)!.text).toContain("済: このコメントで進める");
-    // the next item comes
-    expect(JSON.stringify(lastPost(slack).blocks)).toContain("Bさんへの返信");
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Todo");
   });
 
   it.each([
-    ["sb_creject", "Triage", "対象が違う"],
-    ["sb_carchive", "Canceled", "もう要らない"],
-  ] as const)("%s acts on the task with the comment", async (action, state, text) => {
-    const { inbox, slack, store, triage } = await setup();
-    await triage("Aさんへの返信");
-    await inbox.sync();
-    await inbox.handleMessage(said(text));
-
-    await inbox.handleAction({ user: ME, ...button(lastPost(slack).blocks, action) });
-
-    const t = (await store.getTask("EX-1"))!;
-    expect(t.state.name).toBe(state);
-    const events = await store.listEvents(t.id);
-    expect(events.filter((e) => e.type === "comment").map((e) => e.body)).toEqual([text]);
-    if (action === "sb_creject") expect(t.drafting).toBe(true);
-  });
-
-  it("a review gets the comment as FB", async () => {
-    const { inbox, slack, store, org } = await setup();
-    const t = await working(store, org.id, "返信の下書き");
-    await store.submitForReview(t.id, "claude-code", { output: { to: "#general", body: "お疲れさまです。" } });
-    await inbox.sync();
-    await inbox.handleMessage(said("敬語を弱めて"));
-
-    await inbox.handleAction({ user: ME, ...button(lastPost(slack).blocks, "sb_creject") });
-
-    expect((await store.getTask(t.id))!.state.name).toBe("In Progress");
-    expect((await store.listEvents(t.id)).some((e) => e.type !== "comment" && e.body.includes("敬語を弱めて"))).toBe(true);
-  });
-
-  it.each([
-    ["sb_cgo", "allowed"],
-    ["sb_creject", "denied"],
-  ] as const)("a permission ask: %s → %s, with the comment", async (action, status) => {
+    ["permission", { command: "rm build.log" }],
+    ["question", { question: "どちらで送る?", options: [{ label: "メール" }] }],
+  ] as const)("a %s ask: the card carries the ask id, and the ask stays open", async (kind, payload) => {
     const { inbox, slack, store, org } = await setup();
     const t = await working(store, org.id, "掃除");
-    const ask = await store.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { command: "rm build.log" } });
+    const ask = await store.openAsk(t.id, { agent: "claude-code", kind, payload });
     await inbox.sync();
-    await inbox.handleMessage(said("ログだけなら良い"));
-    const choice = lastPost(slack);
-    expect(actionIds(choice.blocks)).toEqual(["sb_cgo", "sb_creject", "sb_csecretary"]);
-    expect(JSON.stringify(choice.blocks)).toContain("このコメントで許可");
 
-    await inbox.handleAction({ user: ME, ...button(choice.blocks, action) });
+    await inbox.handleMessage(said("OK"));
 
-    const after = (await store.getAsk(ask.id))!;
-    expect(after.status).toBe(status);
-    expect((await store.listEvents(t.id)).filter((e) => e.type === "comment").map((e) => e.body)).toEqual(["ログだけなら良い"]);
+    expect((await store.listOrgMessages(org.id))[0]!.card).toEqual({ identifier: t.identifier, title: "掃除", kind, askId: ask.id });
+    expect((await store.getAsk(ask.id))!.status).toBe("open");
+    // only a permission needs the owner's button: the note says so
+    expect(lastPost(slack).text.includes("カードのボタン")).toBe(kind === "permission");
   });
 
-  it("a question ask: これで答える answers with the text", async () => {
-    const { inbox, slack, store, org } = await setup();
-    const t = await working(store, org.id, "調べもの");
-    const ask = await store.openAsk(t.id, { agent: "claude-code", kind: "question", payload: { question: "どちらで送る?", options: [{ label: "メール" }, { label: "Slack" }] } });
+  it("attaches no card when the item shown no longer waits", async () => {
+    const { inbox, store, org, triage } = await setup();
+    const t = await triage("Aさんへの返信");
     await inbox.sync();
-    await inbox.handleMessage(said("電話にして"));
-    const choice = lastPost(slack);
-    expect(actionIds(choice.blocks)).toEqual(["sb_cgo", "sb_csecretary"]);
-    expect(JSON.stringify(choice.blocks)).toContain("これで答える");
+    await store.act(t.id, "archive");
 
-    await inbox.handleAction({ user: ME, ...button(choice.blocks, "sb_cgo") });
+    await inbox.handleMessage(said("今日の予定は?"));
 
-    const answered = (await store.getAsk(ask.id))!;
-    expect(answered.status).toBe("answered");
-    expect(JSON.stringify(answered.answer)).toContain("電話にして");
-  });
-
-  it("ignores a choice made for an item that is no longer shown", async () => {
-    const { inbox, slack, store, triage } = await setup();
-    await triage("Aさんへの返信");
-    await triage("Bさんへの返信");
-    await inbox.sync();
-    await inbox.handleMessage(said("古いコメント"));
-    const stale = lastPost(slack);
-    // EX-1 is handled with the ordinary button; EX-2 is shown now
-    await inbox.handleAction({ user: ME, ...button(slack.posted[0]!.blocks, "sb_archive") });
-
-    await inbox.handleAction({ user: ME, ...button(stale.blocks, "sb_carchive") });
-
-    expect((await store.getTask("EX-2"))!.state.name).toBe("Triage");
-    expect((await store.listEvents((await store.getTask("EX-2"))!.id)).filter((e) => e.type === "comment")).toHaveLength(0);
+    expect((await store.listOrgMessages(org.id))[0]!.card).toBeUndefined();
   });
 });
 
@@ -138,20 +77,6 @@ describe("texts the secretary gets", () => {
 
     expect((await store.listOrgMessages(org.id)).map((m) => [m.author, m.body])).toEqual([["you", "今日の予定を教えて"]]);
     expect(lastPost(slack).text).toContain("Chief of Staff に送りました");
-  });
-
-  it("Chief of Staff に送る hands the text to the secretary and leaves the item alone", async () => {
-    const { inbox, slack, store, org, triage } = await setup();
-    await triage("Aさんへの返信");
-    await inbox.sync();
-    await inbox.handleMessage(said("これは後で相談"));
-    const choice = lastPost(slack);
-
-    await inbox.handleAction({ user: ME, ...button(choice.blocks, "sb_csecretary") });
-
-    expect((await store.listOrgMessages(org.id)).map((m) => [m.author, m.body])).toEqual([["you", "これは後で相談"]]);
-    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
-    expect(slack.latest(choice.ts)!.text).toContain("Chief of Staff に送りました");
   });
 
   it("brings the secretary's reply to the DM once", async () => {
@@ -206,28 +131,16 @@ describe("texts that are not the owner's", () => {
     expect(await store.listOrgMessages(org.id)).toHaveLength(0);
     expect(logs.some((l) => l.includes(STRANGER))).toBe(true);
   });
-
-  it("a stranger cannot press the choice", async () => {
-    const { inbox, slack, store, triage } = await setup();
-    await triage("Aさんへの返信");
-    await inbox.sync();
-    await inbox.handleMessage(said("アーカイブして"));
-
-    await inbox.handleAction({ user: STRANGER, ...button(lastPost(slack).blocks, "sb_carchive") });
-
-    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
-  });
 });
 
 describe("logs", () => {
-  it("logs the text received and the choice made", async () => {
-    const { inbox, slack, logs, triage } = await setup();
-    await triage("Aさんへの返信", { initiative: "kr/1" });
+  it("logs the text received and handed over", async () => {
+    const { inbox, logs, triage } = await setup();
+    await triage("Aさんへの返信");
     await inbox.sync();
     await inbox.handleMessage(said("進めて"));
-    await inbox.handleAction({ user: ME, ...button(lastPost(slack).blocks, "sb_cgo") });
 
-    expect(logs.some((l) => l.includes("text") && l.includes("進めて"))).toBe(true);
-    expect(logs.some((l) => l.includes("EX-1") && l.includes("このコメントで進める"))).toBe(true);
+    expect(logs.some((l) => l.includes("text received") && l.includes("進めて"))).toBe(true);
+    expect(logs.some((l) => l.includes("sent to the secretary") && l.includes("EX-1"))).toBe(true);
   });
 });

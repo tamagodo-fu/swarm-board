@@ -80,7 +80,7 @@ describe("projectRoots", () => {
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "状況は?" });
     await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
     const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
-    expect(prompt).toContain("files under ~/work");
+    expect(prompt).toContain("~/work の下のファイル");
     expect(prompt).not.toContain("{roots}");
   });
 
@@ -91,7 +91,7 @@ describe("projectRoots", () => {
     await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
     const call = w.fakes.calls("claude").at(-1)!;
     expect(call.args[call.args.indexOf("--add-dir") + 1]).toBe(dir);
-    expect(call.args.at(-1)).toContain("files under ~/work");
+    expect(call.args.at(-1)).toContain("~/work の下のファイル");
   });
 });
 

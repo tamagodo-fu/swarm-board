@@ -22,6 +22,7 @@ export function makeCtx(db: Db, o: StoreOptions = {}): Ctx {
       landingDelayMs: o.landingDelayMs ?? 8000,
       undoDepth: o.undoDepth ?? 30,
       effectExecutor: o.effectExecutor ?? false,
+      sendsOnApproval: o.sendsOnApproval ?? (() => true),
     },
   };
 }

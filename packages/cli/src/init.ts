@@ -111,6 +111,7 @@ function nextSteps(env: InitIo["env"], o: { key: string; orgsDir: string; orgDir
     `node ${quote(join(REPO, "packages/runner/bin/sb-runner.ts"))} --org ${o.key}`,
     "",
     `必要になったら ${join(o.orgDir, "tools.json")} に足す(sb init は設定しません):`,
+    "- delivery(承認の後に agent が送るか。新しい Org は draft = 送らず自分で送る): README の「外への送信」",
     "- slackIntake(Slack の取り込み)・intake(Gmail などの取り込み元): docs/intake-sources.md",
     "- Slack の bot: docs/slack-app-setup.md",
   ];
@@ -147,7 +148,7 @@ export async function init(ctx: ops.OpsContext, io: InitIo, input: InitInput) {
 
   mkdirSync(join(orgDir, "context"), { recursive: true });
   writeFileSync(join(orgDir, "instructions.md"), INSTRUCTIONS(name));
-  writeFileSync(join(orgDir, "tools.json"), `${JSON.stringify({ internalDomains, projectRoots, runner: { agents } }, null, 2)}\n`);
+  writeFileSync(join(orgDir, "tools.json"), `${JSON.stringify({ internalDomains, projectRoots, runner: { agents }, delivery: { afterApproval: "draft" } }, null, 2)}\n`);
   const existing = (await ops.listOrgs(ctx)).find((o) => o.key === key);
   const org = existing ?? (await ops.createOrg(ctx, { key, name }));
 

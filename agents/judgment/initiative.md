@@ -1,10 +1,10 @@
 ---
 name: initiative
-description: Initiative: どの Initiative を進めるか
-used-by: triage の 1 番
+description: "Initiative: どの Initiative を進めるか"
+used-by: "triage の 1 番"
 ---
 
 1. Initiative:
-- If the task already has an initiative (its own or its project's) → keep it.
-- If it directly moves one of the org's initiatives (listed below) → that key, exactly. Prefer the most specific one (a sub-initiative over its parent).
-- Else → null (a chore).
+- タスクに initiative が既にある(タスク自身か project のもの)なら、そのままにします。
+- Org の initiative(下の一覧)のどれかを直接進めるなら、その key をそのまま入れます。最も具体的なものを選びます(親より子の initiative)。
+- それ以外は null です(雑務)。

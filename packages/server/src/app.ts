@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { addChatFile, addTaskFile, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
-import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE } from "@swarm-board/runner";
+import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE, SEND_REVOKED_NOTICE } from "@swarm-board/runner";
 import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
 import { Live } from "./live.ts";
@@ -59,6 +59,9 @@ async function body(c: Context): Promise<Record<string, unknown>> {
   }
   return bad("body must be a JSON object");
 }
+
+const optBool = (v: unknown, name: string): boolean | undefined =>
+  v === undefined || v === null ? undefined : typeof v === "boolean" ? v : bad(`${name} must be true or false`);
 
 const optString = (v: unknown, name: string): string | undefined =>
   v === undefined || v === null ? undefined : typeof v === "string" ? v : bad(`${name} must be a string`);
@@ -149,7 +152,7 @@ export function createApp(opts: AppOptions): App {
   const task = async (c: Context): Promise<Task> =>
     (await store.getTask(c.req.param("id")!)) ?? fail404(`task ${c.req.param("id")}`);
   /** A decision's comment also stays on the task as your comment, right after the decision (nothing when empty). */
-  const decided = async (result: Task, comment: string | undefined, o?: { keepPutOff: boolean }): Promise<Task> => {
+  const decided = async (result: Task, comment: string | undefined, o: { keepPutOff?: boolean; keepSend?: boolean } = { keepSend: true }): Promise<Task> => {
     const text = comment?.trim();
     if (text) await store.comment(result.id, text, HUMAN, o);
     return result;
@@ -251,10 +254,10 @@ export function createApp(opts: AppOptions): App {
     const b = await body(c);
     const to = optString(b.to, "to") ?? bad("to is required");
     const comment = optString(b.comment, "comment");
-    const moved = await store.move(t.id, to as Task["state"]["name"], { comment });
+    const moved = await store.move(t.id, to as Task["state"]["name"], { comment, send: optBool(b.send, "send") });
     // The move took the task from its agent: interrupt it in its pane, as 止める does.
     if (t.lease && !moved.lease) await stopPane(t);
-    return c.json(await decided(moved, comment));
+    return c.json(await decided(moved, comment, { keepSend: moved.version !== t.version }));
   });
 
   app.get("/api/orgs/:org/pulse", async (c) => {
@@ -344,8 +347,10 @@ export function createApp(opts: AppOptions): App {
     const setting = MODEL_LINE.test(text) || EFFORT_LINE.test(text);
     // The answer goes into the history with the ask, so no separate comment.
     if (!setting && (await answerOpenAsk(store, t, text))) return c.json({ ...msg, delivered: "ask", notice: ASK_NOTICE }, 202);
-    await store.comment(t.id, text, HUMAN);
-    const delivery: Delivery = setting ? { delivered: "ledger" } : await deliver(msg);
+    const said = await store.comment(t.id, text, HUMAN, { keepSend: setting });
+    // The agent in the pane hears at once that it may no longer send.
+    const typed = said.data.revokedSend ? { ...msg, body: `${text}\n${SEND_REVOKED_NOTICE}` } : msg;
+    const delivery: Delivery = setting ? { delivered: "ledger" } : await deliver(typed);
     return c.json({ ...msg, ...delivery }, 202);
   });
 
@@ -389,7 +394,7 @@ export function createApp(opts: AppOptions): App {
   app.post("/api/tasks/:id/now", async (c) => {
     const t = await task(c);
     const updated = await store.updateTask(t.id, nowPatch(t), HUMAN);
-    await store.comment(t.id, "今すぐ進める(次の tick で最初に起動)", HUMAN);
+    await store.comment(t.id, "今すぐ進める(次の tick で最初に起動)", HUMAN, { keepSend: true });
     return c.json(updated);
   });
 
@@ -401,7 +406,7 @@ export function createApp(opts: AppOptions): App {
     const option = b.option === undefined || b.option === null ? undefined : Number.isInteger(b.option) ? (b.option as number) : bad("option must be an integer");
     const comment = optString(b.comment, "comment");
     const askId = optString(b.askId, "askId");
-    return c.json(await decided(await store.act(t.id, action, { comment, option, askId }), comment));
+    return c.json(await decided(await store.act(t.id, action, { comment, option, askId, send: optBool(b.send, "send") }), comment));
   });
 
   /** A file the agent attached to its output. Sandboxed: an HTML report's scripts never run with the board's rights. */

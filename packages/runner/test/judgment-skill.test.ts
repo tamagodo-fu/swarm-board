@@ -22,7 +22,7 @@ describe("judgement skill: the wording of triage and the secretary lives in agen
   it("puts an edited skill file into the next prompt, keeping the safety line and the reply's shape in code", () => {
     const dir = copySkill();
     const file = join(dir, "priority.md");
-    writeFileSync(file, readFileSync(file, "utf8").replace("Do not inflate.", "Do not inflate. A request from the CEO is Urgent."));
+    writeFileSync(file, readFileSync(file, "utf8").replace("水増ししません。", "水増ししません。A request from the CEO is Urgent."));
 
     const p = triage(loadJudgment(dir));
 

@@ -1,9 +1,9 @@
 ---
 name: size
-description: 大きさ: batch / single(タスクは分割しない)
-used-by: triage の 2 番
+description: "大きさ: batch / single(タスクは分割しない)"
+used-by: "triage の 2 番"
 ---
 
-2. Size:
-- If it is a recurring chore of a common kind (approving a share, requesting access, a training, an expense) → "batch", with "batchKind": a short Japanese name of the kind, the same for the same kind (e.g. "共有の承認").
-- Otherwise → "single". Never split a task, however big or however many deliverables: one request stays one task.
+2. 大きさ("size"):
+- よくある種類の繰り返しの雑務(共有の承認、アクセスの申請、研修、経費)なら "batch" にします。"batchKind" には、その種類を表す短い日本語の名前を入れます。同じ種類には同じ名前を使います(例: "共有の承認")。
+- それ以外は "single" です。どれだけ大きくても、成果物がいくつあっても、タスクは分割しません。依頼 1 件はタスク 1 件のままです。

@@ -27,7 +27,13 @@ export async function relayLateAnswers(store: Store, herdr: Herdr, stateDir: str
     // The ask says which task and run it belongs to; the note only says "relay this one".
     const task = await store.getTask(ask.taskId);
     const pane = task?.runs.find((r) => r.id === ask.runId && r.status === "running")?.herdrPane;
-    if (pane) await herdr.prompt(pane, lateAnswerText(ask));
+    // Settled in the pane itself: the agent has its answer there, and there is nothing to type.
+    if (ask.answer?.via === "pane") {
+      clearLateNote(stateDir, note.askId);
+      continue;
+    }
+    // A pane that does not take it now (a dialog is up, herdr is away) keeps the note for a later tick.
+    if (pane && !(await herdr.prompt(pane, lateAnswerText(ask)).then(() => true, () => false))) continue;
     clearLateNote(stateDir, note.askId);
     relayed.push(ask.id);
   }

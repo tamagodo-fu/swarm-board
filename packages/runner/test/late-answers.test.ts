@@ -85,6 +85,23 @@ describe("runner: answers that came after the hook stopped waiting", () => {
     expect(prompts(w).map((c) => c.args[2])).toEqual(["w9:p1"]);
   });
 
+  it("keeps the answer while the pane shows a dialog, and types it once the dialog is gone", async () => {
+    const w = await world();
+    const { runner, stateDir, task, run } = await startedTask(w);
+    const ask = await w.store.openAsk(task.id, { agent: "claude-code", kind: "permission", runId: run.id, payload: { tool_name: "Bash" } });
+    leaveLateNote(stateDir, { askId: ask.id, taskId: task.id, runId: run.id, event: "PermissionRequest" });
+    await w.store.act(task.id, "go");
+    w.fakes.setAgent("w9:p1", "claude", "blocked");
+
+    await runner.tick();
+    expect(prompts(w)).toEqual([]);
+    expect(listLateNotes(stateDir)).toHaveLength(1);
+
+    w.fakes.setAgent("w9:p1", "claude", "working");
+    await runner.tick();
+    expect(prompts(w)).toHaveLength(1);
+  });
+
   it("tells the agent to retry a permission the human allowed late", async () => {
     const w = await world();
     const { runner, stateDir, task, run } = await startedTask(w);

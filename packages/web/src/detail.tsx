@@ -121,6 +121,13 @@ const Sec = ({ title, children }: { title: string; children: ReactNode }) => (
   </VStack>
 );
 
+/** What becomes of `output.send`, by where the task is. */
+function sendHead(t: Task): string {
+  if (t.state.name === "In Review") return t.sendsOnApproval === false ? "自分で送る(承認しても送らない)" : "承認すると agent が送る";
+  if (t.state.name === "Done") return "swarm-board からは送っていません。まだなら自分で送ってください";
+  return t.sendPermitted ? "承認済み。agent が送る" : "未送信(agent に送る許可はありません)";
+}
+
 /** `isBrief` (the Inbox's card): the first point and the destination are above it, and a long body is folded. */
 export function OutputCard({ t, isBrief = false }: { t: Task; isBrief?: boolean }) {
   if (!t.output) return null;
@@ -130,7 +137,7 @@ export function OutputCard({ t, isBrief = false }: { t: Task; isBrief?: boolean 
       <VStack gap={2}>
         {t.output.to && !isBrief ? <Text type="supporting" color="secondary">{t.output.to}</Text> : null}
         {isBrief ? (body ? <FoldedMarkdown text={body} /> : null) : <Markdown density="compact" headingLevelStart={3}>{body}</Markdown>}
-        {t.output.send && !isBrief ? <Text display="block" weight="semibold">{`承認すると agent が送る: ${t.output.send}`}</Text> : null}
+        {t.output.send && !isBrief ? <Text display="block" weight="semibold"><span style={{ whiteSpace: "pre-wrap" }}>{`${sendHead(t)}: ${t.output.send}`}</span></Text> : null}
         <Artifacts t={t} isBrief={isBrief} />
       </VStack>
     </Card>
@@ -174,13 +181,28 @@ export function AskBody({ t, isLead = false }: { t: Task; isLead?: boolean }) {
   );
 }
 
+/** What the agent waits on you for, as the strongest card: the same one in the Inbox and in the task's view. */
+export function AskCard({ t }: { t: Task }) {
+  const open = openAsk(t)!;
+  const doing = open.kind === "question" ? questionOf(open).doing : permissionOf(open).doing;
+  return (
+    <Card variant="blue" padding={3} {...({ "data-testid": "decision" } as object)}>
+      <VStack gap={2}>
+        <Text type="supporting" color="secondary">{`${agentOf(t)} が作業の途中で、あなたの判断を 1 つ待っています${doing ? `(${doing})` : ""}`}</Text>
+        <AskBody t={t} isLead />
+      </VStack>
+    </Card>
+  );
+}
+
 function Body({ t }: { t: Task }) {
   const k = kindOf(t);
   const events = S.events.get(t.id) ?? [];
   const def = t.definition ? <Sec key="d" title="output の定義"><DefinitionList t={t} /></Sec> : null;
   const out = t.output ? <Sec key="o" title="output(届く形のまま)"><OutputCard t={t} /></Sec> : null;
   const prem = t.premises.length ? <Sec key="p" title="agent が置いた前提"><VStack gap={0.5}>{t.premises.map((p, i) => <Text key={i}>・{p}</Text>)}</VStack></Sec> : null;
-  const parts = k === "ask" ? [<AskBody key="a" t={t} />, def, prem] : k === "rev" ? [out, def, prem] : [def, out, prem];
+  // An open ask is the card at the top of the task.
+  const parts = k === "ask" ? [def, prem] : k === "rev" ? [out, def, prem] : [def, out, prem];
   return (
     <>
       {parts}
@@ -192,7 +214,9 @@ function Body({ t }: { t: Task }) {
               {e.type === "comment" && e.actor.kind === "agent" ? (
                 <Card variant="muted" padding={2}><Markdown density="compact">{text}</Markdown></Card>
               ) : (
-                <Text weight={e.actor.kind === "human" ? "medium" : "normal"} textWrap="pretty">{text}</Text>
+                <Text weight={e.actor.kind === "human" ? "medium" : "normal"} textWrap="pretty">
+                  <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>
+                </Text>
               )}
             </VStack>
           ))}
@@ -238,7 +262,7 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
   const a = openAsk(t);
   const src = t.attachments[0];
   const head = k
-    ? { ask: a?.kind === "permission" ? "このコマンドを実行してよいか" : "agent の質問に答える", rev: t.output ? "この output を外に出してよいか" : "output はありません。このまま完了にしてよいか", def: "この output の定義で進めてよいか" }[k]
+    ? { ask: a?.kind === "permission" ? "この依頼の背景" : "この質問の背景", rev: t.output ? "この output を外に出してよいか" : "output はありません。このまま完了にしてよいか", def: "この output の定義で進めてよいか" }[k]
     : t.landing ? "承認済み。送信中" : t.heldByHand ? "In Progress(手で置いた。agent は起こさない)" : HEAD[colOf(t)]!;
   const dock = k ? (
     <VStack gap={2}><ActionBar key={t.id} t={t} withLater={withLater} /></VStack>
@@ -261,6 +285,7 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
               {onClose ? <IconButton variant="ghost" size="sm" label="閉じる" icon={<Icon icon={XMarkIcon} size="sm" />} onClick={onClose} /> : null}
             </HStack>
             <Heading level={2}>{t.title}</Heading>
+            {k === "ask" ? <AskCard t={t} /> : null}
             <Props t={t} />
             {t.description ? <Text textWrap="pretty"><LinkedText text={t.description} /></Text> : null}
             <Card variant="muted" padding={3}>

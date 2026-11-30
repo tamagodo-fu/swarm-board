@@ -6,6 +6,7 @@ import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { openPostgresStore, openSqliteStore, type Store } from "@swarm-board/core";
+import { sendsOnApprovalFor } from "./delivery.ts";
 
 export const DEFAULT_DB = join(homedir(), ".local", "state", "swarm-board", "board.db");
 
@@ -19,12 +20,13 @@ export function ledgerFromEnv(env: Record<string, string | undefined>): Ledger {
 
 export async function openStoreFromEnv(env: Record<string, string | undefined>): Promise<Store> {
   const ledger = ledgerFromEnv(env);
-  if (ledger.kind === "postgres") return openPostgresStore(ledger.url, ledger.schema ? { schema: ledger.schema } : {});
+  const sendsOnApproval = sendsOnApprovalFor(env);
+  if (ledger.kind === "postgres") return openPostgresStore(ledger.url, { sendsOnApproval, ...(ledger.schema ? { schema: ledger.schema } : {}) });
   if (ledger.path !== ":memory:") {
     mkdirSync(dirname(ledger.path), { recursive: true });
     // A new ledger is the owner's only (SQLite gives its -wal and -shm files the same mode). An existing one is
     // left as it is, and not opened here: closing another descriptor would drop this process's SQLite locks.
     if (!existsSync(ledger.path)) closeSync(openSync(ledger.path, "a", 0o600));
   }
-  return openSqliteStore(ledger.path);
+  return openSqliteStore(ledger.path, { sendsOnApproval });
 }

@@ -12,7 +12,7 @@ const WINDOW_MS = 24 * 3600_000;
 /** The runner names sessions with a UUID (profiles.ts); anything else is not read. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function transcriptPath(projectsDir: string, sessionId: string): string | null {
+export function transcriptPath(projectsDir: string, sessionId: string): string | null {
   if (!SESSION_ID.test(sessionId) || !existsSync(projectsDir)) return null;
   for (const d of readdirSync(projectsDir)) {
     const p = join(projectsDir, d, `${sessionId}.jsonl`);

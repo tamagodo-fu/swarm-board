@@ -1,6 +1,7 @@
 // Where the secretary sends a message of yours: a comment on a task (typed into its running agent), or a new
 // Triage task. The same for `claude -p` (secretary.ts) and the chat in the herdr tab (secretary-window.ts).
 import type { Org, Store, Task } from "@swarm-board/core";
+import { SEND_REVOKED_NOTICE } from "./prompt.ts";
 
 export type Route =
   | { kind: "task"; task: string }
@@ -39,8 +40,8 @@ export async function applyRoute(store: Store, org: Org, route: Route, text: str
   if (route.kind === "task") {
     const task = await store.getTask(route.task);
     if (!task || task.orgId !== org.id) return null;
-    await store.comment(task.id, text, HUMAN);
-    await deliverToTask?.(task.id, text);
+    const said = await store.comment(task.id, text, HUMAN);
+    await deliverToTask?.(task.id, said.data.revokedSend ? `${text}\n${SEND_REVOKED_NOTICE}` : text);
     return task.identifier;
   }
   if (route.kind === "new_task") {

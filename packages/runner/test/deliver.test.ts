@@ -31,6 +31,16 @@ describe("messages from the input box (POST /api/messages)", () => {
     expect((await w.store.listEvents(t.id)).at(-1)).toMatchObject({ type: "comment", body: "use the 11/12 thread" });
   });
 
+  it("does not type into a pane that shows a dialog: the Enter would answer it", async () => {
+    const w = await world();
+    const t = await running(w);
+    w.fakes.setAgent("w9:p1", "claude", "blocked");
+
+    await expect(deliveryFor(w).send({ to: { kind: "task", task: t.identifier }, text: "use the 11/12 thread" })).rejects.toThrow(/ダイアログ/);
+
+    expect(w.fakes.calls("herdr").filter((c) => c.args[1] === "prompt")).toEqual([]);
+  });
+
   it("keeps the message in the history when no agent is running the task", async () => {
     const w = await world();
     const t = await w.todo();

@@ -38,3 +38,4 @@ export { DEFAULT_JUDGMENT_DIR, loadJudgment, loadOrgJudgment, MAX_CHARS, orgJudg
 export { readOrgSkillFiles } from "@swarm-board/cli";
 export { claudeAsk, evaluateOrg, loadEvals, saveEval, scoreLine, type EvalResult } from "./judgment-eval.ts";
 export { improveJudgment, type ImproveResult } from "./judgment-loop.ts";
+export { SEND_REVOKED_NOTICE } from "./prompt.ts";

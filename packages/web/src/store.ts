@@ -259,20 +259,26 @@ async function write(run: () => Promise<unknown>, done?: string | (() => string)
 }
 
 const SENDING = "承認しました。agent が送ってから完了にします";
+// no 「。」: the line under the conversation keeps the whole of it
+const SELF_SEND = "承認しました(未送信なので自分で送ってください)";
+/** What an approval of an output with a send does: the person's choice, else the org's setting. */
+const approvedSend = (t: Task, send?: boolean) => (send ?? t.sendsOnApproval !== false ? SENDING : SELF_SEND);
 
-const GO_DONE: Record<string, (c: boolean, t: Task) => string> = {
+const GO_DONE: Record<string, (c: boolean, t: Task, send?: boolean) => string> = {
   ask: () => "答えました。続きを進めます",
-  rev: (c, t) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : t.output?.send ? SENDING : "承認しました。完了"),
+  rev: (c, t, send) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : t.output?.send ? approvedSend(t, send) : "承認しました。完了"),
   def: (c) => (c ? "コメントを残して進めました(Todo へ)" : "定義を承認しました(Todo へ)"),
 };
 
-export async function act(t: Task, action: HumanAction, comment = "", option?: number): Promise<void> {
+export async function act(t: Task, action: HumanAction, comment = "", option?: number, send?: boolean): Promise<void> {
   const k = kindOf(t);
   const c = comment.trim();
   if (action === "go" && k === "ask" && openAsk(t)?.kind === "question" && option === undefined && !c) return toast("選択肢を選ぶか、コメントで答えてください");
+  // an approval of a send does what the screen showed, whatever the setting has become since
+  if (send === undefined && k === "rev" && t.output?.send && !c && (action === "go" || action === "done")) send = t.sendsOnApproval !== false;
   const msg =
-    action === "archive" ? "アーカイブしました" : action === "done" ? (k === "rev" && t.output?.send ? SENDING : "完了済みにしました") : action === "reject" ? "棄却しました。次の手は agent が考えます" : GO_DONE[k ?? "def"]!(!!c, t);
-  const ok = await write(() => api.act(t.id, action, { comment: c || undefined, option }), `${msg} · z で元に戻す`);
+    action === "archive" ? "アーカイブしました" : action === "done" ? (k === "rev" && t.output?.send ? approvedSend(t) : "完了済みにしました") : action === "reject" ? "棄却しました。次の手は agent が考えます" : GO_DONE[k ?? "def"]!(!!c, t, send);
+  const ok = await write(() => api.act(t.id, action, { comment: c || undefined, option, send }), `${msg} · z で元に戻す`);
   const result = msg.replace(/。.*$/, "");
   if (!ok) return;
   logLine("done", `${t.identifier} ${t.title} — ${result}${c ? `(「${c}」)` : ""}`, { task: t.id, haste: action === "go" && HASTE.test(c), result });
@@ -288,7 +294,7 @@ function moveDone(t: Task, to: StateName): string {
       : from === "Triage" && t.definition ? "定義を承認 → Todo に入りました。空き枠ができ次第 runner が起動します"
       : "Todo に入りました。空き枠ができ次第 runner が起動します",
     Backlog: "Backlog に置きました(今は動かさない)",
-    Done: from === "In Review" && t.output ? (t.output.send ? SENDING : "output を承認しました") : "完了にしました",
+    Done: from === "In Review" && t.output ? (t.output.send ? approvedSend(t) : "output を承認しました") : "完了にしました",
     "In Progress": from === "In Review" ? "差し戻しました → agent が直します" : "In Progress に置きました。agent は起こしません(起こすには Todo へ)",
     "In Review": "In Review に置きました",
     Canceled: "アーカイブしました",

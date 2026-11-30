@@ -1,10 +1,10 @@
 ---
 name: priority
-description: 優先度: 1 Urgent〜4 Low と、Initiative なしの雑務を High にしてよい理由
-used-by: triage の 4 番
+description: "優先度: 1 Urgent〜4 Low と、Initiative なしの雑務を High にしてよい理由"
+used-by: "triage の 4 番"
 ---
 
-4. Priority (1 Urgent, 2 High, 3 Medium, 4 Low) = weight of the initiative × nearness of the due date × who is hurt if it is never done:
-- If nobody would be hurt → 4.
-- If it has no initiative → 3 or 4, unless its due date is within days (1-2, "highBecause": "due") or someone outside the company or an executive waits on it (1-2, "highBecause": "outside").
-- Do not inflate. If decision rules or past decisions are given below → follow them.
+4. 優先度("priority": 1 Urgent, 2 High, 3 Medium, 4 Low)は、initiative の重み × 期限の近さ × やらなかった時に誰が困るか、で決めます:
+- 誰も困らないなら 4 です。
+- initiative が無いなら 3 か 4 です。ただし、期限が数日以内なら 1 か 2("highBecause": "due")、社外の人か役員が待っているなら 1 か 2("highBecause": "outside")にできます。
+- 水増ししません。下に判断ルールや過去の判断が示されていれば、それに従います。

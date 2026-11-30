@@ -116,8 +116,10 @@ export function createAutoClose(opts: AutoCloseOptions) {
     const t0 = now().getTime();
     const fresh = (t: Task) => t0 - (Date.parse(judgedAt[t.id] ?? "") || 0) > SKIP_MS;
     const tasks = await store.listTasks(orgId, { states: STATES });
+    // A review whose approval would send is the person's: closing it here would drop the send.
+    const toSend = (t: Task) => t.state.name === "In Review" && !!t.output?.send && t.sendsOnApproval !== false;
     return tasks
-      .filter((t) => !t.lease && !t.landing && !t.labels.includes("decisions-proposal") && fresh(t))
+      .filter((t) => !t.lease && !t.landing && !toSend(t) && !t.labels.includes("decisions-proposal") && fresh(t))
       .sort(byUrgency(jstDay(now())))
       .slice(0, opts.limit ?? 30);
   }

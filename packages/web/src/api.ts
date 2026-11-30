@@ -98,7 +98,7 @@ export const api = {
   undo: (org: string) => req<unknown>("POST", `${o(org)}/undo`),
   createTask: (org: string, input: { title: string; url: string; project?: string | null; initiative?: string | null; state: "Triage" | "Backlog" }) =>
     req<Task>("POST", `${o(org)}/tasks`, input),
-  act: (id: string, action: HumanAction, opts: { comment?: string; option?: number } = {}) => req<Task>("POST", `${t(id)}/act`, { action, ...opts }),
+  act: (id: string, action: HumanAction, opts: { comment?: string; option?: number; send?: boolean } = {}) => req<Task>("POST", `${t(id)}/act`, { action, ...opts }),
   move: (id: string, to: StateName, comment?: string) => req<Task>("POST", `${t(id)}/move`, { to, comment }),
   later: (id: string, comment?: string) => req<Task>("POST", `${t(id)}/later`, comment ? { comment } : undefined),
   stop: (id: string) => req<Task>("POST", `${t(id)}/stop`),

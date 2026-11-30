@@ -28,9 +28,9 @@ export async function closeBrowser(): Promise<void> {
   browser = null;
 }
 
-export async function open(seedFn: (s: Store) => Promise<unknown>, opts: { landingDelayMs?: number; colorScheme?: "light" | "dark"; artifactsDir?: string; stateDir?: string } = {}): Promise<Harness> {
+export async function open(seedFn: (s: Store) => Promise<unknown>, opts: { landingDelayMs?: number; colorScheme?: "light" | "dark"; artifactsDir?: string; stateDir?: string; sendsOnApproval?: () => boolean } = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "sb-web-"));
-  const store = await openSqliteStore(join(dir, "board.db"), { landingDelayMs: opts.landingDelayMs ?? 8000 });
+  const store = await openSqliteStore(join(dir, "board.db"), { landingDelayMs: opts.landingDelayMs ?? 8000, sendsOnApproval: opts.sendsOnApproval });
   await seedFn(store);
   const server = await startServer({ store, port: 0, staticDir: DIST, pollMs: 200, artifactsDir: opts.artifactsDir, stateDir: opts.stateDir });
   const context = await (await getBrowser()).newContext({ viewport: { width: 1440, height: 900 }, colorScheme: opts.colorScheme ?? "light" });

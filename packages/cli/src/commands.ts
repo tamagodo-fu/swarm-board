@@ -103,6 +103,14 @@ const herdrPlace = (a: Args): ops.HerdrPlace => ({
 /** Exit codes: 0 ok, 1 error, 2 the human said no, 3 nothing to claim, 124 timed out. */
 const ASK_NO = ["denied", "rejected", "canceled"];
 
+/** The Chief of Staff's shell may not send against the org's setting: that is the human's own button. Refused here,
+ * where the arguments are as the shell made them. */
+function sendChoiceOf(a: Args): boolean | undefined {
+  const send = ops.sendChoice(a.values);
+  if (send && a.io.env[CALL_ENV]) throw new SwarmBoardError("validation", "--send is not the Chief of Staff's: the human presses 「承認して送る」 on the card");
+  return send;
+}
+
 const agentCommands: Record<string, Command> = {
   claim: {
     usage: "[EX-8] [--agent A] [--ttl SEC] [--workspace W] [--pane P] [--session S] [--json]   (exit 3: nothing to claim)",
@@ -135,9 +143,9 @@ const agentCommands: Record<string, Command> = {
   },
   submit: {
     usage:
-      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT | --sent] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
+      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT [--send-kind slack-internal|slack-external|email-internal|email-external|github|other] | --sent] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
     // --effect is still parsed so it is refused with the reason, not as an unknown option.
-    options: { agent: one, body: one, to: one, send: one, sent: flag, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
+    options: { agent: one, body: one, to: one, send: one, "send-kind": one, sent: flag, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
     run: async (a) => {
       if (list(a, "effect")) throw new SwarmBoardError("validation", ops.NO_EFFECTS);
       const raw = str(a, "body");
@@ -145,8 +153,10 @@ const agentCommands: Record<string, Command> = {
       const to = str(a, "to");
       const send = str(a, "send");
       if (send !== undefined && body === undefined) throw new SwarmBoardError("validation", "--send needs an output (--body)");
+      const kind = str(a, "send-kind");
+      if (kind !== undefined && !send) throw new SwarmBoardError("validation", "--send-kind says where --send goes: pass --send too");
       const t = await ops.submit(a.ctx, need(a, 0, "task"), agentOf(a), {
-        output: body === undefined ? null : { body, ...(to ? { to } : {}), ...(send ? { send } : {}) },
+        output: body === undefined ? null : { body, ...(to ? { to } : {}), ...(send ? { send } : {}), ...(kind ? { sendKind: ops.sendKind(kind) } : {}) },
         sent: a.values.sent === true,
         premises: list(a, "premise"),
         note: str(a, "note"),
@@ -429,15 +439,15 @@ export const COMMANDS: Record<string, Command> = {
     usage: "<EX-8> <folder name> [--json]   (the repository folder the task's agent works in; an agent can only fill an empty one)",
     run: async (a) => taskOut(await ops.setProject(a.ctx, need(a, 0, "task"), need(a, 1, "project"), a.io.env.SWARM_BOARD_AGENT)),
   },
-  "tasks go": actCommand("go", "<EX-8> [--comment C] [--option a|0] [--ask ASK_ID] [--json]"),
+  "tasks go": actCommand("go", "<EX-8> [--comment C] [--option a|0] [--ask ASK_ID] [--send | --no-send] [--json]   (approving an output with a send: --send has an agent send it, --no-send leaves it to you; default: tools.json delivery)", ops.SEND_OPTIONS),
   "tasks reject": actCommand("reject", "<EX-8> [--comment C] [--ask ASK_ID] [--json]"),
   "tasks archive": actCommand("archive", "<EX-8> [--comment C] [--json]"),
-  "tasks done": actCommand("done", "<EX-8> [--comment C] [--json]"),
+  "tasks done": actCommand("done", "<EX-8> [--comment C] [--send | --no-send] [--json]", ops.SEND_OPTIONS),
   "tasks move": {
     human: true,
-    usage: "<EX-8> <state> [--comment C] [--json]",
-    options: { comment: one },
-    run: async (a) => taskOut(await ops.move(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), str(a, "comment"))),
+    usage: "<EX-8> <state> [--comment C] [--send | --no-send] [--json]   (--send / --no-send: In Review → Done with a send still to do)",
+    options: { comment: one, ...ops.SEND_OPTIONS },
+    run: async (a) => taskOut(await ops.move(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), str(a, "comment"), sendChoiceOf(a))),
   },
   "tasks snooze": {
     human: true,
@@ -460,7 +470,7 @@ export const COMMANDS: Record<string, Command> = {
       const model = need(a, 1, "model");
       if (model !== "sonnet" && model !== "opus") throw new SwarmBoardError("validation", `model must be sonnet or opus, got ${model}`);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
-      const e = await a.ctx.store.comment(t.id, `pane のモデル: ${model}`);
+      const e = await a.ctx.store.comment(t.id, `pane のモデル: ${model}`, undefined, { keepSend: true });
       return { value: e, text: `${t.identifier}: next pane on ${model}\n` };
     },
   },
@@ -471,7 +481,7 @@ export const COMMANDS: Record<string, Command> = {
       const effort = need(a, 1, "effort");
       if (!["low", "medium", "high", "xhigh"].includes(effort)) throw new SwarmBoardError("validation", `effort must be low, medium, high or xhigh, got ${effort}`);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
-      const e = await a.ctx.store.comment(t.id, `pane の effort: ${effort}`);
+      const e = await a.ctx.store.comment(t.id, `pane の effort: ${effort}`, undefined, { keepSend: true });
       return { value: e, text: `${t.identifier}: next pane with effort ${effort}\n` };
     },
   },
@@ -492,13 +502,13 @@ function taskOut(t: Task): Result {
   return { value: t, text: taskLine(t) };
 }
 
-function actCommand(action: HumanAction, usage: string): Command {
+function actCommand(action: HumanAction, usage: string, extra: Command["options"] = {}): Command {
   return {
     human: true,
     usage,
-    options: { comment: one, option: one, ask: one },
+    options: { comment: one, option: one, ask: one, ...extra },
     run: async (a) =>
-      taskOut(await ops.act(a.ctx, need(a, 0, "task"), action, { comment: str(a, "comment"), option: str(a, "option"), askId: str(a, "ask") })),
+      taskOut(await ops.act(a.ctx, need(a, 0, "task"), action, { comment: str(a, "comment"), option: str(a, "option"), askId: str(a, "ask"), send: sendChoiceOf(a) })),
   };
 }
 
@@ -513,6 +523,12 @@ function taskDetail(t: Task): string {
     for (const c of t.definition.acceptance) lines.push(`- ${c}`);
   }
   if (t.output) lines.push("", `output${t.output.to ? ` → ${t.output.to}` : ""}:`, t.output.body);
-  if (t.output?.send) lines.push("", "approving this output sends:", t.output.send);
+  if (t.output?.send) {
+    const head = t.sendPermitted ? "approved, send exactly this (the permission is live):"
+      : t.state.name === "In Review" ? (t.sendsOnApproval === false ? "approving this output does not send (the human sends it):" : "approving this output sends:")
+      : t.state.name === "Done" ? "not sent (the human sends it):"
+      : "no permission to send this (do not send):";
+    lines.push("", head, t.output.send);
+  }
   return lines.join("\n") + "\n";
 }

@@ -156,6 +156,10 @@ export interface TaskRelation {
   direction: "outgoing" | "incoming";
 }
 
+/** Where a send goes, as the agent names it (`sb submit --send-kind`): tools.json `delivery.byKind` is keyed by these. */
+export const SEND_KINDS = ["slack-internal", "slack-external", "email-internal", "email-external", "github", "other"] as const;
+export type SendKind = (typeof SEND_KINDS)[number];
+
 /** What the agent hands in for review (the output "as it will arrive"). */
 export interface Output {
   /** Destination in words, e.g. "reply in #ops 11/12 thread". */
@@ -163,6 +167,8 @@ export interface Output {
   body: string;
   /** A send in the person's name still to do. Approving the output lets the agent do exactly this, before Done. */
   send?: string;
+  /** What kind of destination `send` goes to (none: "other"). */
+  sendKind?: SendKind;
   /** Anything else (links, files). */
   [k: string]: unknown;
 }
@@ -220,6 +226,8 @@ export interface AskAnswer {
   text?: string;
   allow?: boolean;
   comment?: string;
+  /** Set when the person answered the dialog in the agent's pane, not on the board. */
+  via?: "pane";
 }
 
 export interface Grant {
@@ -304,6 +312,10 @@ export interface Task {
   premises: string[];
   /** Latest submitted output (null until the agent submits). */
   output: Output | null;
+  /** With `output.send`: the person's approval lets an agent send it by default (StoreOptions.sendsOnApproval). */
+  sendsOnApproval?: boolean;
+  /** With `output.send`: approved and not done yet: the agent that works on the task (now or next) may send exactly it. */
+  sendPermitted?: boolean;
   /** True while an agent is (re)drafting the definition in Triage. */
   drafting: boolean;
   /** When the task entered its current state. */
@@ -442,7 +454,17 @@ export interface OrgMessage {
   body: string;
   /** Tasks the line talks about, by identifier ("EX-8"). */
   refs: string[];
+  /** The card the Slack DM showed when you wrote the line. */
+  card?: ShownCard;
   createdAt: string;
+}
+/** An Inbox item as a window showed it: context for a line, not its subject. */
+export interface ShownCard {
+  identifier: string;
+  title: string;
+  kind: "definition" | "review" | "question" | "permission";
+  /** For a question or a permission. */
+  askId?: string;
 }
 export interface OrgMessageInput {
   /** The line's id, when files were put in place under it before the line is written. Default: a new one. */
@@ -451,6 +473,7 @@ export interface OrgMessageInput {
   body: string;
   /** Identifiers of tasks in the same org. */
   refs?: string[];
+  card?: ShownCard;
 }
 
 // ---------- handoffs (判断ルール, "Decision Rules") ----------
@@ -513,6 +536,8 @@ export interface ActOptions {
   /** `shownHash` of what the person saw: the action is refused with `conflict` when the task no longer shows that. */
   expectedHash?: string;
   actor?: Actor;
+  /** Approving an output with `send`: true = an agent sends it, false = done unsent. Default: the org's setting. */
+  send?: boolean;
   /** A system actor's action is not undoable unless this is true (e.g. an automatic 完了済み the person may take back with z). */
   undoable?: boolean;
 }
@@ -597,6 +622,8 @@ export interface StoreOptions {
    * and effects that were never run do not keep a task out of the Inbox or from Done.
    */
   effectExecutor?: boolean;
+  /** Whether approving `output` (it has a `send`) lets an agent send it, for the org of this key. Default: it does. */
+  sendsOnApproval?: (orgKey: string, output: Output) => boolean;
   /** Postgres only: schema to use (created if missing). */
   schema?: string;
   /** Override the migrations folder (default: <repo>/migrations). */
@@ -647,8 +674,10 @@ export interface Store {
   /** Migration: create or update (by `externalId`) a task in any state. No lease is created. */
   importTask(orgId: string, input: ImportTaskInput, actor?: Actor): Promise<Task>;
   /** `createdAt` (ISO) keeps an imported comment at its original time; `listEvents` still orders by `seq`.
-   * `keepPutOff`: the comment written with a 後回し, which does not take the task off the end. */
-  comment(taskId: string, body: string, actor?: Actor, opts?: { createdAt?: string; keepPutOff?: boolean }): Promise<TaskEvent>;
+   * `keepPutOff`: the comment written with a 後回し, which does not take the task off the end.
+   * A person's comment on a task whose agent is allowed to send takes that permission back (the event's
+   * `data.revokedSend`), unless `keepSend`: a note that is not a word to the agent (a decision's mark, a setting). */
+  comment(taskId: string, body: string, actor?: Actor, opts?: { createdAt?: string; keepPutOff?: boolean; keepSend?: boolean }): Promise<TaskEvent>;
   listEvents(taskId: string): Promise<TaskEvent[]>;
 
   // relations
@@ -662,7 +691,7 @@ export interface Store {
    * Board drag. The human (the default actor) may move from any state to any other; moving to the current state
    * changes nothing. An agent or the system only follows `HUMAN_MOVES`.
    */
-  move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
+  move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor; send?: boolean }): Promise<Task>;
   /** 止める: take the task back from its agent (lease released, run ended, open asks canceled) to Todo. */
   stop(taskId: string, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
   /**
@@ -693,6 +722,12 @@ export interface Store {
     input: { agent: string; kind: AskKind; payload: Record<string, unknown> } & RunRef,
   ): Promise<Ask>;
   getAsk(askId: string): Promise<Ask | null>;
+  /**
+   * Closes an open permission ask that was settled in the agent's pane: allowed or denied by the person in the
+   * dialog there, or canceled because the pane closed. No grant: what was allowed there runs there, once.
+   * False when it was no longer open (the first answer stands).
+   */
+  closeAskFromPane(askId: string, outcome: "allowed" | "denied" | "canceled"): Promise<boolean>;
   listOpenAsks(orgId: string): Promise<Ask[]>;
 
   // grants

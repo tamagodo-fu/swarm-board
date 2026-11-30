@@ -16,6 +16,8 @@ export function claudeHookSettings(nodeBin = process.execPath, before = "") {
       PreToolUse: [{ matcher: "*", hooks: guard(ASK_HOOK_TIMEOUT_S) }],
       PermissionRequest: [{ matcher: "*", hooks: guard(ASK_HOOK_TIMEOUT_S) }],
       PostToolUse: [{ matcher: "*", hooks: guard(15) }],
+      // A call allowed in the pane's dialog may then fail: its request still has to leave the board.
+      PostToolUseFailure: [{ matcher: "*", hooks: guard(15) }],
     },
   };
 }

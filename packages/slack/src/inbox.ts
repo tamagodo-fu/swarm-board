@@ -4,9 +4,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readStartQueue, startLine, startStatus } from "@swarm-board/cli";
-import { shownHash, SwarmBoardError, type HumanAction, type InboxItem, type Org, type Store } from "@swarm-board/core";
+import { shownHash, SwarmBoardError, type HumanAction, type InboxItem, type Org, type ShownCard, type Store } from "@swarm-board/core";
 import type { SlackClient } from "./client.ts";
-import { choiceLabel, choiceMessage, commentModal, doneMessage, itemMessage, noteMessage, questionOf, refusedNote } from "./view.ts";
+import { commentModal, doneMessage, itemMessage, noteMessage, selfSendNote, questionOf, refusedNote } from "./view.ts";
 
 /** Slack fetches a link to preview it: a URL an agent wrote must not be fetched just by being shown. */
 const NO_UNFURL = { unfurl_links: false, unfurl_media: false } as const;
@@ -58,20 +58,10 @@ interface Msg {
   ts: string;
 }
 
-/** A text the owner wrote in the DM, waiting on its choice message. Keyed by the text's ts. */
-interface Pending {
-  text: string;
-  /** The item shown when it was written; a choice for another item is stale. */
-  itemKey: string;
-  channel: string;
-  ts: string;
-}
-
 interface State {
   shown: Msg | null;
   /** `start`: the start line it shows (followed while it is the last handled message). */
   lastDone: (Msg & { label: string; start?: string | null }) | null;
-  pending: Record<string, Pending>;
   /** The org conversation is relayed to the DM after this seq (null: not watching yet). */
   secretarySeq: number | null;
   /** The secretary's lines reach the DM only until this time (ms), set when the owner writes to it from Slack. */
@@ -81,13 +71,9 @@ interface State {
 /** How long after a text from Slack the secretary's lines are relayed (it also talks on every ledger change). */
 const REPLY_WINDOW_MS = 15 * 60_000;
 
-const EMPTY: State = { shown: null, lastDone: null, pending: {}, secretarySeq: null };
+const EMPTY: State = { shown: null, lastDone: null, secretarySeq: null };
 
-/** `exact`: the label is shown as is (a choice already names 許可 / 拒否). */
-type Op = { action: HumanAction; label: string; option?: number; exact?: boolean } | { action: "later"; label: string };
-
-/** Choices for a DM text and the action each one takes. Chief of Staff に送る (sb_csecretary) goes to the secretary instead. */
-const CHOICES: Record<string, "go" | "reject" | "archive"> = { sb_cgo: "go", sb_creject: "reject", sb_carchive: "archive" };
+type Op = { action: HumanAction; label: string; option?: number } | { action: "later"; label: string };
 
 const OPS: Record<string, Op> = {
   sb_go: { action: "go", label: "進める" },
@@ -105,7 +91,6 @@ const WITH_COMMENT: Record<string, { action: "go" | "reject"; label: string; tit
 
 /** How the handled message reads: a permission is 許可 / 拒否, an answer names the option. */
 function labelFor(item: InboxItem, op: Op): string {
-  if ("exact" in op && op.exact) return op.label;
   if (item.ask?.kind === "permission" && op.action === "go") return "許可";
   if (item.ask?.kind === "permission" && op.action === "reject") return "拒否";
   if (item.ask && "option" in op && op.option !== undefined) {
@@ -115,6 +100,13 @@ function labelFor(item: InboxItem, op: Op): string {
   return op.label;
 }
 
+const cardOf = ({ task, kind, ask }: InboxItem): ShownCard => ({
+  identifier: task.identifier,
+  title: task.title,
+  kind: kind === "ask" ? (ask!.kind === "permission" ? "permission" : "question") : kind,
+  ...(ask ? { askId: ask.id } : {}),
+});
+
 /** Sync at least this often even when the ledger is quiet. */
 const RESYNC_MS = 60_000;
 
@@ -122,7 +114,9 @@ const RESYNC_MS = 60_000;
  * Identifies exactly what a message showed. A button carries it, and a click acts only while the item still has
  * the same key: a changed output, definition or ask makes the old message stale.
  */
-const itemKey = (i: InboxItem) => `${i.task.id}:${i.kind}:${i.ask?.id ?? ""}:${shownHash(i.task, i.ask)}`;
+const itemKey = (i: InboxItem) =>
+  // a send's button names what approving does, so a changed setting makes the message stale too
+  `${i.task.id}:${i.kind}:${i.ask?.id ?? ""}:${shownHash(i.task, i.ask)}${i.task.output?.send ? `:${i.task.sendsOnApproval}` : ""}`;
 
 export function createSlackInbox(opts: SlackInboxOptions) {
   const { store, client } = opts;
@@ -257,13 +251,22 @@ export function createSlackInbox(opts: SlackInboxOptions) {
       const shown = state.shown;
       if (items.some((i) => itemKey(i) === shown.key)) return save(o, state);
       const changed = items.some((i) => i.task.id === shown.taskId);
+      const unsent = !changed && (await selfSend(shown));
       // Handled on the screen, or changed: the ledger's undo may now point elsewhere, so 元に戻す leaves the DM.
-      state = await markDone(o, state, shown, changed ? "内容が変わったので出し直します" : "画面で処理済み", false);
+      state = await markDone(o, state, shown, changed ? "内容が変わったので出し直します" : unsent ? "画面で処理済み(未送信なので自分で送ってください)" : "画面で処理済み", false);
+      if (unsent) await client.chat.postMessage({ ...NO_UNFURL, channel: shown.channel, ...unsent });
       if (state.lastDone) state = await dropUndo(state);
     }
     const item = items[0];
     if (item) state = await show(o, state, item);
     save(o, state);
+  }
+
+  /** The note for a review approved without sending: the shown item is Done and its output still names the send. */
+  async function selfSend(shown: { key: string; taskId: string; identifier: string }) {
+    if (shown.key.split(":")[1] !== "review") return null;
+    const t = await store.getTask(shown.taskId);
+    return t?.state.name === "Done" && t.output?.send ? selfSendNote(t.identifier, t.output) : null;
   }
 
   const ignore = (who: string, what: string) => log(`ignored ${what} from ${who} (not the owner)`);
@@ -289,7 +292,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
       }
       // the comment also stays on the task as the person's comment, like on the screen
       const said = opts2.comment?.trim();
-      if (said) await store.comment(m.taskId, said, { kind: "human", name: "you" });
+      if (said) await store.comment(m.taskId, said, { kind: "human", name: "you" }, { keepSend: true });
     } catch (err) {
       if (!(err instanceof SwarmBoardError)) throw err;
       if (!(await current())) return stale();
@@ -299,7 +302,9 @@ export function createSlackInbox(opts: SlackInboxOptions) {
       return false;
     }
     log(`[${o.key}] ${m.identifier}: ${label}`);
-    let next = await markDone(o, state, m, label, true);
+    const unsent = op.action === "later" ? null : await selfSend(m);
+    let next = await markDone(o, state, m, unsent ? `${label}(未送信なので自分で送ってください)` : label, true);
+    if (unsent) await client.chat.postMessage({ ...NO_UNFURL, channel: m.channel, ...unsent });
     const head = (await queue(o))[0];
     if (head) next = await show(o, next, head);
     save(o, next);
@@ -308,18 +313,8 @@ export function createSlackInbox(opts: SlackInboxOptions) {
 
   const short = (s: string) => (s.length > 60 ? `${s.slice(0, 60)}…` : s).replace(/\s+/g, " ");
 
-  /** Hands the text to the secretary through the org conversation, like the screen's chat (the runner's secretary picks it up). */
-  async function toSecretary(o: Org, state: State, text: string, choice: { id: string; p: Pending } | null): Promise<void> {
-    await store.addOrgMessage(o.id, { author: "you", body: text });
-    log(`[${o.key}] text sent to the secretary: ${short(text)}`);
-    const note = noteMessage(`Chief of Staff に送りました: 「${text}」`);
-    if (choice) await client.chat.update({ channel: choice.p.channel, ts: choice.p.ts, ...note });
-    else await client.chat.postMessage({ ...NO_UNFURL, channel: await ownerDm(), ...note });
-    const { [choice?.id ?? ""]: _, ...pending } = state.pending;
-    save(o, { ...state, pending, replyUntil: now().getTime() + REPLY_WINDOW_MS });
-  }
-
-  /** A text in the DM: choices for the item shown, else straight to the secretary. */
+  /** A text in the DM goes to the secretary through the org conversation, like the screen's chat (the runner's
+   * secretary picks it up). The item shown goes with it as context: the words decide what they are about. */
   async function handleMessageNow(m: MessageInput): Promise<void> {
     if (m.user !== opts.user) return ignore(m.user, "text");
     const text = m.text.trim();
@@ -329,29 +324,13 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     log(`[${o.key}] text received: ${short(text)}`);
     const shown = state.shown;
     const item = shown ? (await store.inboxQueue(o.id)).find((i) => itemKey(i) === shown.key) : undefined;
-    if (!shown || !item) return toSecretary(o, state, text, null);
-    const channel = await ownerDm();
-    const r = await client.chat.postMessage({ ...NO_UNFURL, channel, ...choiceMessage(item, text, m.ts) });
-    save(o, { ...state, pending: { ...state.pending, [m.ts]: { text, itemKey: shown.key, channel, ts: r.ts ?? "" } } });
-  }
-
-  /** A choice pressed on a DM text's message: the text becomes the comment of the action (same path as the modal). */
-  async function choose(o: Org, state: State, a: ActionInput): Promise<void> {
-    const p = state.pending[a.value];
-    if (!p) return log(`stale choice ${a.action_id} ignored`);
-    if (a.action_id === "sb_csecretary") return toSecretary(o, state, p.text, { id: a.value, p });
-    const action = CHOICES[a.action_id]!;
-    const item = state.shown?.key === p.itemKey ? (await store.inboxQueue(o.id)).find((i) => itemKey(i) === p.itemKey) : undefined;
-    if (!item) {
-      log(`stale choice ${a.action_id} ignored`);
-      return syncNow();
-    }
-    const label = choiceLabel(item, a.action_id);
-    if (!(await apply(o, state, { action, label, exact: true }, { comment: p.text }))) return;
-    await client.chat.update({ channel: p.channel, ts: p.ts, ...noteMessage(`済: ${label}「${p.text}」`) });
-    const after = load(o);
-    const { [a.value]: _, ...pending } = after.pending;
-    save(o, { ...after, pending });
+    const card = item && cardOf(item);
+    await store.addOrgMessage(o.id, { author: "you", body: text, card });
+    log(`[${o.key}] text sent to the secretary${card ? ` (card ${card.identifier})` : ""}: ${short(text)}`);
+    // The secretary cannot allow or deny: that stays the owner's button.
+    const hint = card?.kind === "permission" ? "\n許可・拒否はカードのボタンで押してください" : "";
+    await client.chat.postMessage({ ...NO_UNFURL, channel: await ownerDm(), ...noteMessage(`Chief of Staff に送りました: 「${text}」${hint}`) });
+    save(o, { ...state, replyUntil: now().getTime() + REPLY_WINDOW_MS });
   }
 
   async function undo(o: Org, state: State): Promise<void> {
@@ -389,7 +368,6 @@ export function createSlackInbox(opts: SlackInboxOptions) {
       if (state.lastDone?.key !== a.value) return log(`stale undo ignored`);
       return undo(o, state);
     }
-    if (a.action_id in CHOICES || a.action_id === "sb_csecretary") return choose(o, state, a);
     if (state.shown?.key !== a.value) return log(`stale button ${a.action_id} ignored`);
     const modal = WITH_COMMENT[a.action_id];
     if (modal) {

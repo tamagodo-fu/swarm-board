@@ -1,7 +1,7 @@
 // swarm-board MCP server: the same operations as `sb`, as tools. Results are JSON text.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { defaultStateDir, ops } from "@swarm-board/cli";
-import { STATE_NAMES, SwarmBoardError, type Store, type SubmitInput } from "@swarm-board/core";
+import { SEND_KINDS, STATE_NAMES, SwarmBoardError, type Store, type SubmitInput } from "@swarm-board/core";
 import { z } from "zod";
 
 export interface ServerOptions {
@@ -126,6 +126,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       to: z.string().optional().describe("Destination in words"),
       send: z.string().optional().describe("A send still to do: destination and exact content. Approving the output lets an agent do exactly this"),
       sent: z.boolean().optional().describe("The approved send is done and seen to have arrived: the task is Done"),
+      sendKind: z.enum(SEND_KINDS).optional().describe("Where `send` goes (default other)"),
       // Kept in the schema so a caller that still sends it is told why, instead of having it dropped.
       effects: z.array(z.unknown()).optional().describe("Not available yet: refused"),
       artifacts: z.array(z.string()).optional().describe("Screenshots / HTML files (absolute paths) or http(s) URLs shown with the output"),
@@ -141,8 +142,8 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       premises: z.array(z.string()).optional(),
       note: z.string().optional(),
     },
-    ({ task: t, agent: a, body, to, send, artifacts, claims, ...rest }) =>
-      ops.submit(ctx(), t, who(a), { ...(rest as Omit<SubmitInput, "output">), output: { body, ...(to ? { to } : {}), ...(send ? { send } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
+    ({ task: t, agent: a, body, to, send, sendKind, artifacts, claims, ...rest }) =>
+      ops.submit(ctx(), t, who(a), { ...(rest as Omit<SubmitInput, "output">), output: { body, ...(to ? { to } : {}), ...(send ? { send, ...(sendKind ? { sendKind } : {}) } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
   );
   tool(
     "ask",

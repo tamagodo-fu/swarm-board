@@ -49,11 +49,8 @@ describe("Claude Code PermissionRequest hook", () => {
     await board.store.act(board.taskId, "reject", { comment: "push after review" });
 
     const out = await hook;
-    expect(JSON.parse(out.stdout)).toEqual({
-      hookSpecificOutput: {
-        hookEventName: "PermissionRequest",
-        decision: { behavior: "deny", message: "push after review" },
-      },
-    });
+    const { decision } = JSON.parse(out.stdout).hookSpecificOutput;
+    expect(decision.behavior).toBe("deny");
+    expect(decision.message).toContain("push after review");
   });
 });

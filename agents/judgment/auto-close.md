@@ -1,27 +1,27 @@
 ---
 name: auto-close
-description: Whether a task nobody works on is already finished outside the board.
-used-by: auto close
+description: "誰も作業していないタスクが、board の外で既に終わっているか"
+used-by: "自動クローズ"
 ---
 
-## Finished when
-- Reply / answer / send → the person replied after the task was created and it meets the request (their acknowledgement makes it surer).
-- Drive share request → everyone asked for has access (only some: open, name who is missing).
-- Writing / updating a doc or sheet → updated by the person after the requested date, with the requested content.
-- Setting up a meeting → an event exists that the other party accepted.
-- Preparing for a meeting → the meeting has ended.
-- PR or issue → MERGED / CLOSED; if open, after the person's review no unanswered question is addressed to them.
-- Asking several people → sent to everyone (only some: open, name who is missing).
-- Publishing / release / announcement → the URL exists and it was announced.
-- Approval inside another system (kintone, 楽楽勤怠) → cannot be read: never finished, "unknown", name the system.
+## 終わったと言える条件
+- 返信 / 回答 / 送付 → タスク作成後に本人が返信し、依頼を満たしている(相手の受領確認があればより確か)。
+- Drive の共有依頼 → 依頼された全員にアクセスがある(一部だけなら open とし、誰が抜けているかを書く)。
+- ドキュメントやシートの作成 / 更新 → 依頼日より後に本人が更新し、依頼された内容がある。
+- 会議の設定 → 相手が承諾した予定がある。
+- 会議の準備 → 会議が終わっている。
+- PR や issue → MERGED / CLOSED。open なら、本人のレビュー後に本人宛ての未回答の質問が無い。
+- 複数人への依頼 → 全員に送られている(一部だけなら open とし、誰が抜けているかを書く)。
+- 公開 / リリース / 告知 → URL があり、告知されている。
+- 別のシステム内の承認(kintone、楽楽勤怠) → 読めないので、終了にしません。"unknown" とし、システム名を書きます。
 
-## Evidence
-- Use only evidence newer than the task's creation.
-- A passed due date alone never makes a task finished (a meeting that ended is the exception).
-- Read what can be read before deciding. Only when the state cannot be reached → "unknown".
-- The person's own "sent it" / "done" is supporting evidence only; if the deliverable can be read, it decides.
+## 根拠
+- タスク作成より後の根拠だけを使います。
+- 期限が過ぎただけでは終了にしません(終わった会議は例外)。
+- 判断の前に、読めるものは読みます。状態に到達できない時だけ "unknown" です。
+- 本人の「送った」「終わった」は補足の根拠です。成果物が読めれば、成果物で決めます。
 
-## Result
-- Read the deliverable: finished → "done"; not yet → "open".
-- The task no longer stands as it is (its meeting or deadline passed, someone else took it over) → "superseded".
-- State only in a system you cannot read → "unknown".
+## 結果
+- 成果物を読んで、終わっていれば "done"、まだなら "open"。
+- タスクがそのままでは成り立たない(会議や期限が過ぎた、他の人が引き継いだ) → "superseded"。
+- 読めないシステムにしか状態が無い → "unknown"。

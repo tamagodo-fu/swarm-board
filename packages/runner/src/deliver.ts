@@ -3,6 +3,7 @@ import type { Store, Task } from "@swarm-board/core";
 import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
+import { SEND_REVOKED_NOTICE } from "./prompt.ts";
 import { runningPane } from "./secretary-route.ts";
 import { createSecretary, type SecretaryOptions } from "./secretary.ts";
 
@@ -73,8 +74,8 @@ export function createDelivery(opts: DeliveryOptions) {
     // The answer goes into the task history with the ask, so no separate comment.
     const ask = await answerOpenAsk(store, task, msg.text);
     if (ask) return { delivered: "ask", task: task.identifier, ask, notice: ASK_NOTICE };
-    await store.comment(task.id, msg.text, HUMAN);
-    const pane = await toAgent(task, msg.text);
+    const said = await store.comment(task.id, msg.text, HUMAN);
+    const pane = await toAgent(task, said.data.revokedSend ? `${msg.text}\n${SEND_REVOKED_NOTICE}` : msg.text);
     return pane ? { delivered: "pane", task: task.identifier, pane } : { delivered: "ledger", task: task.identifier };
   }
 

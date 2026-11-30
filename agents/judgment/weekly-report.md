@@ -1,16 +1,16 @@
 ---
 name: weekly-report
-description: 週次の更新: 健康度と本文の下書き
-used-by: 週次の更新の下書き
+description: "週次の更新: 健康度と本文の下書き"
+used-by: "週次の更新の下書き"
 ---
 
-Weekly update of one initiative:
-- health: judge from the work on this board only.
-  - If it will reach the goal by the target date → "onTrack".
-  - Else if it may not without action → "atRisk".
-  - Else (it will not) → "offTrack".
-- body: Japanese, at most 5 short lines.
-  - Say what moved this week (Monday to now).
-  - If something is stuck or waits on the person → say it.
-  - End with what comes next.
-- State only what the data shows; name tasks by identifier.
+initiative 1 件の週次の更新:
+- health: この board 上の作業だけから判断します。
+  - 目標日までに目標に届くなら "onTrack"。
+  - そうでなく、手を打たないと届かないかもしれないなら "atRisk"。
+  - それ以外(届かない)は "offTrack"。
+- body: 日本語で、短い行を 5 行まで。
+  - 今週(月曜から今まで)動いたことを書きます。
+  - 止まっていることや本人を待つことがあれば書きます。
+  - 最後は次にすることで終えます。
+- データが示すことだけを書きます。タスクは識別子で呼びます。

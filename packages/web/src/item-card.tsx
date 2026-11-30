@@ -10,10 +10,10 @@ import { ActionBar } from "./actions.tsx";
 import { artifactsOf } from "./artifacts.tsx";
 import { Background } from "./background.tsx";
 import { Attachments, FileDrop } from "./files.tsx";
-import { AskBody, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
+import { AskCard, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
 import { leadOf } from "./review-model.ts";
 import { currentItem, loadEvents, S, set } from "./store.ts";
-import { agentOf, kindOf, openAsk, questionOf, permissionOf } from "./view.ts";
+import { agentOf, kindOf, openAsk } from "./view.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
 
@@ -38,7 +38,7 @@ function ask(i: InboxItem): string {
   const ag = agentOf(t);
   if (i.kind === "review") {
     if (!t.output) return "output はありません。このまま完了にしてよいか";
-    if (t.output.send) return `${ag} の output ができました · 承認すると agent が下の送信をします`;
+    if (t.output.send) return `${ag} の output ができました · ${t.sendsOnApproval === false ? "承認しても送りません。下の送信は自分でします" : "承認すると agent が下の送信をします"}`;
     return `${ag} の output ができました · ${t.output.to ? "外に出してよいか" : "これで完了にしてよいか"}`;
   }
   return t.definition ? `${ag} が定義を下書きしました · この定義で進めてよいか` : "定義の案はまだありません";
@@ -47,25 +47,14 @@ function ask(i: InboxItem): string {
 /** What there is to decide, in the strongest type of the card. */
 function Decision({ i }: { i: InboxItem }) {
   const t = i.task;
-  const open = openAsk(t);
-  if (open) {
-    const doing = open.kind === "question" ? questionOf(open).doing : permissionOf(open).doing;
-    return (
-      <Card variant="blue" padding={3} {...tid("decision")}>
-        <VStack gap={2}>
-          <Text type="supporting" color="secondary">{`${agentOf(t)} が作業の途中で、あなたの判断を 1 つ待っています${doing ? `(${doing})` : ""}`}</Text>
-          <AskBody t={t} isLead />
-        </VStack>
-      </Card>
-    );
-  }
+  if (openAsk(t)) return <AskCard t={t} />;
   const point = i.kind === "review" ? (t.output ? leadOf(t.output.body).lead : "") : (t.definition?.outcome ?? "");
   return (
     <Card variant="blue" padding={3} {...tid("decision")}>
       <VStack gap={1}>
         <Text type="supporting" color="secondary">{ask(i)}</Text>
         {i.kind === "review" && t.output?.to ? <Text display="block" weight="semibold">{`宛先: ${t.output.to}`}</Text> : null}
-        {i.kind === "review" && t.output?.send ? <Text display="block" weight="semibold">{`承認すると送る: ${t.output.send}`}</Text> : null}
+        {i.kind === "review" && t.output?.send ? <Text display="block" weight="semibold">{`${t.sendsOnApproval === false ? "自分で送る" : "承認すると送る"}: ${t.output.send}`}</Text> : null}
         {point ? <Text display="block" size="lg" weight="semibold" textWrap="pretty">{point}</Text> : null}
       </VStack>
     </Card>

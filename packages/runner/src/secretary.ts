@@ -19,7 +19,7 @@ import { logDecision } from "./secretary-cases.ts";
 import { filesNote, withFiles } from "./secretary-files.ts";
 import { replyRefs } from "./secretary-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./secretary-pane.ts";
-import { inboxView, paneBrief, secretaryPrompt } from "./secretary-prompt.ts";
+import { cardNote, inboxView, paneBrief, secretaryPrompt } from "./secretary-prompt.ts";
 import { afterActs, applyRoute, parseRoute, type Route } from "./secretary-route.ts";
 import { actAccess, lookupAccess, rootsText, startFacts } from "./secretary-tools.ts";
 import { noteUnbacked, openCall, unbackedClaims, type Act } from "./secretary-claims.ts";
@@ -28,7 +28,8 @@ import { takeSaidInWindow } from "./window-said.ts";
 export type Trigger =
   | { kind: "event"; note?: string }
   /** `model`: the secretary model picked in the compose box. `seq`: the message's place in the conversation.
-   * `files`: what it is told of the files given with it (secretary-files.ts), apart from your words. */
+   * `files`: what it is told with it apart from your words: the files given with it (secretary-files.ts) and the
+   * card the Slack DM showed. */
   | { kind: "message"; text: string; model?: string | null; seq?: number; files?: string };
 
 export { parseRoute, type Route };
@@ -311,7 +312,7 @@ export function createSecretary(opts: SecretaryOptions) {
     for (const m of await store.listOrgMessages(o.id, { afterSeq: after })) {
       // A line typed in the herdr chat was answered there.
       if (m.author !== "you" || !claim(o, m) || takeSaidInWindow(opts.stateDir, o.key, m.body)) continue;
-      paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false, files: filesNote(opts.stateDir, m) });
+      paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false, files: [cardNote(m.card), filesNote(opts.stateDir, m)].filter(Boolean).join("\n\n") });
     }
     return hand(o);
   }

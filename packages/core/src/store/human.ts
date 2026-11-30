@@ -59,10 +59,16 @@ export async function approveDefinition(ctx: Ctx, tx: Sql, t: Task, tr: Tracker,
 }
 
 /** Approve the output: grant for its content; outside effects wait the undo window, then land. */
-export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, actor: Actor): Promise<Outcome> {
+/** `send`: the person's choice for an output with a send still to do; without it, the org's setting. */
+export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, actor: Actor, send?: boolean): Promise<Outcome> {
   if (t.landing) fail("invalid_transition", `${t.identifier} is already approved and sending`);
+  if (send && !t.output?.send) fail("validation", `${t.identifier} has nothing to send`);
   const now = ctx.now();
-  if (t.output) {
+  const toSend = t.output?.send;
+  // Only the person's approval sends.
+  const sending = !!toSend && actor.kind === "human" && (send ?? t.sendsOnApproval ?? true);
+  // An approval that does not send leaves no permission behind.
+  if (t.output && (!toSend || sending || ctx.opts.effectExecutor)) {
     await insert(
       tx,
       "grants",
@@ -80,10 +86,16 @@ export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, act
       tr,
     );
   }
-  // Only the person's approval sends. The task goes back to an agent, under the output grant above, to do it.
-  if (t.output?.send && actor.kind === "human") {
+  // The task goes back to an agent, under the output grant above, to do it.
+  if (sending) {
     await setState(ctx, tx, t, "In Progress", tr);
-    return { type: "approved_output", data: { send: t.output.send } };
+    return { type: "approved_output", data: { send: toSend } };
+  }
+  // Approved without sending: the draft stays on the Done task for the person to send.
+  const selfSend = toSend && actor.kind === "human" ? { selfSend: toSend } : {};
+  if (selfSend.selfSend) {
+    const to = t.output!.to ? `(送り先: ${t.output!.to})` : "";
+    await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor: SYSTEM, body: `承認しました。送っていません。自分で送ってください${to}:\n${toSend}` });
   }
   if (!ctx.opts.effectExecutor) {
     // Nothing would ever run them: close them with the approval, and say that nothing was sent.
@@ -95,14 +107,14 @@ export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, act
       const body = `swarm-board は外へ送信していません: ${unsent.map((e) => `${e.kind} → ${e.target}`).join(", ")}`;
       await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor: SYSTEM, body });
     }
-    return { type: "approved_output", data: { effects: [], unsent: unsent.map((e) => e.id), landing: false } };
+    return { type: "approved_output", data: { effects: [], unsent: unsent.map((e) => e.id), landing: false, ...selfSend } };
   }
   const effects = t.effects.filter((e) => e.status === "proposed");
   const notBefore = addMs(now, ctx.opts.landingDelayMs);
   for (const e of effects) await update(tx, "effects", e.id, { status: "approved", approved_at: now, not_before: notBefore }, tr);
   if (effects.length === 0) await setState(ctx, tx, t, "Done", tr);
   else await updateTaskRow(ctx, tx, t, {}, tr); // stays In Review while landing
-  return { type: "approved_output", data: { effects: effects.map((e) => e.id), landing: effects.length > 0 } };
+  return { type: "approved_output", data: { effects: effects.map((e) => e.id), landing: effects.length > 0, ...selfSend } };
 }
 
 export async function sendBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, type: EventType, c: string): Promise<Outcome> {
@@ -118,11 +130,11 @@ export async function archive(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string
 }
 
 /** The human says it is already finished (e.g. done outside the board). */
-async function markDone(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string, actor: Actor): Promise<Outcome> {
+async function markDone(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string, actor: Actor, send?: boolean): Promise<Outcome> {
   if (t.state.name === "Done" || t.state.name === "Canceled") fail("invalid_transition", `${t.identifier} is already ${t.state.name}`);
-  // 完了 on a review with a send still to do means: send it, then it is done.
+  // 完了 on a review with a send still to do approves it.
   if (t.state.name === "In Review" && !t.landing && t.output?.send && actor.kind === "human") {
-    return { ...(await approveOutput(ctx, tx, t, tr, actor)), body: c };
+    return { ...(await approveOutput(ctx, tx, t, tr, actor, send)), body: c };
   }
   await closeOut(ctx, tx, t, tr);
   await setState(ctx, tx, t, "Done", tr);
@@ -133,6 +145,8 @@ async function answerAsk(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, ask: Ask, acti
   const c = comment(o);
   const now = ctx.now();
   if (action === "reject") {
+    // "No" while an approved send is on its way takes the permission to send back too.
+    if (t.sendPermitted) await revokeGrants(ctx, tx, t.id, tr, "output");
     const status = ask.kind === "permission" ? "denied" : "rejected";
     await update(tx, "asks", ask.id, { status, answer: toJson({ allow: false, comment: c || undefined }), answered_at: now }, tr);
     return { type: "rejected", body: c, data: { askId: ask.id } };
@@ -166,6 +180,8 @@ async function answerAsk(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, ask: Ask, acti
   if (!text) fail("validation", "pick an option or answer with a comment");
   const answer = { option: o.option, text, comment: o.option !== undefined && c ? c : undefined };
   await update(tx, "asks", ask.id, { status: "answered", answer: toJson(answer), answered_at: now }, tr);
+  // Words of their own may say "not yet": only picking an option leaves an approved send standing.
+  if (t.sendPermitted && c) await revokeGrants(ctx, tx, t.id, tr, "output");
   return { type: "ask_answered", body: text, data: { askId: ask.id, ...answer } };
 }
 
@@ -180,13 +196,13 @@ export function humanApi(ctx: Ctx) {
           if (shownHash(t, shown ?? null) !== o.expectedHash) fail("conflict", `${t.identifier} changed since it was shown`);
         }
         if (action === "archive") return archive(ctx, tx, t, tr, c);
-        if (action === "done") return markDone(ctx, tx, t, tr, c, o.actor ?? YOU);
+        if (action === "done") return markDone(ctx, tx, t, tr, c, o.actor ?? YOU, o.send);
         // asks are answered only while the agent is working on the task
         const ask = t.state.name === "In Progress" ? openAsk(t, o.askId) : undefined;
         if (ask) return answerAsk(ctx, tx, t, tr, ask, action, o);
         if (t.state.name === "In Review") {
           if (action === "reject") return sendBack(ctx, tx, t, tr, "rejected", c);
-          return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr, o.actor ?? YOU);
+          return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr, o.actor ?? YOU, o.send);
         }
         if (t.state.name === "Triage") {
           if (action === "go") return approveDefinition(ctx, tx, t, tr, c, o.actor ?? YOU);
@@ -198,17 +214,17 @@ export function humanApi(ctx: Ctx) {
     },
 
     /** Board drag (mock `move`). The human goes anywhere (free-move.ts); others follow HUMAN_MOVES. */
-    move(taskId: string, to: StateName, o: { comment?: string; actor?: Actor } = {}): Promise<Task> {
+    move(taskId: string, to: StateName, o: { comment?: string; actor?: Actor; send?: boolean } = {}): Promise<Task> {
       const actor = o.actor ?? YOU;
       return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
         const from = t.state.name;
         const c = (o.comment ?? "").trim();
         if (!STATE_NAMES.includes(to)) fail("validation", `unknown state ${String(to)}`);
-        if (actor.kind === "human") return moveFreely(ctx, tx, t, tr, to, c, actor);
+        if (actor.kind === "human") return moveFreely(ctx, tx, t, tr, to, c, actor, o.send);
         if (!HUMAN_MOVES[from].includes(to)) fail("invalid_transition", `${actor.name} cannot move ${t.identifier} from ${from} to ${to}`);
         if (to === "Canceled") return archive(ctx, tx, t, tr, c);
         if (to === "Todo" && from === "Triage") return approveDefinition(ctx, tx, t, tr, c, actor);
-        if (from === "In Review" && to === "Done") return approveOutput(ctx, tx, t, tr, actor);
+        if (from === "In Review" && to === "Done") return approveOutput(ctx, tx, t, tr, actor, o.send);
         if (from === "In Review" && to === "In Progress") {
           if (!c) fail("validation", "write a comment to send it back for changes");
           return sendBack(ctx, tx, t, tr, "feedback", c);

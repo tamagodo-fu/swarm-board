@@ -1,4 +1,5 @@
 // What orgs/<org>/tools.json says the runner does for an org.
+import { deliveryProblems, type DeliveryConfig } from "@swarm-board/cli";
 import { SOURCE_NAMES, type Person, type SourceName } from "./intake-sources.ts";
 import type { SecretaryOptions } from "./secretary.ts";
 import type { SourceIntakeJob } from "./source-intake.ts";
@@ -44,6 +45,9 @@ export interface OrgConfig {
   slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
   /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: each send needs the person's permission, else it stays a draft the person sends. */
   slack?: { autoSend?: boolean; prefix?: string };
+  /** After the person approves an output with a send still to do: "send" = an agent sends it, "draft" = done unsent,
+   * the person sends it. Per kind in `byKind`. Absent: send (`sb init` writes draft). Read by cli/src/delivery.ts. */
+  delivery?: DeliveryConfig;
   /** The weekly crux review (Monday 08:00 Japan time): an agent diagnoses the week against the org's goals and proposes
    * at most three tasks in Triage. Off by default. `project`: the repository folder that holds the org's facts. */
   cruxReview?: { enabled?: boolean; hour?: number; project?: string };
@@ -81,7 +85,7 @@ function intakesFor(cfg: OrgConfig["intake"], problems: string[]): SourceIntakeJ
 
 /** The background jobs of one org, and what is wrong with the settings. */
 export function jobsFor(cfg: OrgConfig) {
-  const problems: string[] = [];
+  const problems: string[] = [...deliveryProblems(cfg.delivery)];
   let slackIntake: SlackIntakeJob | null = null;
   if (cfg.slackIntake?.enabled) {
     const { enabled: _, userId, ...rest } = cfg.slackIntake;

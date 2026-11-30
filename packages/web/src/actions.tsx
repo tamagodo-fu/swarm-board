@@ -17,7 +17,7 @@ import { kindOf, openAsk, questionOf } from "./view.ts";
 export function goLabel(t: Task, has: boolean): string {
   const k = kindOf(t);
   const a = openAsk(t);
-  if (k === "ask" && a?.kind === "permission") return "許可";
+  if (k === "ask" && a?.kind === "permission") return "許可する";
   if (k === "ask") return "コメントで答える";
   if (k === "rev") return has ? "コメントを渡して直させる" : "このまま完了";
   return "進める"; // the comment, if any, is kept on the task with the decision
@@ -67,7 +67,12 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
   const [comment, setComment] = useState("");
   const has = !!comment.trim();
   const isQuestion = kindOf(t) === "ask" && openAsk(t)?.kind === "question";
-  const go = () => void act(t, "go", comment).then(() => setComment(""));
+  const isPermission = kindOf(t) === "ask" && openAsk(t)?.kind === "permission";
+  // an output with a send still to do: approve and send, or approve only (the person sends). The org's setting leads.
+  const toSend = kindOf(t) === "rev" && !!t.output?.send;
+  const sends = t.sendsOnApproval !== false;
+  const approveLabel = (send: boolean) => (send ? "承認して送る" : "承認だけ(自分で送る)");
+  const go = (send = toSend && !has ? sends : undefined) => void act(t, "go", comment, undefined, send).then(() => setComment(""));
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && (!isQuestion || has)) e.preventDefault(), go();
     if (e.key === "Escape") e.currentTarget.blur();
@@ -80,9 +85,10 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
           <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
         </WithClip>
         <HStack gap={1} wrap="wrap" vAlign="center">
-          <Button variant="primary" size="sm" label={goLabel(t, has)} isDisabled={isQuestion && !has} onClick={go} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
-          <Button size="sm" label="棄却" tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
-          <Button size="sm" label="完了済み" tooltip={kindOf(t) === "rev" && t.output?.send ? "agent が下の送信をしてから Done にする(送らずに閉じるならアーカイブ)" : "もう終わっている(外で済んだ)ので Done にする"} onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
+          <Button variant="primary" size="sm" label={toSend && !has ? approveLabel(sends) : goLabel(t, has)} isDisabled={isQuestion && !has} onClick={() => go()} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
+          {toSend && !has ? <Button size="sm" label={approveLabel(!sends)} onClick={() => go(!sends)} {...({ "data-testid": "go-other" } as object)} /> : null}
+          <Button size="sm" label={isPermission ? "許可しない" : "棄却"} tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
+          <Button size="sm" label="完了済み" tooltip={toSend ? (sends ? "承認して、agent が下の送信をしてから Done にする" : "承認して Done にする(送らないので自分で送る)") : "もう終わっている(外で済んだ)ので Done にする"} onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
           <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
           {withLater ? <Button size="sm" variant="ghost" label="後回し" onClick={() => void later(t, comment)} endContent={hint("l")} /> : null}
           {end ? <><StackItem size="fill" />{end}</> : null}

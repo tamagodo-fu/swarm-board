@@ -17,7 +17,7 @@ export interface PaneItem {
   model: string | null;
   /** The "waits" line was said for it. */
   noticed: boolean;
-  /** What the chat is told of the files given with it ("" or absent: none). */
+  /** What the chat is told with it apart from your words: its files and the card the DM showed ("" or absent: none). */
   files?: string;
 }
 

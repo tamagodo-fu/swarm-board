@@ -1,10 +1,10 @@
 ---
 name: decisions
-description: Which of the week's decisions are worth keeping as decision records.
-used-by: weekly decisions proposal
+description: "今週の判断のうち、意思決定の記録として残す価値があるもの"
+used-by: "週次の decisions の提案"
 ---
 
-## What to propose
-- Small-grained decision → do not list it.
-- Important decision that set a policy or direction → a candidate.
-- Pick 0 to 5. None worth keeping → 0.
+## 何を提案するか
+- 粒度の小さい判断 → 載せません。
+- 方針や方向を定めた重要な判断 → 候補にします。
+- 0〜5 件を選びます。残す価値が無ければ 0 件です。

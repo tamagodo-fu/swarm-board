@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { ClaimResult, EventType, Org, TaskEvent } from "@swarm-board/core";
+import type { ClaimResult, EventType, Org, TaskEvent, Task } from "@swarm-board/core";
 import { ERRAND_LABEL, PROPOSAL_LABEL } from "@swarm-board/cli";
 import { DEFAULT_SLACK_PREFIX } from "@swarm-board/guard";
 import { DECISIONS_LABEL } from "./decisions-proposal.ts";
 import type { Person } from "./intake-sources.ts";
 import { kindProcedures } from "./procedures.ts";
+import { isPaneTalk } from "./pane-talk.ts";
 import { EFFORT_LINE, MODEL_LINE } from "./pane-model.ts";
 
 const FEEDBACK: readonly EventType[] = ["feedback", "comment", "rejected", "stopped"];
@@ -20,6 +21,8 @@ export function feedbackSinceSubmission(events: readonly TaskEvent[]): string[] 
     .filter((e) => e.seq > from && e.actor.kind === "human" && FEEDBACK.includes(e.type) && !undone.has(e.id) && e.body.trim())
     // The person's choice of the pane's model is for the runner, not an instruction to the agent.
     .filter((e) => !MODEL_LINE.test(e.body.trim()) && !EFFORT_LINE.test(e.body.trim()))
+    // Said in the pane (pane-talk.ts): the agent heard and answered it there.
+    .filter((e) => !isPaneTalk(e.body))
     .map((e) => e.body)
     // a decision's comment is also kept as a comment with the same words: say it once
     .filter((b, i, all) => all.indexOf(b) === i);
@@ -75,10 +78,28 @@ export const approvedSendLines = (identifier: string, send: string): string[] =>
   JSON.stringify(send),
   "Do this before anything else, and do not redo the work:",
   "- Check whether it is already sent (never send it twice) and that the draft still says what the output says.",
+  `- Right before sending, run: sb tasks get ${identifier}. Send only if it still says the permission is live (the human may take it back with a comment).`,
   "- Send it, then read it back from where it went to see that it arrived.",
   `- Then run: sb submit ${identifier} --sent --body - (what was sent, and the link). The task becomes Done.`,
-  "- If the content must change or the send fails, do not send: submit without --sent, with --send again, and say why. It goes back to the human.",
+  "- If the content must change or the send fails, do not send: submit without --sent, with --send (and --send-kind) again, and say why. It goes back to the human.",
 ];
+
+/** Typed into the pane with a comment that took the permission to send back. */
+export const SEND_REVOKED_NOTICE =
+  "(swarm-board: the permission to send is taken back. Do not send. If it already went out, say so. Submit again with sb submit, with --send if there is still something to send.)";
+
+/** For a run after the person approved a send and then took the permission back (a comment, 止める, a move). */
+export const withdrawnSendLines = (identifier: string): string[] => [
+  "The human approved a send, and the permission no longer holds (they took it back, or it expired). Do not send it. Read what they said, check whether anything already went out, and submit again",
+  `(sb submit ${identifier}, with --send and --send-kind if there is still something to send).`,
+];
+
+/** Whether an approval to send was given since the last submission and no longer holds. */
+export function sendWithdrawn(task: Task, events: readonly TaskEvent[]): boolean {
+  if (!task.output?.send || task.sendPermitted) return false;
+  const from = events.findLast((e) => e.type === "submitted")?.seq ?? 0;
+  return events.some((e) => e.seq > from && e.type === "approved_output" && !!e.data.send);
+}
 
 /** The first prompt an agent gets: which task, where the guide and the org's instructions are, and how to look up decision rules. */
 export function agentPrompt(input: {
@@ -88,6 +109,8 @@ export function agentPrompt(input: {
   agentGuide?: string;
   /** `output.send` the person has approved and nobody has done yet. */
   approvedSend?: string;
+  /** From `sendWithdrawn`. */
+  withdrawnSend?: boolean;
   /** From `feedbackSinceSubmission`. */
   feedback?: readonly string[];
   /** From `handoverLines`: the task's comments, newest first. */
@@ -147,6 +170,7 @@ export function agentPrompt(input: {
     );
   }
   if (input.approvedSend) lines.push(...approvedSendLines(task.identifier, input.approvedSend));
+  if (input.withdrawnSend) lines.push(...withdrawnSendLines(task.identifier));
   if (input.feedback?.length) {
     lines.push("You were started again. The human gave this feedback since your last submission. Address it before anything else:");
     for (const f of input.feedback) lines.push(`- ${f}`);

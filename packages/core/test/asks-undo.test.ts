@@ -35,6 +35,27 @@ describe.each(backends)("asks ($name)", (b) => {
     expect(await s.listOpenAsks(org.id)).toEqual([]);
   });
 
+  it_("a permission settled in the pane closes once, without a grant, and the board's later answer is refused", async () => {
+    const s = await b.open();
+    const { org, t } = await working(s);
+    const ask = await s.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { tool_name: "Bash" } });
+    expect(await s.closeAskFromPane(ask.id, "allowed")).toBe(true);
+    expect(await s.closeAskFromPane(ask.id, "denied")).toBe(false);
+    expect(await s.getAsk(ask.id)).toMatchObject({ status: "allowed", answer: { allow: true, via: "pane" } });
+    expect(await s.listOpenAsks(org.id)).toEqual([]);
+    expect(await s.listGrants(t.id)).toEqual([]);
+    await expect(s.act(t.id, "reject", { askId: ask.id })).rejects.toThrow();
+  });
+
+  it_("the board's answer stands when the pane's comes after it", async () => {
+    const s = await b.open();
+    const { t } = await working(s);
+    const ask = await s.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { tool_name: "Bash" } });
+    await s.act(t.id, "reject", { askId: ask.id });
+    expect(await s.closeAskFromPane(ask.id, "allowed")).toBe(false);
+    expect((await s.getAsk(ask.id))!.status).toBe("denied");
+  });
+
   it_("answers a question with free text, and refuses an empty answer", async () => {
     const s = await b.open();
     const { t } = await working(s);

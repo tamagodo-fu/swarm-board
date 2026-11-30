@@ -1,5 +1,6 @@
 // An agent must not answer its own asks. In a swarm-board pane these are refused outright (no ask, no grant):
-// writes to the board's local API, the person's `sb` commands, and direct access to the ledger. This reads the
+// writes to the board's local API, the person's `sb` commands, direct access to the ledger, and keys typed into a
+// terminal pane (they could answer a permission dialog). This reads the
 // text of a call, so it stops the plain ways, not every way (a script file, a built-up string); it is no sandbox.
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -87,6 +88,31 @@ function databaseName(dbUrl: string): string | null {
   }
 }
 
+const KEYS_INTO_PANE: Record<string, string[]> = { pane: ["send-keys", "send-text", "run"], agent: ["send-keys", "prompt", "start"] };
+const KEYS_IN_TEXT = /\bherdr\b.*\b(send-keys|send-text|pane\s+run|agent\s+prompt)\b|\btmux\b.*\bsend(-keys)?\b|\bkeystroke\b|\bkey code\b/;
+
+/** Whether the line types into a terminal: the keys can answer the permission dialog an agent's pane shows. */
+function typesIntoPane(line: string): boolean {
+  // The multiplexer's own socket takes the same keys.
+  if (/herdr\.sock\b|\$\{?HERDR_SOCKET_PATH\b/.test(line)) return true;
+  if ((OPAQUE.test(line) || INLINE_SCRIPT.test(line)) && KEYS_IN_TEXT.test(line)) return true;
+  return commands(line).some(([cmd, ...args]) => {
+    // tmux takes any unambiguous prefix of a command (send-k, pasteb).
+    if (cmd === "tmux") return args.some((a) => /^(send|paste)/.test(a));
+    if (cmd !== "herdr") return false;
+    const words = args.filter((a) => !a.startsWith("-"));
+    return words.some((a, i) => KEYS_INTO_PANE[a]?.includes(words[i + 1] ?? ""));
+  });
+}
+
+const SCRIPT_RUNNERS = new Set(["node", "bun", "deno", "tsx", "ts-node", "npx", "bunx", "pnpm", "yarn", "npm"]);
+const GUARD_NAME = /(^|\/)sb-guard(\.ts)?$/;
+
+/** Whether the line runs the guard itself: fed a made-up hook input, it would write that to the ledger. */
+function runsGuard(line: string): boolean {
+  return commands(line).some(([cmd = "", ...args]) => GUARD_NAME.test(cmd) || (SCRIPT_RUNNERS.has(cmd) && args.some((a) => GUARD_NAME.test(a))));
+}
+
 /** Whether the line names the ledger file, by its path or from its folder. */
 function namesLedger(line: string, board: BoardAddress): boolean {
   if (/\$\{?SWARM_BOARD_(DB|DATABASE_URL)\b/.test(line)) return true;
@@ -111,6 +137,8 @@ function shellRefusal(raw: string, board: BoardAddress): string | null {
   if (helperAt >= 0 && /\b(?!SWARM_BOARD_RUN=)SWARM_BOARD_\w*=|\b(PATH|HERDR_PANE_ID)=|\benv\s+-[ui]\b|\b(unset|export|declare|typeset|source|readonly)\b|printf\s+-v|(^|[;&|(]\s*)\.\s/.test(before)) {
     return "starting a helper with the task's variables changed";
   }
+  if (runsGuard(line)) return "running the guard by hand";
+  if (typesIntoPane(line)) return "typing into a terminal pane (it can answer a permission dialog)";
   if ((INLINE_JS.test(line) && LEDGER_CODE.test(line)) || (OPAQUE.test(line) && STORE_CALLS.test(line))) return "opening the ledger from a script";
   if (reachesBoard(line, board.port, true) && writesToServer(raw)) return "a write to the board's local server";
   if (namesLedger(line, board)) return "direct access to the ledger";

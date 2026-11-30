@@ -26,6 +26,38 @@ async function twoWaiting(w: World) {
 }
 
 describe("secretary", () => {
+  it("is told of the card the Slack DM showed, as context apart from your words", async () => {
+    const w = await world();
+    const { a } = await twoWaiting(w);
+    secretaryReplies(w, { order: [], say: "" });
+    const sec = secretaryFor(w);
+    await w.store.addOrgMessage(w.org.id, { author: "you", body: "earlier" });
+    await sec.catchUp();
+
+    await w.store.addOrgMessage(w.org.id, { author: "you", body: "新しいタスクとして起票して", card: { identifier: a.identifier, title: a.title, kind: "definition" } });
+    await sec.catchUp();
+
+    const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
+    expect(prompt).toContain("The human says:\n新しいタスクとして起票して\n\n");
+    expect(prompt).toContain(`${a.identifier} ${JSON.stringify(a.title)}`);
+    expect(prompt).toContain("context only");
+    expect(prompt).not.toContain("cannot allow or deny it");
+  });
+
+  it("is told it cannot answer a permission card", async () => {
+    const w = await world();
+    secretaryReplies(w, { order: [], say: "" });
+    const sec = secretaryFor(w);
+    await sec.catchUp();
+
+    await w.store.addOrgMessage(w.org.id, { author: "you", body: "OK", card: { identifier: "EX-1", title: "掃除", kind: "permission", askId: "ask-1" } });
+    await sec.catchUp();
+
+    const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
+    expect(prompt).toContain("ask id ask-1");
+    expect(prompt).toContain("cannot allow or deny it");
+  });
+
   it("calls claude -p once per trigger with the inbox, on a new session for the day, then resumes it", async () => {
     const w = await world();
     const { a, b } = await twoWaiting(w);

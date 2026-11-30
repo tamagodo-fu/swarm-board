@@ -274,3 +274,31 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(r.code).toBe(1);
   });
 });
+
+describe("sb secretary move — approving a send", () => {
+  it("follows the setting, and --no-send is for words that say not to send", async () => {
+    for (const [flags, state] of [[[], "In Progress"], [["--no-send"], "Done"]] as const) {
+      const c = call("EX-1 は送らないで承認して");
+      const { store, org, sb } = await board(c.env);
+      const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+      await store.claimTask(t.id, { agent: "claude-code" });
+      await store.submitForReview(t.id, "claude-code", { output: { body: "draft", send: "post it" } });
+
+      const r = await sb(["secretary", "move", "EX-1", "Done", "--said", "EX-1 は送らないで承認して", ...flags]);
+
+      expect(r.code, r.stderr).toBe(0);
+      expect((await store.getTask(t.id))!.state.name).toBe(state);
+    }
+  });
+});
+
+describe("sb secretary move — no sending against the setting", () => {
+  it("has no --send", async () => {
+    const c = call("EX-1 は送って承認して");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+    const r = await sb(["secretary", "move", "EX-1", "Done", "--said", "EX-1 は送って承認して", "--send"]);
+    expect(r.code).not.toBe(0);
+    expect((await store.getTask(t.id))!.state.name).toBe("Todo");
+  });
+});

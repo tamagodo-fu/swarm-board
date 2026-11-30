@@ -4,6 +4,7 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+- **承認の後に agent が送るかを、Org ごとに設定できます。** `tools.json` の `delivery`(`afterApproval` と送り先の種類ごとの `byKind`)で決めます。`sb init` で作る Org は `draft`(送らず自分で送る)、`delivery` の無い既存の Org は今までどおり送ります。レビューのカードには「承認して送る」「承認だけ(自分で送る)」のボタンが出ます。送っている途中の本人のコメントや拒否は送る許可を取り消し、送る設定のレビューは自動で閉じません。反映には server・runner・Slack bot の再起動と、画面のビルド、Chief of Staff の tab の開き直しが要ります。
 - **Chief of Staff は、タスクの番号を言わなくても、会話の文脈で 1 件に決まるタスクを差し戻し・承認・移動します。** 決まらない時だけ聞き返します。番号の指定が無かった操作は、タスクのコメントにそう残ります。すでに実行中のタスクへの「今すぐ進めて」は、失敗にせず実行中と答えます。Inbox と Slack からも、後回しと、agent の質問への回答(許可は含みません)を頼めます。runner・server・Slack bot の再起動と、Chief of Staff の tab の開き直しの後に効きます。
 - **Chief of Staff ができない操作は、worker の pane に任せます。** ファイルを開く、localhost で表示するといった頼みは、本人にコマンドを渡さず、`代行` のラベルのタスクにして Claude Code の worker が実行します。worker は同時実行の上限を超えていても起き、結果は Inbox のレビューに届きます。Chief of Staff の tab のシェル制限は変えていません。runner(と Slack bot・server)の再起動と、Chief of Staff の tab の開き直しの後に効きます。
 - **Chief of Staff が Slack を検索して読めます。** `tools.json` の `slackIntake.enabled: true` の Org だけです。Claude Code の claude.ai の Slack コネクタを使い、チャンネル・DM・グループ DM と貼られたリンクを読みます。投稿・下書き・予約・リアクションの道具は渡しません。ほかのコネクタと MCP サーバーは読み込みません(gbrain は今までどおり)。反映には server と runner の再起動と、Chief of Staff の tab の開き直しが要ります。
