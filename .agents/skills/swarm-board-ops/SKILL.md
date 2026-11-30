@@ -94,6 +94,7 @@ sb judgment scores                               # 判断の規則の点数と�
 - 再起動(了承を取ってから): `launchctl kickstart -k gui/$(id -u)/com.swarm-board.runner`。手で起動している時は、その pane で止めて起動し直す。
 - runner を再起動しても、動いている agent の pane は閉じない。Chief of Staff の chat の tab は、開き直すと新しい規則を読む。
 - コードを更新した後は、`pnpm install` と `pnpm --filter @swarm-board/web build` の後に、3 つとも再起動する。
+- バックアップと復元は README の「バックアップ」に従う。`sb backup` と `sb restore` は本人が実行する(agent の pane からは断られる)ので、本人にコマンドを渡す。
 
 ## 7. 止まった時の切り分け
 

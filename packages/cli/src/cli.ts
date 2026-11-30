@@ -65,6 +65,15 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 }
 
+/** False for the commands that run without opening the ledger (they must not create, migrate or hold it). */
+export function usesLedger(argv: string[]): boolean {
+  try {
+    return !findCommand(argv).command.noLedger;
+  } catch {
+    return true; // runCli reports what is wrong with the line.
+  }
+}
+
 /** The help argv asks for, or null. Needs no ledger, so `sb` prints it without opening one. */
 export function helpText(argv: string[]): string | null {
   if (argv[0] === "--help" || argv[0] === "-h") return `${usage()}\n`;

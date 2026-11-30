@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,25 @@ describe("sb-runner executable", () => {
     expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier, "Chief of Staff"]);
     // The secretary is woken once (claude -p); the task's claude runs in its pane.
     expect(w.fakes.calls("claude").filter((c) => c.args[0] === "-p")).toHaveLength(1);
+  });
+
+  it("while it runs, a backup can be taken and sb restore refuses", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo({ delegate: "claude-code" });
+    const env = { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state") };
+    const sb = (...args: string[]) => promisify(execFile)(process.execPath, [join(import.meta.dirname, "../../cli/src/bin.ts"), ...args], { env });
+    const runner = spawn(process.execPath, [BIN, "--org", "EX"], { env });
+    const closed = new Promise((ok) => runner.on("close", ok));
+    try {
+      await new Promise((ok) => runner.stderr.once("data", ok)); // its first round
+      const out = join(w.fakes.root, "out");
+      await sb("backup", out);
+      await expect(sb("restore", join(out, readdirSync(out)[0]!))).rejects.toMatchObject({ stderr: expect.stringContaining(`runner (pid ${runner.pid})`) });
+    } finally {
+      runner.kill("SIGKILL");
+      await closed;
+    }
   });
 
   it("runs with a tools.json that still has the removed oneonone key, saying once that it is ignored", async () => {

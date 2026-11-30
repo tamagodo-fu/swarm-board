@@ -50,7 +50,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { moveChatFiles } from "@swarm-board/cli";
+import { markResident, moveChatFiles } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
@@ -96,6 +96,7 @@ async function main() {
   const stateDir = env.SWARM_BOARD_STATE_DIR || join(homedir(), ".local/state/swarm-board");
   const orgsDir = env.SWARM_BOARD_ORGS_DIR;
   const interval = Number(env.SWARM_BOARD_RUNNER_INTERVAL_MS || 15_000);
+  markResident(stateDir, "runner"); // `sb restore` refuses while this process is alive
   moveChatFiles(stateDir);
   const store = await openStoreFromEnv(env);
   const keys = values.org?.length ? values.org : (await store.listOrgs()).map((o) => o.key);

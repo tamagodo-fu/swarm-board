@@ -4,6 +4,7 @@ import { SwarmBoardError, type Attachment, type HumanAction, type Priority, type
 import type { CliIo } from "./cli.ts";
 import * as ops from "./ops.ts";
 import { init } from "./init.ts";
+import { backupCommands } from "./backup-commands.ts";
 import * as reports from "./reports.ts";
 import { initiativeCommands } from "./initiative-commands.ts";
 import * as judgment from "./judgment.ts";
@@ -36,6 +37,8 @@ export interface Command {
   options?: Record<string, ParseArgsOptionDescriptor>;
   /** Only a person may run it (refused when SWARM_BOARD_AGENT is set; not exposed to agents over MCP by default). */
   human?: boolean;
+  /** Runs without opening the ledger. */
+  noLedger?: boolean;
   run(a: Args): Promise<Result>;
 }
 
@@ -361,6 +364,7 @@ export const COMMANDS: Record<string, Command> = {
   ...initiativeCommands,
   ...secretaryCommands,
   ...reportCommands,
+  ...backupCommands,
   "tasks list": {
     usage: "[--state S]… [--project P] [--initiative KEY] [--delegate A] [--all] [--json]",
     options: { state: many, project: one, initiative: one, delegate: one, all: { type: "boolean" } },

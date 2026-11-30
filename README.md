@@ -4,7 +4,7 @@
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
-[はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [いまの制約](#いまの制約) · [変更履歴](CHANGELOG.md)
+[はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [バックアップ](#バックアップ-db-と添付成果物を-1-回で退避して戻す) · [いまの制約](#いまの制約) · [変更履歴](CHANGELOG.md)
 
 ![Chief of Staff に「担当者リストの件を優先して」と頼むと、優先度を上げて、その判断のカードを会話の中に出す](docs/images/secretary-chat.png)
 
@@ -366,6 +366,84 @@ macOS と Claude Code でだけ働きます(確かめた版は 2.1.332)。準備
 判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
 
 Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は `agents/launchd/` のテンプレートを見てください。
+
+## バックアップ: DB と添付・成果物を 1 回で退避して、戻す
+
+タスクの経緯は DB に、添付と成果物は状態フォルダにあります。DB はファイルを名前で指すので、片方だけを戻すと参照が切れます。`sb backup` は両方を 1 つのフォルダに退避します。
+
+```bash
+node packages/cli/src/bin.ts backup ~/swarm-board-backups   # フォルダを省くと <状態フォルダ>/backups
+# → ~/swarm-board-backups/swarm-board-backup-20261130-061500-123/  (時刻は UTC)
+```
+
+- 中身は `board.db`、`artifacts/`(agent の成果物)、`files/`(タスクの添付)、`chat-files/`(Chief of Staff に渡したファイル)です。
+- server と runner を動かしたまま取れます。
+- **`cp board.db` で写さないでください。** SQLite は WAL モードで動いているので、動作中に写したファイルは直近の書き込みが欠けたり、壊れたりすることがあります。
+- `orgs/`(設定・コンテキスト・育った判断の規則)、Slack の token などの環境変数、状態フォルダのほかのフォルダ(取り込みの処理済みの記録、判断の改善の途中経過など)は入りません。`orgs/` と環境変数は別に控えてください。
+- 古いバックアップは自動では消えません。ディスクの故障に備えるなら、別のディスクや同期フォルダを指定します。中身は DB と同じ機密として扱ってください。
+- `backup` と `restore` は本人の操作です。agent の pane からは実行できません。
+
+### 戻す: 常駐を止めてから `sb restore`
+
+```bash
+# 1. 常駐を止める(launchd は kill しても起こし直すので bootout する。手で起動した場合は Ctrl-C)
+launchctl bootout gui/$(id -u)/com.swarm-board.runner
+launchctl bootout gui/$(id -u)/com.swarm-board.server
+launchctl bootout gui/$(id -u)/com.swarm-board.slack     # 使っている場合
+
+# 2. 戻す
+node packages/cli/src/bin.ts restore ~/swarm-board-backups/swarm-board-backup-20261130-061500-123
+
+# 3. まず server だけを起こして Inbox を確かめ、それから runner を起こす
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.server.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.runner.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.swarm-board.slack.plist    # 使っている場合
+```
+
+- server・runner・Slack bot が動いている時や、DB をどこかが開いている時は、何も書き換えずに理由を出して止まります。
+- 今の DB とファイルは消さずに、`*.before-restore-<時刻>` に名前を変えて隣に残します。
+- 戻す先は `SWARM_BOARD_DB` と `SWARM_BOARD_STATE_DIR` で決まります。別の場所に戻して中身を確かめる時は、**両方**を指定してください(片方だけを普段と違う場所にすると、止まります)。
+- 戻した DB は、退避した時点の状態です。その後に終わった作業や済んだ送信は、DB の上では未了に戻っています。runner は作業中だったタスクの agent を起こし直すので、起こす前に Inbox を確かめてください。取り込みの処理済みの記録は戻らないので、退避の後に取り込んだものは、もう一度は取り込まれません。必要なら、残った `*.before-restore-*` の DB で確かめてください。
+
+### 定期的に取る: cron か launchd
+
+毎日 3 時に取る cron の例です(`crontab -e`)。cron は shell の設定を読まないので、パスは絶対パスで書き、DB の場所を変えている場合は環境変数もこの行に書きます。
+
+```cron
+0 3 * * * /usr/local/bin/node /path/to/swarm-board/packages/cli/src/bin.ts backup /path/to/backups >> /path/to/backups/backup.log 2>&1
+```
+
+macOS の launchd なら、`~/Library/LaunchAgents/com.swarm-board.backup.plist` に次を置いて `launchctl bootstrap gui/$(id -u) <plist>` で登録します。3 時に Mac が眠っていた場合は、起きた時に実行されます。DB や状態フォルダの場所を変えている場合は、`EnvironmentVariables` に `SWARM_BOARD_DB` と `SWARM_BOARD_STATE_DIR` を足してください。
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.swarm-board.backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>/path/to/swarm-board/packages/cli/src/bin.ts</string>
+    <string>backup</string>
+    <string>/path/to/backups</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardErrorPath</key><string>/path/to/backups/backup.log</string>
+</dict>
+</plist>
+```
+
+### 版を上げる時: migration の前の控えは自動
+
+DB の形を変える版を起動すると、変える直前の DB を `board.db.bak-before-<番号>-<時刻>` として隣に残します(SQLite のみ。DB だけで、ファイルは含みません)。控えが取れない時は、migration を実行せずに止まります。控えは自動では消えないので、不要になったら消してください。
+
+### Postgres の場合: `pg_dump` を使う
+
+`sb backup` と `sb restore` は SQLite 専用です。Postgres では `pg_dump` / `pg_restore` で DB を退避し、状態フォルダの `artifacts/`・`files/` と、その隣の `<状態フォルダ>-chat-files/` を写してください。migration の前の控えも自動では取りません。
+
+チームで 1 つの board を使うなら、Postgres を推奨します。DB のバックアップと復元を、データベース側の仕組みに任せられます。ただし添付と成果物は、今も各プロセスの状態フォルダに置かれます。
 
 ## 同梱の skill: 導入から納品までの 7 つの手順書
 

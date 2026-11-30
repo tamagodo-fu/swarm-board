@@ -2,7 +2,8 @@
 // `sb` / `swarm-board` entry point.
 import { createInterface } from "node:readline/promises";
 import { text } from "node:stream/consumers";
-import { helpText, runCli } from "./cli.ts";
+import type { Store } from "@swarm-board/core";
+import { helpText, runCli, usesLedger } from "./cli.ts";
 import { openStoreFromEnv } from "./open.ts";
 
 /** One line from the person at the terminal. */
@@ -21,10 +22,10 @@ if (help !== null) {
   // No ledger for help: reading how to use `sb` must not create or migrate one.
   process.stdout.write(help);
 } else {
-  const store = await openStoreFromEnv(process.env);
+  const store = usesLedger(argv) ? await openStoreFromEnv(process.env) : undefined;
   try {
     process.exitCode = await runCli(argv, {
-      store,
+      store: store as Store, // only commands that never touch it run without one
       env: process.env,
       stdout: (s) => process.stdout.write(s),
       stderr: (s) => process.stderr.write(s),
@@ -32,6 +33,6 @@ if (help !== null) {
       ...(process.stdin.isTTY ? { ask } : {}),
     });
   } finally {
-    await store.close();
+    await store?.close();
   }
 }

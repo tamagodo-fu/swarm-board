@@ -50,7 +50,7 @@ function reachesBoard(text: string, port: number, apiPath: boolean): boolean {
 }
 
 const HUMAN_VERBS = "(?:tasks\\s+(?:go|reject|archive|done|move|snooze|undo|model|effort)|initiatives\\s+(?:create|update|post|approve|reject|assign))\\b";
-const HUMAN_SB = new RegExp(`(?:^|[\\s/;&|(\`=])(?:sb|swarm-board|bin\\.ts)\\s+(?:${HUMAN_VERBS}|secretary\\s+\\w|init\\b)|\\$\\{?\\w+\\}?\\s+${HUMAN_VERBS}`);
+const HUMAN_SB = new RegExp(`(?:^|[\\s/;&|(\`=])(?:sb|swarm-board|bin\\.ts)\\s+(?:${HUMAN_VERBS}|secretary\\s+\\w|init\\b|backup\\b|restore\\b)|\\$\\{?\\w+\\}?\\s+${HUMAN_VERBS}`);
 const HUMAN_MCP = /^(tasks_(go|reject|archive|done|move|snooze|undo)|initiatives_(create|update|post_update|approve_draft|reject_draft|assign))$/;
 const OWN_SERVERS = new Set(["swarm-board", "swarm_board"]);
 const BROWSER = /browser|chrome|playwright|puppeteer|pw[-_]|cua/i;

@@ -129,7 +129,7 @@ printf '%s' "$REQUEST" | sb helper claude --prompt - --model sonnet
 
 - 手伝いは必ず `sb helper` で起動する。あなたの pane を分割して開き、あなたと同じ実行として guard の下で動かす。素の `claude` や `codex` を自分で分割した pane で起動すると、guard もタスクの変数も届かない。
 - 手伝いの pane はあなたのタブの中にあるので、タスクが終わるとタブごと閉じられる。用済みになったら自分で閉じてもよい(`herdr pane close <pane>`)。
-- `sb helper` は、誰に何を頼んだかをタスクのコメントに残す。手伝いとのやり取り(`herdr pane read`、agmsg など)の中身は台帳に残さなくてよい。
+- `sb helper` は、誰に何を頼んだかをタスクのコメントに残す。手伝いの結果は `herdr pane read <pane>` で読む。やり取りの中身は台帳に残さなくてよい。
 - `sb claim`・`submit`・`ask`・`heartbeat` を使うのはあなただけだ。手伝いにもそう伝えてある。
 - 手伝いの結果を output に使う前に、あなたが中身を確かめる。外へ送る・消すといった操作は、手伝いにさせず、あなたが 5. の手順でする。
 

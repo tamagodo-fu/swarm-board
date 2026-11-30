@@ -1,4 +1,5 @@
 // @swarm-board/core — open a Store on SQLite (default, local) or Postgres (shared).
+import { backupBeforeMigration } from "./db/backup.ts";
 import { migrate } from "./db/migrate.ts";
 import { openPostgresDb } from "./db/postgres.ts";
 import type { Db } from "./db/sql.ts";
@@ -17,14 +18,15 @@ import { undoApi } from "./store/undo.ts";
 import type { Store, StoreOptions } from "./types.ts";
 
 export * from "./types.ts";
+export { backupSqlite, fileStamp, sqliteInUse, sqliteIntegrity } from "./db/backup.ts";
 export { attention } from "./attention.ts";
 export { SwarmBoardError } from "./errors.ts";
 export { initiativeKeyOf, initiativesOf, progressOf, subtreeOf, tasksIn, reportWeekOf } from "./initiatives.ts";
 export { contentHash, shownHash } from "./hash.ts";
 export { HUMAN_MOVES, STATE_NAMES, STATE_TYPES, stateOf } from "./states.ts";
 
-async function createStore(db: Db, opts: StoreOptions): Promise<Store> {
-  await migrate(db, opts.migrationsDir);
+async function createStore(db: Db, opts: StoreOptions, beforeUpgrade?: (next: string) => Promise<void>): Promise<Store> {
+  await migrate(db, opts.migrationsDir, beforeUpgrade);
   await ensureSearchIndex(db);
   const ctx = makeCtx(db, opts);
   const store: Store = {
@@ -44,9 +46,10 @@ async function createStore(db: Db, opts: StoreOptions): Promise<Store> {
   return store;
 }
 
-/** `path` is a file path or ":memory:". */
+/** `path` is a file path or ":memory:". A file is copied aside before a migration changes it. */
 export async function openSqliteStore(path: string, opts: StoreOptions = {}): Promise<Store> {
-  return createStore(openSqliteDb(path), opts);
+  const keep = path === ":memory:" ? undefined : (next: string) => backupBeforeMigration(path, next, opts.now?.() ?? new Date());
+  return createStore(openSqliteDb(path), opts, keep);
 }
 
 export async function openPostgresStore(connectionString: string, opts: StoreOptions = {}): Promise<Store> {

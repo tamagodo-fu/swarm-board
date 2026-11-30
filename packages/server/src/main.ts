@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { moveChatFiles } from "@swarm-board/cli";
+import { markResident, moveChatFiles } from "@swarm-board/cli";
 import { ledgerFromEnv, openStoreFromEnv } from "@swarm-board/cli/open";
 import { startAgentServer } from "./agent-api.ts";
 import { startServer } from "./serve.ts";
@@ -26,6 +26,7 @@ const agentPort = Number(env.SWARM_BOARD_AGENT_PORT || 0);
 // The same port would hand the person's API, which has no login, to whatever may reach the agent port.
 if (agentPort && agentPort === port) throw new Error("SWARM_BOARD_AGENT_PORT must not be SWARM_BOARD_PORT");
 
+markResident(stateDir, "server"); // `sb restore` refuses while this process is alive
 moveChatFiles(stateDir);
 const store = await openStoreFromEnv(env);
 const server = await startServer({ store, port, staticDir: existsSync(web) ? web : undefined, artifactsDir, stateDir, env });

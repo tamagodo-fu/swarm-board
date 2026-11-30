@@ -1,9 +1,10 @@
 // The real server process: it opens the same ledger as `sb` and the runner.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -28,6 +29,30 @@ function start(extra: Record<string, string>) {
   });
   return { dir, done };
 }
+
+const SB = fileURLToPath(new URL("../../cli/src/bin.ts", import.meta.url));
+
+describe("server process: backup and restore", () => {
+  it("can be backed up while it runs, and is not restored over until it stops", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sb-main-bak-"));
+    dirs.push(dir);
+    const env = { PATH: process.env.PATH!, HOME: dir, SWARM_BOARD_PORT: "0", SWARM_BOARD_STATE_DIR: join(dir, "state"), SWARM_BOARD_DB: join(dir, "state", "board.db") };
+    const sb = (...args: string[]) => promisify(execFile)(process.execPath, [SB, ...args], { env, cwd: dir });
+    const server = spawn(process.execPath, [MAIN], { env, cwd: dir });
+    const closed = new Promise((ok) => server.on("close", ok));
+    try {
+      await new Promise<void>((ok) => server.stdout.on("data", (b: Buffer) => /swarm-board: http/.test(String(b)) && ok()));
+      await sb("backup", join(dir, "out"));
+      const backup = join(dir, "out", readdirSync(join(dir, "out"))[0]!);
+      await expect(sb("restore", backup)).rejects.toMatchObject({ stderr: expect.stringContaining(`server (pid ${server.pid})`) });
+      server.kill("SIGTERM");
+      await closed;
+      await expect(sb("restore", backup)).resolves.toMatchObject({ stdout: expect.stringContaining("restored") });
+    } finally {
+      server.kill("SIGKILL");
+    }
+  });
+});
 
 describe("server process: which ledger it opens", () => {
   it("uses SWARM_BOARD_DATABASE_URL even when SWARM_BOARD_DB is also set", async () => {

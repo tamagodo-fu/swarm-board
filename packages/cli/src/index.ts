@@ -1,5 +1,6 @@
 export { runCli, type CliIo } from "./cli.ts";
 export * as ops from "./ops.ts";
+export { markResident } from "./resident.ts";
 export { DEFAULT_PROJECT_ROOTS } from "./init.ts";
 export { DEFAULT_DB, ledgerFromEnv, openStoreFromEnv, type Ledger } from "./open.ts";
 export { runOfComment, runOutputComment, shortRun, type RunEnd } from "./run-output.ts";

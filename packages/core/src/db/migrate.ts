@@ -6,12 +6,14 @@ import type { Db } from "./sql.ts";
 /** <repo>/migrations, resolved from packages/core/src/db/. */
 export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL("../../../../migrations", import.meta.url));
 
-export async function migrate(db: Db, dir = DEFAULT_MIGRATIONS_DIR): Promise<void> {
+/** `beforeUpgrade` runs before an existing database (not a new one) is changed, with the first migration to apply. */
+export async function migrate(db: Db, dir = DEFAULT_MIGRATIONS_DIR, beforeUpgrade?: (next: string) => Promise<void>): Promise<void> {
   await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
   const done = new Set((await db.all<{ version: string }>("SELECT version FROM schema_migrations")).map((r) => r.version));
   const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  for (const f of files) {
-    if (done.has(f)) continue;
+  const pending = files.filter((f) => !done.has(f));
+  if (done.size && pending.length) await beforeUpgrade?.(pending[0]!);
+  for (const f of pending) {
     const statements = readFileSync(join(dir, f), "utf8")
       .replace(/--.*$/gm, "")
       .split(";")
