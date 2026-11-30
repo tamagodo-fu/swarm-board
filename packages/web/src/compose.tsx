@@ -7,6 +7,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { ArrowUpIcon } from "@heroicons/react/24/outline";
 import { useState, type KeyboardEvent } from "react";
+import { ChatClip, Chips } from "./chat-files.tsx";
 import { currentItem, later, logLine, S, sayToSecretary, set, taskById } from "./store.ts";
 import { agentOf, openAsk } from "./view.ts";
 
@@ -35,15 +36,17 @@ export function Compose() {
 
   const submit = async () => {
     const body = v.trim();
-    if (!body) return;
+    const files = S.attached;
+    if (!body && !files.length) return;
     setV("");
+    set({ attached: [] });
     const cur = currentItem()?.task;
-    if (toSec && /^(後回し|あとで|後で)/.test(body) && cur) {
+    if (toSec && !files.length && /^(後回し|あとで|後で)/.test(body) && cur) {
       logLine("you", body);
       return later(cur);
     }
     // shown at once as a bubble; the server saves it (GET /conversation) and the secretary answers there
-    await sayToSecretary(body);
+    await sayToSecretary(body, files);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !e.nativeEvent.isComposing) e.preventDefault(), void submit();
@@ -51,6 +54,7 @@ export function Compose() {
 
   return (
     <VStack gap={2}>
+      <Chips />
       <TextInput
         label="メッセージ"
         isLabelHidden
@@ -60,6 +64,7 @@ export function Compose() {
         placeholder={toSec ? "指示、「EX-8 どうなってる?」、「後回し」" : `${tg.sub} の担当に直接伝える`}
       />
       <HStack gap={2} vAlign="center">
+        <ChatClip />
         <StackItem size="fill"><Text type="supporting" color="secondary">{tg.stat}</Text></StackItem>
         {toSec ? (
           <Selector label="Chief of Staff のモデル" isLabelHidden size="sm" variant="ghost" value={S.model} onChange={(m) => m && set({ model: m })} options={MODELS} />

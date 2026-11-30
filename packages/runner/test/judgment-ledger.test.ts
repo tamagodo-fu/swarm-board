@@ -101,7 +101,7 @@ describe("intake: the answer key", () => {
     // Nothing decided: untouched, put off, an archive taken back, and tasks no intake filed.
     await filed(w, "まだ見ていない件");
     const snoozed = await filed(w, "後で見る件");
-    await w.store.snooze(snoozed.id, "2026-12-01T00:00:00Z");
+    await w.store.snooze(snoozed.id);
     const undone = await filed(w, "戻した件");
     await w.store.act(undone.id, "archive");
     await w.store.undo(w.org.id);

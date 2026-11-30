@@ -32,6 +32,8 @@ export interface Herdr {
   createWorkspace(opts: Launch): Promise<HerdrPlace>;
   createTab(opts: Launch & { workspace: string }): Promise<HerdrPlace>;
   renameTab(tab: string, label: string): Promise<void>;
+  /** The tab's label; null when the tab does not exist. */
+  tabLabel(tab: string): Promise<string | null>;
   /** Splits `pane`; the new pane gets `1 - ratio` of the space (right or below). Returns the new pane's id. */
   splitPane(pane: string, opts: { direction: "right" | "down"; ratio: number; cwd: string }): Promise<string>;
   /** Closes the tab and the processes in its panes. */
@@ -78,6 +80,14 @@ export function createHerdr(env: Env, bin = "herdr"): Herdr {
     async readPane(pane, lines) {
       // Unlike the other commands, `pane read` prints the terminal text itself, not JSON.
       return run(bin, ["pane", "read", pane, "--source", "recent", "--lines", String(lines)], env);
+    },
+    async tabLabel(tab) {
+      try {
+        const { result } = await call(["tab", "get", tab]);
+        return (result.tab?.label as string | undefined) ?? null;
+      } catch {
+        return null;
+      }
     },
     async listWorkspaces() {
       const { result } = await call(["workspace", "list"]);

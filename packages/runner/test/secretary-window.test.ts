@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { createSecretary } from "../src/secretary.ts";
+import { chatTabPath } from "../src/secretary-pane.ts";
 import { onWindowPrompt, onWindowStop, secretaryHookCommand } from "../src/secretary-window.ts";
 import { mkProject, valuesOf, world, type World } from "./support.ts";
 
@@ -25,6 +26,10 @@ function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> 
 const secretaryTabs = (w: World) => w.fakes.herdr().tabs.filter((t) => t.label === "Chief of Staff");
 /** The interactive claude the secretary's tab started (not a task's agent, not `claude -p`). */
 const chats = (w: World) => w.fakes.calls("claude").filter((c) => c.args.includes("Chief of Staff EX"));
+/** The chat's tab as the runner recorded it. */
+const chatTab = (w: World) => JSON.parse(readFileSync(chatTabPath(stateDir(w), "EX"), "utf8")) as { tab: string; pane: string };
+/** The latest chat runs in its pane, as herdr would show it (the fake claude exits at once). */
+const chatUp = (w: World) => w.fakes.setProcess(chatTab(w).pane, ["claude", ...chats(w).at(-1)!.args]);
 
 describe("the secretary's tab runs a Claude Code chat", () => {
   it("starts the chat once, with the log in a small pane below it", async () => {
@@ -56,15 +61,84 @@ describe("the secretary's tab runs a Claude Code chat", () => {
     expect(chats(w)).toHaveLength(0);
   });
 
-  it("does not start a second chat when the runner restarts and the tab is still there", async () => {
+  it("does not start a second chat when the runner restarts and the chat still runs", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
     await w.todo();
     await runnerFor(w).tick();
+    chatUp(w);
 
     await runnerFor(w).tick();
     await w.todo();
     await runnerFor(w).tick();
+
+    expect(secretaryTabs(w)).toHaveLength(1);
+    expect(chats(w)).toHaveLength(1);
+  });
+
+  it("starts the chat again in place of the tab herdr brought back with a bare shell (after the Mac restarted)", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo();
+    await runnerFor(w).tick();
+    const old = chatTab(w);
+
+    // herdr restored the tab, but only a shell runs where the chat was
+    await runnerFor(w).tick();
+
+    expect(secretaryTabs(w)).toHaveLength(1);
+    expect(secretaryTabs(w)[0]!.tab_id).not.toBe(old.tab);
+    expect(chats(w)).toHaveLength(2);
+  });
+
+  it("closes only the secretary's own tab: another tab with the recorded id stays", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo();
+    await runnerFor(w).tick();
+    const old = chatTab(w);
+    w.fakes.closePane(old.pane);
+    w.fakes.seedHerdr({ workspaces: [], tabs: [{ tab_id: old.tab, workspace_id: old.tab.split(":")[0]!, label: "mine" }] });
+
+    await runnerFor(w).tick();
+
+    expect(w.fakes.herdr().tabs.find((t) => t.tab_id === old.tab)?.label).toBe("mine");
+    expect(secretaryTabs(w)).toHaveLength(1);
+  });
+
+  it("looks after the tab again once herdr is back, without the runner restarting", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo();
+    const runner = runnerFor(w);
+    await runner.tick();
+    chatUp(w);
+    await runner.tick();
+    expect(chats(w)).toHaveLength(1);
+
+    // herdr stops (the chat with it) and starts again
+    w.fakes.herdrDown(true);
+    await expect(runner.tick()).rejects.toThrow(/herdr/);
+    w.fakes.setProcess(chatTab(w).pane, ["-zsh"]);
+    w.fakes.herdrDown(false);
+    await runner.tick();
+
+    expect(secretaryTabs(w)).toHaveLength(1);
+    expect(chats(w)).toHaveLength(2);
+  });
+
+  it("leaves a running chat alone when herdr only failed for a moment", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo();
+    const runner = runnerFor(w);
+    await runner.tick();
+    chatUp(w);
+
+    w.fakes.herdrDown(true);
+    await expect(runner.tick()).rejects.toThrow(/herdr/);
+    w.fakes.herdrDown(false);
+    await runner.tick();
 
     expect(secretaryTabs(w)).toHaveLength(1);
     expect(chats(w)).toHaveLength(1);

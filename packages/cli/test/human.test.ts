@@ -70,11 +70,13 @@ describe("sb tasks — human operations", () => {
     }
   });
 
-  it("snooze pushes the task to the end of the inbox until a time", async () => {
+  it("snooze puts the task at the end of the line, with its comment, until --clear", async () => {
     const { store, org, sb } = await board();
     await store.createTask(org.id, { title: "t", definition: DEF, attachments: ATT });
-    const r = await sb(["tasks", "snooze", "EX-1", "--until", "2099-01-01T00:00:00.000Z", "--json"]);
-    expect(r.json().snoozedUntilAt).toBe("2099-01-01T00:00:00.000Z");
+    const r = await sb(["tasks", "snooze", "EX-1", "--comment", "来週", "--json"]);
+    expect(r.code, r.stderr).toBe(0);
+    expect((await store.getTask("EX-1"))!.putOffAt).not.toBeNull();
+    expect((await sb(["tasks", "snooze", "EX-1", "--clear", "--json"])).json().putOffAt).toBeNull();
   });
 
   it("refuses human operations from an agent's environment (SWARM_BOARD_AGENT set)", async () => {

@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { addTaskFile, readRunVars } from "@swarm-board/cli";
 import { createRunner } from "../src/index.ts";
+import { byUrgency } from "../src/runner.ts";
+import type { Task } from "@swarm-board/core";
 import { mkProject, world, type World } from "./support.ts";
 
 function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
@@ -22,6 +25,21 @@ function launchScript(paneCommand: string): string {
   expect(m, paneCommand).not.toBeNull();
   return readFileSync(m![1]!, "utf8");
 }
+
+describe("runner: the start line", () => {
+  it("puts put-off tasks last, in the order they were put off, whatever their priority; 今すぐ still goes first", () => {
+    const task = (title: string, priority: number, putOffAt: string | null, labels: string[] = []) =>
+      ({ title, priority, putOffAt, labels, stateChangedAt: "2026-11-01T00:00:00.000Z" }) as unknown as Task;
+    const line = byUrgency([
+      task("second", 1, "2026-11-02T00:00:00.000Z"),
+      task("low", 4, null),
+      task("first", 3, "2026-11-01T00:00:00.000Z"),
+      task("now", 3, "2026-11-03T00:00:00.000Z", ["今すぐ"]),
+      task("high", 2, null),
+    ]);
+    expect(line.map((t) => t.title)).toEqual(["now", "high", "low", "first", "second"]);
+  });
+});
 
 describe("runner: starting Todo tasks", () => {
   it("claims a Todo task, opens a tab named after it in the project's workspace and records the place on the run", async () => {
@@ -571,6 +589,41 @@ describe("runner: the first prompt", () => {
     expect(prompt).toContain("--project legal-app");
     expect(prompt).toContain("sb ask");
     expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
+  });
+
+  it("lists the files the human attached to the task, with where they are on disk", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code" });
+    const kept = addTaskFile(`${w.fakes.root}/state`, t.id, "売上.xlsx", new TextEncoder().encode("x"));
+
+    await runnerFor(w).tick();
+
+    const prompt = firstCommand(w);
+    expect(prompt).toContain("The human attached these files to the task");
+    expect(prompt).toContain(`売上.xlsx: ${w.fakes.root}/state/files/${t.id}/${kept.name}`);
+  });
+
+  it("records what the pane was given, for a helper the agent starts beside itself", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code" });
+
+    await runnerFor(w).tick();
+
+    const run = (await w.store.getTask(t.id))!.runs[0]!;
+    const record = readRunVars(`${w.fakes.root}/state`, run.id)!;
+    expect(record.open).toMatchObject({ SWARM_BOARD_TASK: t.id, SWARM_BOARD_RUN: run.id, SWARM_BOARD_AGENT: "claude-code", SWARM_BOARD_DB: w.dbPath });
+  });
+
+  it("says nothing of files when none is attached", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo({ delegate: "claude-code" });
+
+    await runnerFor(w).tick();
+
+    expect(firstCommand(w)).not.toContain("attached these files");
   });
 
   it("tells the agent of the weekly decisions task how to write to gbrain decisions/", async () => {

@@ -17,9 +17,16 @@ export async function migrate(db: Db, dir = DEFAULT_MIGRATIONS_DIR): Promise<voi
       .split(";")
       .map((s) => s.trim())
       .filter(Boolean);
-    await db.transaction(async (tx) => {
-      for (const stmt of statements) await tx.run(stmt);
-      await tx.run("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", [f, new Date().toISOString()]);
-    });
+    try {
+      await db.transaction(async (tx) => {
+        for (const stmt of statements) await tx.run(stmt);
+        await tx.run("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", [f, new Date().toISOString()]);
+      });
+    } catch (err) {
+      // The server and the runner start together and migrate the same ledger: the other one may have applied it
+      // between our read and our write. Then it is done; anything else is a real failure.
+      const now = await db.all<{ version: string }>("SELECT version FROM schema_migrations WHERE version = ?", [f]);
+      if (!now.length) throw err;
+    }
   }
 }

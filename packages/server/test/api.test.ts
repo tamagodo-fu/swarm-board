@@ -49,7 +49,7 @@ describe("inbox and the 3 human actions", () => {
     expect(res.body.asks[0].answer.text).toBe("乙");
   });
 
-  it("later (l) snoozes the item to the end of the inbox", async () => {
+  it("later (l) puts the item at the end of the inbox", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
     await t.store.createTask(ex.id, { title: "B", attachments: SRC, definition: DEF });

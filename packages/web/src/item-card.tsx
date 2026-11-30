@@ -9,6 +9,7 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import { ActionBar } from "./actions.tsx";
 import { artifactsOf } from "./artifacts.tsx";
 import { Background } from "./background.tsx";
+import { Attachments, FileDrop } from "./files.tsx";
 import { AskBody, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
 import { leadOf } from "./review-model.ts";
 import { currentItem, loadEvents, S, set } from "./store.ts";
@@ -82,6 +83,7 @@ export function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean
   const t = i.task;
   const k = kindOf(t);
   return (
+    <FileDrop t={t}>
     <Card padding={4} elevation="low" {...tid(inChat ? "chat-card" : "current")}>
       <VStack gap={3}>
         <HStack hAlign="between" vAlign="center">
@@ -92,6 +94,7 @@ export function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean
         <Decision i={i} />
         <Material i={i} />
         <Background t={t} />
+        <Attachments t={t} />
         <ActionBar
           key={`${t.id}-${i.kind}`}
           t={t}
@@ -102,5 +105,6 @@ export function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean
         />
       </VStack>
     </Card>
+    </FileDrop>
   );
 }

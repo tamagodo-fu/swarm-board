@@ -6,6 +6,7 @@ import type { Store } from "@swarm-board/core";
 import { createAutoClose } from "./auto-close.ts";
 import { createBundles } from "./bundles.ts";
 import { createCommentOrders } from "./comment-orders.ts";
+import { createCruxReview } from "./crux-review.ts";
 import { createInitiativeDrafts } from "./initiative-drafts.ts";
 import type { SlackIntakeJob } from "./org-config.ts";
 import { createSlackIntake } from "./slack-intake.ts";
@@ -34,6 +35,8 @@ export interface BackgroundOptions {
   commentOrders?: { systemProject?: string; model?: string } | null;
   /** Draft each Active initiative's weekly update for the person. */
   initiativeDrafts?: { model?: string; hour?: number } | null;
+  /** File the weekly crux review on Monday morning. */
+  cruxReview?: { hour?: number; project?: string } | null;
   onAlert?: (message: string) => void;
   log?: (message: string) => void;
 }
@@ -66,6 +69,7 @@ export function createBackground(opts: BackgroundOptions) {
   const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
   const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
   const drafts = opts.initiativeDrafts ? createInitiativeDrafts({ ...common, ...opts.initiativeDrafts }) : null;
+  const crux = opts.cruxReview ? createCruxReview({ store: opts.store, org: opts.org, stateDir: opts.stateDir, ...opts.cruxReview }) : null;
   let busy = false;
 
   /** A job in its own lane: skipped while its previous run is still going. Never throws. */
@@ -107,6 +111,10 @@ export function createBackground(opts: BackgroundOptions) {
     lane("initiative updates", async () => {
       const drafted = await drafts?.tick();
       if (drafted?.length) log(`initiative drafts: ${JSON.stringify(drafted)}`);
+    }),
+    lane("crux review", async () => {
+      const filed = await crux?.tick();
+      if (filed) log(`crux review: ${filed}`);
     }),
     lane("comment orders", async () => {
       const filed = await orders?.tick();

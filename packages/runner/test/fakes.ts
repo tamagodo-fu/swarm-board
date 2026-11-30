@@ -37,6 +37,8 @@ export interface Fakes {
   setTail(pane: string, text: string): void;
   /** The human closes the tab of `pane` (outside the runner). */
   closePane(pane: string): void;
+  /** herdr's server stops (every herdr command fails, as after the Mac restarted) or runs again. */
+  herdrDown(down: boolean): void;
 }
 
 export type AgentStatus = "working" | "blocked" | "idle" | "done" | "unknown";
@@ -92,7 +94,11 @@ function herdrWorld(dir, args) {
     w.workspaces.push({ workspace_id: id, label: opt("label")[0] || "" });
     result = { workspace: { workspace_id: id }, ...newTab(id, "") };
   } else if (group === "tab" && verb === "create") result = newTab(opt("workspace")[0], opt("label")[0] || "");
-  else if (group === "tab" && verb === "rename") {
+  else if (group === "tab" && verb === "get") {
+    const tab = w.tabs.find((t) => t.tab_id === args[2]);
+    if (!tab) return { error: { code: "tab_not_found", message: "tab " + args[2] + " not found" } };
+    result = { type: "tab_info", tab: { tab_id: tab.tab_id, workspace_id: tab.workspace_id, label: tab.label } };
+  } else if (group === "tab" && verb === "rename") {
     const tab = w.tabs.find((t) => t.tab_id === args[2]);
     if (!tab) return { error: { code: "tab_not_found" } };
     tab.label = args.slice(3).join(" ");
@@ -157,6 +163,10 @@ fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(call) + "\\n");
 const replies = JSON.parse(fs.readFileSync(path.join(dir, "replies.json"), "utf8"))[bin] || [];
 const joined = args.join(" ");
 const hit = replies.find((r) => joined.startsWith(r.prefix) && (!r.contains || joined.includes(r.contains)));
+if (bin === "herdr" && fs.existsSync(path.join(dir, "herdr-down"))) {
+  process.stderr.write(JSON.stringify({ error: { code: "server_not_running", message: "no herdr server is running" } }));
+  process.exit(1);
+}
 if (!hit && bin === "herdr") {
   // Like the real herdr, "pane run" runs the command in the pane's shell (the tab's --env on top of the
   // server's environment) and prints nothing when it succeeds.
@@ -250,6 +260,11 @@ export function makeFakes(): Fakes {
       const tabId = pane.replace(":p", ":t");
       const tabs = w.tabs.map((t: HerdrWorld["tabs"][number]) => (t.tab_id === tabId ? { ...t, agent, agent_status: status } : t));
       writeFileSync(worldPath, JSON.stringify({ ...w, tabs }));
+    },
+    herdrDown(down) {
+      const flag = join(binDir, "herdr-down");
+      if (down) writeFileSync(flag, "");
+      else rmSync(flag, { force: true });
     },
     setProcess(pane, argv) {
       const w = readWorld();

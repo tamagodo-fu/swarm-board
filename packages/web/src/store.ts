@@ -1,7 +1,7 @@
 // Screen state + the operations that write to the ledger. Every write re-reads the ledger afterwards.
-import type { HumanAction, InboxItem, Initiative, InitiativeInput, InitiativePatch, InitiativeUpdate, InitiativeUpdateInput, OrgMessage, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
+import type { HumanAction, InboxItem, Initiative, InitiativeInput, InitiativePatch, InitiativeUpdate, InitiativeUpdateInput, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
 import { useSyncExternalStore } from "react";
-import { api, ApiError, type OrgRow, type Pulse, type StartRow } from "./api.ts";
+import { api, ApiError, type ConversationLine, type OrgRow, type Pulse, type StartRow } from "./api.ts";
 import { checkMove } from "./board-model.ts";
 import { draftWeeks, type DraftWeek } from "./initiative-model.ts";
 import { pushedIn, resumedAt } from "./chat-cards.ts";
@@ -54,9 +54,11 @@ export const S = {
   /** Inbox: the decisions you made in this session, one line each. */
   log: [] as LogEntry[],
   /** Inbox: the saved conversation with the secretary (yours and its replies). */
-  conversation: [] as OrgMessage[],
+  conversation: [] as ConversationLine[],
   /** Inbox: your lines to the secretary on their way to the server (or refused by it). */
   outgoing: [] as Outgoing[],
+  /** Inbox: files waiting to go with your next line to the secretary. */
+  attached: [] as File[],
   /** Inbox: the last conversation line already looked at for tasks you cut in with (null: not loaded yet). */
   seenSeq: null as number | null,
   /** Inbox: where this session's chat with the secretary starts (conversation seq / time), shown under the current item. */
@@ -316,7 +318,7 @@ export async function undo(): Promise<void> {
 
 export async function later(t: Task, comment = ""): Promise<void> {
   if (!(await write(() => api.later(t.id, comment.trim() || undefined)))) return;
-  logLine("sec", `「${t.title}」は後回しにし、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
+  logLine("sec", `「${t.title}」は後回しにして最後尾に回し、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
   resumeFlow();
 }
 
@@ -361,15 +363,21 @@ export async function send(to: string, body: string, label: string): Promise<boo
   );
 }
 
-/** A line to the secretary: shown at once as yours, saved by the server; the answer comes later in the conversation. */
-export async function sayToSecretary(body: string): Promise<void> {
+/** A line to the secretary: shown at once as yours, saved by the server; the answer comes later in the conversation.
+ * Its files go first, under the line's id, so that they are there when the secretary reads the line. */
+export async function sayToSecretary(body: string, files: File[] = []): Promise<void> {
   if (!S.org) return;
-  const line: Outgoing = { body, at: new Date().toISOString(), failed: false };
+  const org = S.org.key;
+  const line: Outgoing = { body: body || "ファイルを添付しました", at: new Date().toISOString(), failed: false, files };
   set({ outgoing: [...S.outgoing, line], chatFrom: S.chatFrom ?? { seq: S.conversation.at(-1)?.seq ?? 0, at: line.at } });
   try {
-    await api.send(S.org.key, "secretary", body, S.model);
+    const id = files.length ? crypto.randomUUID() : undefined;
+    for (const f of files) await api.uploadChatFile(org, id!, f);
+    await api.send(org, "secretary", body, S.model, id);
   } catch {
-    return set({ outgoing: S.outgoing.map((o) => (o === line ? { ...line, failed: true } : o)) });
+    // the files wait in the box again, to send once more
+    if (S.org?.key !== org) return;
+    return set({ outgoing: S.outgoing.map((o) => (o === line ? { ...line, failed: true } : o)), attached: [...files, ...S.attached] });
   }
   await refresh();
   set({ outgoing: S.outgoing.filter((o) => o !== line) });
@@ -390,5 +398,5 @@ export async function switchOrg(id: string): Promise<void> {
 
 /** Another org on screen: nothing of the last one's stays. */
 function resetFor(o: OrgRow): void {
-  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], chatFrom: null, flowAt: null, seenSeq: null });
+  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], attached: [], chatFrom: null, flowAt: null, seenSeq: null });
 }

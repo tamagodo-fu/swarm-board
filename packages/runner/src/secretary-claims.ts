@@ -15,7 +15,7 @@ export interface Act {
 const PASSED = /渡しました|伝えました|コメントしました|書き込みました|書きました|記録しました/g;
 /** Saying the task itself was changed or started: backed only by an act. */
 const CHANGED =
-  /(動かし|進め|再開(させ|し)?|起動し|始め|移し|戻し|上げ|下げ|変更し|変え|先頭に(出し|回し|し))ました|再開を指示/g;
+  /(動かし|進め|再開(させ|し)?|起動し|始め|移し|戻し|上げ|下げ|変更し|変え|先頭に(出し|回し|し)|添付し|写し)ました|再開を指示/g;
 
 /** The claims in `say` that nothing written in this call backs. */
 export function unbackedClaims(say: string, acts: Act[], routedTo: string | null): string[] {

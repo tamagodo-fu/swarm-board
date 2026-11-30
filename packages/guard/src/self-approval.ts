@@ -102,6 +102,15 @@ function namesLedger(line: string, board: BoardAddress): boolean {
 function shellRefusal(raw: string, board: BoardAddress): string | null {
   const line = unquote(raw.replace(/\\\n/g, " "));
   if (HUMAN_SB.test(line) || /\bSWARM_BOARD_MCP_HUMAN=/.test(line)) return "an sb operation only the person runs";
+  // A helper runs under the guard as this run: its variables come from the runner's record, and are not to be
+  // bent on the way (another ledger, Slack sent without asking, no task).
+  const helperAt = Math.max(-1, ...[...line.matchAll(/\bsb\s+helper\b/g)].map((m) => m.index!));
+  // Only what comes before it (the last one, of several) sets its variables: the request after it may well say
+  // "export" or "source".
+  const before = helperAt < 0 ? "" : line.slice(0, helperAt);
+  if (helperAt >= 0 && /\b(?!SWARM_BOARD_RUN=)SWARM_BOARD_\w*=|\b(PATH|HERDR_PANE_ID)=|\benv\s+-[ui]\b|\b(unset|export|declare|typeset|source|readonly)\b|printf\s+-v|(^|[;&|(]\s*)\.\s/.test(before)) {
+    return "starting a helper with the task's variables changed";
+  }
   if ((INLINE_JS.test(line) && LEDGER_CODE.test(line)) || (OPAQUE.test(line) && STORE_CALLS.test(line))) return "opening the ledger from a script";
   if (reachesBoard(line, board.port, true) && writesToServer(raw)) return "a write to the board's local server";
   if (namesLedger(line, board)) return "direct access to the ledger";

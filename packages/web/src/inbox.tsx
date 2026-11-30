@@ -21,6 +21,7 @@ import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { chatLines, REPLY_TIMEOUT_MS, timedOut, waitingSince, type ChatLine } from "./chat-model.ts";
 import { cardsByLine } from "./chat-cards.ts";
+import { ChatDrop, LineFiles } from "./chat-files.tsx";
 import { Compose } from "./compose.tsx";
 import { KindBadge } from "./detail.tsx";
 import { draftWeeks } from "./initiative-model.ts";
@@ -190,6 +191,7 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
     return (
       <ChatMessage sender="user" {...tid("you-line")}>
         <ChatMessageBubble style={MINE}>{e.h}</ChatMessageBubble>
+        {e.files?.length ? <LineFiles message={e.message} files={e.files} /> : null}
         <ChatMessageMetadata timestamp={stampJst(e.at)} status={e.sending ? STATUS[e.sending] : undefined} />
         {e.sending === "failed" ? <Note testid="send-failed">送れませんでした。もう一度送ってください</Note> : null}
         {timedOut(e as ChatLine, now) ? <Note testid="sec-failed">Chief of Staff から 5 分たっても返事がありません。返事を書けなかったようです。もう一度送ってください</Note> : null}
@@ -318,17 +320,19 @@ function Conversation() {
 export function InboxView() {
   const pane = useResizable({ defaultSize: 400, minSize: 320 });
   return (
-    <Layout
-      height="fill"
-      content={<Conversation />}
-      end={
-        <>
-          <ResizeHandle direction="horizontal" isReversed hasDivider pillPlacement="end" resizable={pane.props} label="タスク一覧の幅" />
-          <LayoutPanel resizable={pane.props} padding={0} isScrollable={false} role="complementary" label="タスク">
-            <Layout height="fill" content={<LayoutContent padding={2}><Queue /></LayoutContent>} />
-          </LayoutPanel>
-        </>
-      }
-    />
+    <ChatDrop>
+      <Layout
+        height="fill"
+        content={<Conversation />}
+        end={
+          <>
+            <ResizeHandle direction="horizontal" isReversed hasDivider pillPlacement="end" resizable={pane.props} label="タスク一覧の幅" />
+            <LayoutPanel resizable={pane.props} padding={0} isScrollable={false} role="complementary" label="タスク">
+              <Layout height="fill" content={<LayoutContent padding={2}><Queue /></LayoutContent>} />
+            </LayoutPanel>
+          </>
+        }
+      />
+    </ChatDrop>
   );
 }

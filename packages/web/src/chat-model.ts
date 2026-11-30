@@ -1,7 +1,7 @@
 // The Inbox chat with the secretary: which of its lines answer you, which are reports of ledger changes,
 // and whether a line of yours still waits for its answer. The ledger does not mark a reply as such, so a
 // secretary line is your answer when one of your lines waits (oldest first); otherwise it is a report.
-import type { OrgMessage } from "@swarm-board/core/types";
+import type { ConversationLine } from "./api.ts";
 
 /** The runner tells nobody when the secretary fails, so the screen gives up on an answer after this long. */
 export const REPLY_TIMEOUT_MS = 5 * 60_000;
@@ -11,6 +11,7 @@ export interface Outgoing {
   body: string;
   at: string;
   failed: boolean;
+  files?: File[];
 }
 
 export interface ChatLine {
@@ -22,15 +23,18 @@ export interface ChatLine {
   answered?: boolean;
   /** Your line still on its way to the server, or refused by it. */
   sending?: "sending" | "failed";
+  /** Files sent with your line; `message`: its id, once the server has it. */
+  files?: Array<{ title: string; size: number; name?: string }>;
+  message?: string;
 }
 
 const age = (from: string, to: string) => Date.parse(to) - Date.parse(from);
 
-export function chatLines(conversation: OrgMessage[], outgoing: Outgoing[]): ChatLine[] {
+export function chatLines(conversation: ConversationLine[], outgoing: Outgoing[]): ChatLine[] {
   const waiting: ChatLine[] = [];
   const lines: ChatLine[] = conversation.map((m) => {
     if (m.author === "you") {
-      const l: ChatLine = { kind: "you", h: m.body, at: m.createdAt, refs: m.refs, answered: false };
+      const l: ChatLine = { kind: "you", h: m.body, at: m.createdAt, refs: m.refs, answered: false, files: m.files, message: m.id };
       waiting.push(l);
       return l;
     }
@@ -39,7 +43,7 @@ export function chatLines(conversation: OrgMessage[], outgoing: Outgoing[]): Cha
     if (asked) asked.answered = true;
     return { kind: asked ? "reply" : "report", h: m.body, at: m.createdAt, refs: m.refs };
   });
-  const sent: ChatLine[] = outgoing.map((o) => ({ kind: "you", h: o.body, at: o.at, refs: [], answered: false, sending: o.failed ? "failed" : "sending" }));
+  const sent: ChatLine[] = outgoing.map((o) => ({ kind: "you", h: o.body, at: o.at, refs: [], answered: false, sending: o.failed ? "failed" : "sending", files: o.files?.map((f) => ({ title: f.name, size: f.size })) }));
   return [...lines, ...sent];
 }
 

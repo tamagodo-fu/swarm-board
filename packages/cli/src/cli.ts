@@ -9,6 +9,8 @@ export interface CliIo {
   stdout: (s: string) => void;
   stderr: (s: string) => void;
   readStdin: () => Promise<string>;
+  /** `sb helper`'s way to herdr. Default: the herdr command. */
+  herdr?: import("./helper.ts").HerdrCall;
   /** How often `sb ask` re-reads the ask. Default 1000 ms. */
   pollMs?: number;
   /** `sb init`'s questions. Absent when nobody can answer. */

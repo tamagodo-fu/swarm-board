@@ -37,7 +37,7 @@ export function orgApi(ctx: Ctx) {
           const t = await tx.get<R>("SELECT id FROM tasks WHERE org_id = ? AND identifier = ?", [orgId, ref]);
           if (!t) fail("validation", `no task ${ref} in this org`);
         }
-        const id = await appendEvent(ctx, tx, { orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs } });
+        const id = await appendEvent(ctx, tx, { id: i.id, orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs } });
         return toMessage((await tx.get<R>("SELECT * FROM events WHERE id = ?", [id]))!);
       });
     },

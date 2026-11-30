@@ -45,7 +45,39 @@ const t = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
 const i = (org: string, key: string) => `${o(org)}/initiatives/${encodeURIComponent(key)}`;
 const draft = (id: string) => `/api/initiative-drafts/${encodeURIComponent(id)}`;
 
+/** A file the person attached to a task (cli task-files.ts), as the server lists it. */
+export interface TaskFileRow {
+  name: string;
+  title: string;
+  size: number;
+  addedAt: string;
+}
+
+/** A line of the conversation, with the files sent with it. */
+export type ConversationLine = OrgMessage & { files?: TaskFileRow[] };
+
+/** The server takes the file as the request body and its name in a header. */
+async function upload(url: string, file: File): Promise<TaskFileRow> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "x-file-name": encodeURIComponent(file.name), "content-type": "application/octet-stream" },
+    body: file,
+  });
+  const data = (await res.json().catch(() => null)) as (TaskFileRow & { error?: string; message?: string }) | null;
+  if (!res.ok) throw new ApiError(data?.error ?? "http", data?.message ?? res.statusText);
+  return data!;
+}
+
+const chatFiles = (org: string, message: string) => `/api/orgs/${encodeURIComponent(org)}/chat-files/${encodeURIComponent(message)}`;
+export const chatFileUrl = (org: string, message: string, name: string) => `${chatFiles(org, message)}/${encodeURIComponent(name)}`;
+
+export const fileUrl = (id: string, name: string) => `/api/tasks/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
+
 export const api = {
+  files: (id: string) => req<TaskFileRow[]>("GET", `/api/tasks/${encodeURIComponent(id)}/files`),
+  uploadFile: (id: string, file: File) => upload(`/api/tasks/${encodeURIComponent(id)}/files`, file),
+  uploadChatFile: (org: string, message: string, file: File) => upload(chatFiles(org, message), file),
+  deleteFile: (id: string, name: string) => req<{ ok: true }>("DELETE", fileUrl(id, name)),
   orgs: () => req<OrgRow[]>("GET", "/api/orgs"),
   tasks: (org: string) => req<Task[]>("GET", `${o(org)}/tasks`),
   inbox: (org: string) => req<InboxItem[]>("GET", `${o(org)}/inbox`),
@@ -59,7 +91,7 @@ export const api = {
   rejectDraft: (id: string, comment?: string) => req<InitiativeUpdate>("POST", `${draft(id)}/reject`, { comment }),
   projects: (org: string) => req<Project[]>("GET", `${o(org)}/projects`),
   pulse: (org: string) => req<Pulse>("GET", `${o(org)}/pulse`),
-  conversation: (org: string) => req<OrgMessage[]>("GET", `${o(org)}/conversation`),
+  conversation: (org: string) => req<ConversationLine[]>("GET", `${o(org)}/conversation`),
   task: (id: string) => req<{ task: Task; events: TaskEvent[] }>("GET", t(id)),
   starts: (org: string) => req<Record<string, StartRow>>("GET", `${o(org)}/starts`),
   now: (id: string) => req<Task>("POST", `${t(id)}/now`),
@@ -71,6 +103,6 @@ export const api = {
   later: (id: string, comment?: string) => req<Task>("POST", `${t(id)}/later`, comment ? { comment } : undefined),
   stop: (id: string) => req<Task>("POST", `${t(id)}/stop`),
   setInitiative: (id: string, initiative: string | null) => req<Task>("PATCH", t(id), { initiative }),
-  send: (org: string, to: string, body: string, model?: string) => req<{ delivered: string; notice?: string }>("POST", "/api/messages", { org, to, body, model }),
+  send: (org: string, to: string, body: string, model?: string, id?: string) => req<{ delivered: string; notice?: string }>("POST", "/api/messages", { org, to, body, model, id }),
   stream: (org: string) => new EventSource(`${o(org)}/stream`),
 };

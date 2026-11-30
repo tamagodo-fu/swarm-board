@@ -48,6 +48,8 @@ describe("a comment written with any decision stays on the task", () => {
 
     expect(res.status).toBe(200);
     expect(await comments(a.id)).toEqual([["human", "来週でよい"]]);
+    // the comment written with it does not count as taking the task up again
+    expect((await t.store.getTask(a.id))!.putOffAt).not.toBeNull();
   });
 
   it("a board move to Backlog keeps its comment", async () => {

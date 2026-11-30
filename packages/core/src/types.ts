@@ -289,7 +289,8 @@ export interface Task {
   children: string[];
   relations: TaskRelation[];
   attachments: Attachment[];
-  snoozedUntilAt: string | null;
+  /** When the person put it off (後回し): it waits behind everything else until they act on it. */
+  putOffAt: string | null;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
@@ -350,7 +351,7 @@ export interface ImportTaskInput extends Omit<TaskInput, "state"> {
   externalId: string;
   state: StateName;
   output?: Output | null;
-  snoozedUntilAt?: string | null;
+  putOffAt?: string | null;
   createdAt?: string;
   startedAt?: string | null;
   completedAt?: string | null;
@@ -442,6 +443,8 @@ export interface OrgMessage {
   createdAt: string;
 }
 export interface OrgMessageInput {
+  /** The line's id, when files were put in place under it before the line is written. Default: a new one. */
+  id?: string;
   author: OrgMessageAuthor;
   body: string;
   /** Identifiers of tasks in the same org. */
@@ -639,8 +642,9 @@ export interface Store {
   updateTask(taskId: string, patch: TaskPatch, actor?: Actor): Promise<Task>;
   /** Migration: create or update (by `externalId`) a task in any state. No lease is created. */
   importTask(orgId: string, input: ImportTaskInput, actor?: Actor): Promise<Task>;
-  /** `createdAt` (ISO) keeps an imported comment at its original time; `listEvents` still orders by `seq`. */
-  comment(taskId: string, body: string, actor?: Actor, opts?: { createdAt?: string }): Promise<TaskEvent>;
+  /** `createdAt` (ISO) keeps an imported comment at its original time; `listEvents` still orders by `seq`.
+   * `keepPutOff`: the comment written with a 後回し, which does not take the task off the end. */
+  comment(taskId: string, body: string, actor?: Actor, opts?: { createdAt?: string; keepPutOff?: boolean }): Promise<TaskEvent>;
   listEvents(taskId: string): Promise<TaskEvent[]>;
 
   // relations
@@ -657,8 +661,11 @@ export interface Store {
   move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
   /** 止める: take the task back from its agent (lease released, run ended, open asks canceled) to Todo. */
   stop(taskId: string, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
-  /** 後回し: push to the end of the inbox until `until` (ISO). */
-  snooze(taskId: string, until: string, actor?: Actor): Promise<Task>;
+  /**
+   * 後回し: to the end of the inbox and the runner's line, behind those put off earlier. The person's next
+   * decision, move, edit or comment on the task takes it off the end (see `comment`'s `keepPutOff`).
+   */
+  snooze(taskId: string, actor?: Actor): Promise<Task>;
   unsnooze(taskId: string, actor?: Actor): Promise<Task>;
   /** Reverse the latest undoable human action in the org (up to `undoDepth`). */
   undo(orgId: string, actor?: Actor): Promise<UndoResult>;

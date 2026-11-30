@@ -106,7 +106,8 @@ describe("swarm-board MCP — human operations", () => {
 
     const u = await store.createTask(org.id, { title: "u" });
     expect(await call("tasks_move", { task: u.identifier, state: "Backlog" })).toMatchObject({ state: { name: "Backlog" } });
-    expect(await call("tasks_snooze", { task: u.identifier, until: "2099-01-01T00:00:00.000Z" })).toMatchObject({ snoozedUntilAt: "2099-01-01T00:00:00.000Z" });
+    expect((await call("tasks_snooze", { task: u.identifier })).putOffAt).toEqual(expect.any(String));
+    expect((await call("tasks_snooze", { task: u.identifier, clear: true })).putOffAt).toBeNull();
     expect(await call("tasks_archive", { task: u.identifier })).toMatchObject({ state: { name: "Canceled" } });
   });
 });

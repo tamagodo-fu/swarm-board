@@ -15,6 +15,7 @@ import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./secretary-gbrain.ts";
 import { loadOrgJudgment, secretaryRules } from "./judgment-skill.ts";
 import { logDecision } from "./secretary-cases.ts";
+import { filesNote, withFiles } from "./secretary-files.ts";
 import { replyRefs } from "./secretary-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./secretary-pane.ts";
 import { inboxView, paneBrief, secretaryPrompt } from "./secretary-prompt.ts";
@@ -25,8 +26,9 @@ import { takeSaidInWindow } from "./window-said.ts";
 
 export type Trigger =
   | { kind: "event"; note?: string }
-  /** `model`: the secretary model picked in the compose box. `seq`: the message's place in the conversation. */
-  | { kind: "message"; text: string; model?: string | null; seq?: number };
+  /** `model`: the secretary model picked in the compose box. `seq`: the message's place in the conversation.
+   * `files`: what it is told of the files given with it (secretary-files.ts), apart from your words. */
+  | { kind: "message"; text: string; model?: string | null; seq?: number; files?: string };
 
 export { parseRoute, type Route };
 
@@ -165,7 +167,7 @@ export function createSecretary(opts: SecretaryOptions) {
     let acts: Act[] = [];
     try {
       const starts = trigger.kind === "message" ? await startFacts(store, o, opts.stateDir) : "";
-      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives);
+      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT).map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives);
       reply = await ask(o, prompt, state, today, trigger, gbrain, call?.vars ?? {});
       acts = call?.acts() ?? [];
     } finally {
@@ -296,7 +298,7 @@ export function createSecretary(opts: SecretaryOptions) {
     const results: SecretaryResult[] = [];
     for (const q of chat.queued()) {
       chat.dequeue(q.seq);
-      results.push(await run({ kind: "message", text: q.text, model: q.model, seq: q.seq }));
+      results.push(await run({ kind: "message", text: q.text, model: q.model, seq: q.seq, files: q.files }));
     }
     return results;
   }
@@ -309,7 +311,7 @@ export function createSecretary(opts: SecretaryOptions) {
     for (const m of await store.listOrgMessages(o.id, { afterSeq: after })) {
       // A line typed in the herdr chat was answered there.
       if (m.author !== "you" || !claim(o, m) || takeSaidInWindow(opts.stateDir, o.key, m.body)) continue;
-      paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false });
+      paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false, files: filesNote(opts.stateDir, m) });
     }
     return hand(o);
   }

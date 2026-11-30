@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
-import { FROM_SECRETARY_LABEL, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import { FROM_SECRETARY_LABEL, listTaskFiles, writeRunVars, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
@@ -185,15 +185,26 @@ export function createRunner(opts: RunnerOptions) {
     return vars;
   }
 
-  /** The secretary's tab is looked after once per runner process: a restart finds the open one and leaves it,
-   * and a tab the human closed comes back only with the next restart. */
+  /** The secretary's tab is looked after once per runner process, and again after herdr could not be reached (it
+   * restarted, or the Mac did): a restart finds the open chat and leaves it, and a tab the human closed comes back
+   * only then. */
   // The chat is Claude Code: an org that runs only other agents (codex only, say) gets no chat tab.
-  let secretaryChecked = !opts.secretaryTab || !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code");
+  const noSecretaryTab = !opts.secretaryTab || !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code");
+  let secretaryChecked = noSecretaryTab;
 
   async function keepSecretaryTab(org: Org, workspace?: string): Promise<void> {
-    if (secretaryChecked) return;
-    const ws = workspace ?? (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE)?.workspace;
-    if (!ws) return; // made with the first task's tab
+    if (noSecretaryTab) return;
+    let ws = workspace;
+    // Asked on every tick, so that a herdr that stopped is noticed even while the tab was already looked after.
+    if (!ws) {
+      try {
+        ws = (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE)?.workspace;
+      } catch (err) {
+        secretaryChecked = false; // herdr is not running: look again once it is back
+        throw err;
+      }
+    }
+    if (secretaryChecked || !ws) return; // !ws: made with the first task's tab
     secretaryChecked = true;
     try {
       await ensureSecretaryTab(herdr, { workspace: ws, org, stateDir: opts.stateDir, env, vars: orgVars(org), projectRoots: opts.projectRoots });
@@ -228,6 +239,7 @@ export function createRunner(opts: RunnerOptions) {
       if (opts.slackAutoSend) vars.SWARM_BOARD_SLACK_AUTO_SEND = "1";
       if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
       const { open, secret } = splitSecrets(vars);
+      writeRunVars(opts.stateDir, claim.run.id, open, secret);
       await closeEarlierTabs(herdr, opts.stateDir, task, alert);
       const worktree = usesWorktree(task) ? await ensureWorktree(env, opts.stateDir, dir, task) : undefined;
       place = await openTab(task, worktree?.path ?? dir, open);
@@ -251,6 +263,7 @@ export function createRunner(opts: RunnerOptions) {
         goComment: goCommentOf(events),
         slackReplies: slackRepliesSinceSubmission(events),
         confined,
+        files: listTaskFiles(opts.stateDir, task.id),
       });
       const launch = confined
         ? await confinedLaunch({
@@ -363,11 +376,13 @@ export function createRunner(opts: RunnerOptions) {
   return { tick };
 }
 
-/** 「今すぐ」first, then priority (1 Urgent … 4 Low, none last), then what the person touched last (a fresh go or send-back before old ones). */
+/** 「今すぐ」first and put-off tasks (後回し) last, in the order they were put off. Between: priority (1 Urgent … 4 Low,
+ * none last), then what the person touched last (a fresh go or send-back before old ones). */
 export function byUrgency(tasks: Task[]): Task[] {
   const rank = (t: Task) => [t.labels.includes(NOW_LABEL) ? 0 : 1, t.priority === 0 ? 5 : t.priority];
+  const putOff = (t: Task) => (t.labels.includes(NOW_LABEL) ? "" : (t.putOffAt ?? ""));
   return [...tasks].sort((a, b) => {
     const [ra, rb] = [rank(a), rank(b)];
-    return ra[0]! - rb[0]! || ra[1]! - rb[1]! || b.stateChangedAt.localeCompare(a.stateChangedAt);
+    return ra[0]! - rb[0]! || putOff(a).localeCompare(putOff(b)) || ra[1]! - rb[1]! || b.stateChangedAt.localeCompare(a.stateChangedAt);
   });
 }

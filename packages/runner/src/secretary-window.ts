@@ -17,6 +17,7 @@ import { createHerdr, type Herdr } from "./herdr.ts";
 import { NO_KEY } from "./profiles.ts";
 import { CALL_ENV } from "@swarm-board/cli";
 import { logDecision } from "./secretary-cases.ts";
+import { withFiles } from "./secretary-files.ts";
 import { noteUnbacked, readActs, unbackedClaims } from "./secretary-claims.ts";
 import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { chatSettingsPath, chatTabPath, PANE_MARK, paneLine, paneState, type Inflight } from "./secretary-pane.ts";
@@ -46,7 +47,7 @@ Put the task identifier (e.g. EX-8) next to every task you mention.
 A question you can answer by looking things up is answered on the spot, not filed as a task. Keep answers short.
 The human is here, so you may also write to the ledger when the human asks for it. Each write asks the human for permission first; say what you are about to do in one line before it:
 - a new request no open task covers (check sb tasks list first; else tell the human which task covers it): sb tasks create --title "<what, for whom, how>" --project <repo dir name> --description "<the human's words>" (a new Triage task; a request about swarm-board itself goes through sb secretary dev below instead)
-- a decision the human makes: sb tasks go <EX-8> [--comment C], sb tasks reject <EX-8> [--comment C], sb tasks archive <EX-8> [--comment C], sb tasks done <EX-8>, sb tasks snooze <EX-8> --until ISO, sb tasks move <EX-8> <state>
+- a decision the human makes: sb tasks go <EX-8> [--comment C], sb tasks reject <EX-8> [--comment C], sb tasks archive <EX-8> [--comment C], sb tasks done <EX-8>, sb tasks snooze <EX-8>, sb tasks move <EX-8> <state>
 You do not do the task's work yourself, and you never send, publish, deploy or delete anything.
 Say only what the tool results showed was done; a refused or failed command → say it failed.
 
@@ -148,14 +149,15 @@ function saveSeen(stateDir: string, orgKey: string, seen: Seen): void {
 
 const WHO: Record<OrgMessage["author"], string> = { you: "human", secretary: "secretary" };
 
-/** The newest lines that fit in a hook's context. */
-function contextOf(lines: OrgMessage[], max = MAX_CONTEXT): string {
+/** The newest lines that fit in a hook's context. A long line is cut, never the paths of its files. */
+function contextOf(stateDir: string, lines: OrgMessage[], max = MAX_CONTEXT): string {
   if (!lines.length) return "Nothing was said in the Inbox or on Slack since your last turn.";
   const head = "Said in the Inbox or on Slack since your last turn (oldest first):";
   const out: string[] = [];
   let size = head.length;
   for (const m of [...lines].reverse()) {
-    const body = m.body.length > MAX_LINE ? `${m.body.slice(0, MAX_LINE)}…` : m.body;
+    const said = m.body.length > MAX_LINE ? `${m.body.slice(0, MAX_LINE)}…` : m.body;
+    const { body } = withFiles(stateDir, { ...m, body: said });
     const line = `- ${WHO[m.author]}: ${body.replace(/\n/g, "\n  ")}`;
     if (size + line.length > max) break;
     out.unshift(line);
@@ -192,7 +194,8 @@ export async function onWindowPrompt(store: Store, stateDir: string, orgKey: str
   const seen = loadSeen(stateDir, org.key);
   const since = await store.listOrgMessages(org.id, seen ? { afterSeq: seen.seq } : {});
   const waiting = chat.pendingSeqs();
-  const others = (seen ? since.filter((m) => !seen.own.includes(m.seq)) : since.slice(-RECENT)).filter((m) => !waiting.includes(m.seq));
+  const others = (seen ? since.filter((m) => !seen.own.includes(m.seq)) : since.slice(-RECENT))
+    .filter((m) => !waiting.includes(m.seq));
   let seq = since.at(-1)?.seq ?? seen?.seq ?? 0;
   const say = (said: string) => {
     mkdirSync(callDir(stateDir, org.key), { recursive: true });
@@ -206,7 +209,8 @@ export async function onWindowPrompt(store: Store, stateDir: string, orgKey: str
     chat.received(inflight!);
     chat.startInboxTurn();
     saveSeen(stateDir, org.key, { seq, own: [] });
-    return context(`${inflight!.brief}\n\n${contextOf(others, MAX_CONTEXT - inflight!.brief.length)}`);
+    const brief = [inflight!.brief, inflight!.files].filter(Boolean).join("\n\n");
+    return context(`${brief}\n\n${contextOf(stateDir, others, MAX_CONTEXT - brief.length)}`);
   }
   if (text && !text.startsWith("/")) {
     // Your own line while an Inbox turn had not ended: it was interrupted (Esc fires no Stop).
@@ -220,7 +224,7 @@ export async function onWindowPrompt(store: Store, stateDir: string, orgKey: str
     seq = (await store.addOrgMessage(org.id, { author: "you", body: text })).seq;
   }
   saveSeen(stateDir, org.key, { seq, own: [] });
-  return context(contextOf(others));
+  return context(contextOf(stateDir, others));
 }
 
 /** The chat's `ROUTE: {…}` lines taken out of its answer; the last one counts. */
@@ -332,7 +336,14 @@ interface ChatTab {
   sessionId: string;
 }
 
-/** Opens the secretary's tab in `workspace` unless the one opened before is still there. Returns the new tab, or null. */
+/** The secretary's chat is running in `pane`: a process in its foreground uses the chat's settings. */
+async function chatRunsIn(herdr: Herdr, pane: string, settings: string): Promise<boolean> {
+  if (!(await herdr.getPane(pane))) return false;
+  const processes = await herdr.paneProcesses(pane).catch(() => []);
+  return processes.some((argv) => argv.includes(settings));
+}
+
+/** Opens the secretary's tab in `workspace` unless the chat opened before still runs. Returns the new tab, or null. */
 export async function ensureSecretaryTab(
   herdr: Herdr,
   o: { workspace: string; org: Org; stateDir: string; env: Env; vars: Record<string, string>; projectRoots?: readonly string[] },
@@ -343,7 +354,12 @@ export async function ensureSecretaryTab(
   } catch {
     // never opened
   }
-  if (before && (await herdr.getPane(before.pane))) return null;
+  if (before) {
+    if (await chatRunsIn(herdr, before.pane, chatSettingsPath(o.stateDir, o.org.key))) return null;
+    // After herdr restarts (the Mac restarted, say) it brings the tab back with a bare shell where the chat was:
+    // close it, so that one tab with the chat stays. Only that tab: its id could be another's by now.
+    if ((await herdr.tabLabel(before.tab)) === SECRETARY_TAB) await herdr.closeTab(before.tab).catch(() => {});
+  }
   const { open, secret } = splitSecrets(o.vars);
   const place = await herdr.createTab({ workspace: o.workspace, cwd: o.stateDir, label: SECRETARY_TAB, env: open });
   const launch = secretaryChatLaunch(o);

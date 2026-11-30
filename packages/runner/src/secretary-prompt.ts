@@ -68,7 +68,7 @@ export function secretaryPromptOf(org: Pick<Org, "name">, views: InboxView[], tr
   if (starts && trigger.kind === "message") parts.push(starts);
   parts.push(
     trigger.kind === "message"
-      ? `${lookupGuide(roots)}\n${ACT_TOOLS}${gbrain ? `\n${GBRAIN}` : ""}\n\nThe human says:\n${trigger.text}`
+      ? `${lookupGuide(roots)}\n${ACT_TOOLS}${gbrain ? `\n${GBRAIN}` : ""}\n\nThe human says:\n${trigger.text}${trigger.files ? `\n\n${trigger.files}` : ""}`
       : `Ledger event${trigger.note ? `: ${trigger.note}` : ""}. Update the order. Say something only if the human must know now. This is not a message from the human: do not carry on earlier requests (you can only look things up now).`,
   );
   return parts.join("\n\n");

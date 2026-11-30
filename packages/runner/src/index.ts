@@ -16,6 +16,7 @@ export { createBackground, type BackgroundOptions } from "./background.ts";
 export { createTriage, type Judged, type TriageOptions } from "./triage.ts";
 export { createSecretary, type SecretaryOptions, type SecretaryResult, type SecretaryState, type Trigger, type Route } from "./secretary.ts";
 export { createInitiativeDrafts, type InitiativeDraftsOptions } from "./initiative-drafts.ts";
+export { createCruxReview, CRUX_LABEL, type CruxReviewOptions } from "./crux-review.ts";
 export { createInitiativeImport } from "./initiative-import.ts";
 export { createDelivery, type Delivered, type DeliveryOptions, type Message, type MessageTo } from "./deliver.ts";
 export { answerOpenAsk, ASK_NOTICE } from "./ask-answer.ts";

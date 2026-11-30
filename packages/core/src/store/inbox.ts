@@ -6,8 +6,8 @@ import { queryTasks } from "./load.ts";
 const KIND_ORDER: Record<InboxKind, number> = { ask: 0, review: 1, definition: 2 };
 const DAY = 24 * 3600_000;
 
-function toItem(t: Task, now: string): InboxItem | null {
-  const snoozed = !!t.snoozedUntilAt && t.snoozedUntilAt > now;
+function toItem(t: Task): InboxItem | null {
+  const snoozed = !!t.putOffAt;
   const ask = t.asks.find((a) => a.status === "open");
   if (t.state.name === "In Progress" && ask) return { task: t, kind: "ask", ask, since: ask.createdAt, snoozed };
   if (t.state.name === "In Review" && !t.landing) return { task: t, kind: "review", ask: null, since: t.stateChangedAt, snoozed };
@@ -16,7 +16,7 @@ function toItem(t: Task, now: string): InboxItem | null {
 }
 
 /**
- * Order: not snoozed before snoozed (snoozed by wake-up time), then due within 24 h or missed in the last 2 days (earliest first),
+ * Order: put-off items (後回し) last, in the order they were put off; before them, due within 24 h or missed in the last 2 days (earliest first),
  * then priority (urgent first, none last), then agent-blocking asks > reviews > definitions, then waiting longest.
  */
 function compare(nowMs: number) {
@@ -26,8 +26,7 @@ function compare(nowMs: number) {
   const stale = new Date(nowMs - 2 * DAY).toISOString().slice(0, 10);
   const due = (i: InboxItem) => (i.task.dueDate && i.task.dueDate <= soon && i.task.dueDate >= stale ? i.task.dueDate : "9999-12-31");
   return (a: InboxItem, b: InboxItem): number =>
-    Number(a.snoozed) - Number(b.snoozed) ||
-    (a.snoozed ? a.task.snoozedUntilAt!.localeCompare(b.task.snoozedUntilAt!) : 0) ||
+    (a.task.putOffAt ?? "").localeCompare(b.task.putOffAt ?? "") ||
     due(a).localeCompare(due(b)) ||
     pri(a) - pri(b) ||
     KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
@@ -41,9 +40,8 @@ export function inboxApi(ctx: Ctx) {
       const tasks = await ctx.db.transaction((tx) =>
         queryTasks(ctx, tx, "t.org_id = ? AND t.state_name IN ('Triage', 'In Progress', 'In Review')", [orgId]),
       );
-      const now = ctx.now();
       return tasks
-        .map((t) => toItem(t, now))
+        .map(toItem)
         .filter((i): i is InboxItem => i !== null)
         .sort(compare(ctx.nowMs()));
     },

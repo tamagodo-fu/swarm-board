@@ -3,7 +3,7 @@ import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { STATE_TYPES } from "../states.ts";
 import type { Actor, RelationType, Task, TaskFilter, TaskInput, TaskPatch } from "../types.ts";
-import { type Ctx, appendEvent, newId, SYSTEM, toJson, updateTaskRow, YOU } from "./context.ts";
+import { type Ctx, appendEvent, newId, SYSTEM, toJson, update, updateTaskRow, YOU } from "./context.ts";
 import { tasksIn } from "../initiatives.ts";
 import { loadInitiatives } from "./initiatives.ts";
 import { loadTask, mustTask, queryTasks } from "./load.ts";
@@ -164,7 +164,8 @@ export function taskApi(ctx: Ctx) {
         const t = await mustTask(ctx, tx, taskId);
         const cols = await fieldColumns(ctx, tx, t.orgId, patch);
         if (Object.keys(cols).length === 0) return t;
-        await updateTaskRow(ctx, tx, t, cols);
+        // the person's own edit takes it off the end (後回し)
+        await updateTaskRow(ctx, tx, t, actor.kind === "human" ? { ...cols, put_off_at: null } : cols);
         const defOnly = Object.keys(patch).length === 1 && patch.definition !== undefined;
         await appendEvent(ctx, tx, {
           orgId: t.orgId,
@@ -176,12 +177,14 @@ export function taskApi(ctx: Ctx) {
         return mustTask(ctx, tx, t.id);
       });
     },
-    async comment(taskId: string, body: string, actor: Actor = YOU, o: { createdAt?: string } = {}) {
+    async comment(taskId: string, body: string, actor: Actor = YOU, o: { createdAt?: string; keepPutOff?: boolean } = {}) {
       if (o.createdAt !== undefined && Number.isNaN(Date.parse(o.createdAt))) fail("validation", "createdAt must be an ISO time");
       const createdAt = o.createdAt === undefined ? undefined : new Date(o.createdAt).toISOString();
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
         const id = await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor, body, createdAt });
+        // Your comment takes it off the end (an imported one is history). No version bump: a comment never blocks undo.
+        if (actor.kind === "human" && createdAt === undefined && !o.keepPutOff && t.putOffAt) await update(tx, "tasks", t.id, { put_off_at: null });
         return toEvent((await tx.get<R>("SELECT * FROM events WHERE id = ?", [id]))!);
       });
     },

@@ -154,6 +154,14 @@ Initiative は、Linear の [Initiatives](https://linear.app/docs/initiatives) �
 
 毎週日曜の 18 時(日本時間)に Chief of Staff が、その週(月曜からの)タスクの進み方から、各 Initiative の更新(健康度と本文)を下書きします。時刻は `tools.json` の `initiatives.updates.hour` で変えられます。日曜の夜に Mac が眠っていた時は、月曜のうちに作ります。下書きは Inbox に「今週の weekly report」として 1 件にまとまり、まとめて承認するか、1 つずつ直す・棄却します。承認した更新は毎週積み上がり、Pulse の画面で新しい順に読めます。承認・直し・棄却の結果は、下書きの規則(`agents/judgment/weekly-report.md`)の改善に使います。
 
+## crux review: 依頼で埋まる週に、目標に効く仕事を差し込む
+
+取り込みが拾うのは、メール・チャット・会議で頼まれた仕事です。誰も頼んでこないが目標に効く仕事は、board に並びません。`cruxReview` を有効にすると、runner が毎週月曜の朝(日本時間)に「今週の crux review」のタスクを Todo で立てます。
+
+agent は Org の `context/crux.md` に書いた「正とするもの」(ビジョンと目標)と事実の場所を読み、Rumelt の言う crux(最も重要で、手を付けられる難所)を 1 つに絞って診断します。どの目標にも効かない仕事は「やめる」候補に挙げ、今週しっかり取り組むタスクを 3 件まで Triage に提案します。日曜の夜に下書きされる Initiative の更新も入力にします。
+
+提案は Triage に置かれるので、あなたが Inbox で進めるまで動きません。棄却やアーカイブに添えたコメントは判断ルールになり、次の週の提案に効きます。手順は skill `.agents/skills/swarm-board-crux/`、`crux.md` の雛形は `orgs/example/context/crux.md` です。
+
 ## 育つ仕組み: あなたの答え方が次の判断になる
 
 swarm-board は、あなたが Inbox や Chief of Staff との会話で答えた記録を捨てずに、agent と Chief of Staff の判断の材料にします。育つものは 2 つです。どちらも、ふだんの操作のほかに追加の作業は要りません。
@@ -316,6 +324,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
 | `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |
+| `cruxReview` | 毎週月曜の朝、目標に照らした crux review のタスクを立てる。agent が事実で診断し、今週のタスクを Triage に 3 件まで提案する(下の「crux review」) | `.agents/skills/swarm-board-crux/` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 | `projects.<project>.worktree` | `true` の project は、runner がタスクごとに git worktree(checkout の隣の `<checkout>.wt/<識別子の小文字>`、ブランチ `wk/<同じ名前>`、`main` から)を作り、agent をそこで起こす。同じタスクの次の起動は同じ worktree を使う。Done になり変更が残っていなければ worktree を外す(ブランチは残る)。`systemProject` は既定で `true` | `packages/runner/src/worktree.ts` |
 | `sandbox.intakeTasks`・`sandbox.allowedDomains` | 既定は無効。`true` にすると、取り込み(Slack・Gmail など)が起票したタスクの Claude Code の pane を閉じ込める(下の「取り込み由来のタスクを閉じ込める」)。`allowedDomains` は、その pane のシェルのコマンドが追加でつなげるホスト名 | `packages/runner/src/sandbox.ts` |

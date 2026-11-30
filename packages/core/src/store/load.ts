@@ -95,7 +95,7 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       children: (kidsBy.get(r.id) ?? []).map((k) => k.id as string),
       relations,
       attachments: fromJson(r.attachments, []),
-      snoozedUntilAt: r.snoozed_until_at,
+      putOffAt: r.put_off_at,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       startedAt: r.started_at,

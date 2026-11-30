@@ -4,9 +4,11 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SwarmBoardError, type Priority, type Task } from "@swarm-board/core";
+import { defaultStateDir } from "./artifacts.ts";
 import type { Args, Command, Result } from "./commands.ts";
 import * as ops from "./ops.ts";
 import { systemProjectOf } from "./system-project.ts";
+import { addTaskFile, chatFileAt, listTaskFiles } from "./task-files.ts";
 
 /** The runner's call dir: `said.txt` (the human's message being answered) and `acts.jsonl` (what was written). */
 export const CALL_ENV = "SWARM_BOARD_SECRETARY_CALL";
@@ -137,6 +139,26 @@ export const secretaryCommands: Record<string, Command> = {
       const e = await a.ctx.store.comment(t.id, `${body}\n${mark(words.text)}`, YOU);
       words.log({ command: "comment", task: t.identifier });
       return { value: e, text: `${t.identifier}: commented\n` };
+    },
+  },
+  "secretary attach": {
+    human: true,
+    usage: '<EX-8> <file> --said "<the human\'s words>" [--json]   (copies a file the human gave in the conversation, by the path you were given, onto the task\'s files)',
+    options: SAID,
+    run: async (a) => {
+      const words = said(a);
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const path = need(a, 1, "file");
+      const org = await ops.resolveOrg(a.ctx);
+      if (t.orgId !== org.id) throw new SwarmBoardError("cross_org", `${t.identifier} belongs to another org`);
+      const stateDir = defaultStateDir(a.io.env);
+      const given = chatFileAt(stateDir, org.id, path);
+      if (!given) throw new SwarmBoardError("validation", `${path}: not a file given in this org's conversation`);
+      const kept = addTaskFile(stateDir, t.id, given.file.title, given.body);
+      const at = listTaskFiles(stateDir, t.id).find((f) => f.name === kept.name)!.path;
+      await a.ctx.store.comment(t.id, `ファイルを添付: ${kept.title}(${at})\n${mark(words.text)}`, YOU);
+      words.log({ command: "attach", task: t.identifier, file: kept.title });
+      return { value: kept, text: `${t.identifier}: attached ${kept.title}\n` };
     },
   },
   "secretary priority": {

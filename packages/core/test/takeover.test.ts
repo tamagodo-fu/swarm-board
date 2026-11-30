@@ -93,39 +93,38 @@ describe.each(backends)("lease takeover ($name)", (b) => {
 
 describe.each(backends)("undo across actions that do not move the task's version by one ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
-  const later = "2026-12-01T00:00:00.000Z";
 
   it_("undoes an answer, then the snooze before it", async () => {
     const s = await b.open();
     const { org, t, run } = await claimed(s);
     const ask = await s.openAsk(t.id, { ...ASK, runId: run.id });
-    await s.snooze(t.id, later);
+    await s.snooze(t.id);
     await s.act(t.id, "go", { comment: "first" });
 
     await s.undo(org.id);
     expect((await s.getAsk(ask.id))!.status).toBe("open");
     await s.undo(org.id);
-    expect((await s.getTask(t.id))!.snoozedUntilAt).toBeNull();
+    expect((await s.getTask(t.id))!.putOffAt).toBeNull();
   });
 
   it_("undoes a snooze that moved the task to Backlog, then the snooze before it", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const t = await s.createTask(org.id, { title: "x" });
-    await s.snooze(t.id, later);
-    await s.snooze(t.id, later);
+    await s.snooze(t.id);
+    await s.snooze(t.id);
 
     await s.undo(org.id);
     expect((await s.getTask(t.id))!.state.name).toBe("Triage");
     await s.undo(org.id);
-    expect((await s.getTask(t.id))!.snoozedUntilAt).toBeNull();
+    expect((await s.getTask(t.id))!.putOffAt).toBeNull();
   });
 
   it_("still refuses when something else changed the task", async () => {
     const s = await b.open();
     const { org, t, run } = await claimed(s);
     await s.openAsk(t.id, { ...ASK, runId: run.id });
-    await s.snooze(t.id, later);
+    await s.snooze(t.id);
     await s.act(t.id, "go", { comment: "first" });
     await s.undo(org.id);
     await s.updateTask(t.id, { title: "changed" });

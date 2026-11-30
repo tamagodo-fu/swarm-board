@@ -104,6 +104,19 @@ describe("Inbox", () => {
     expect(fb?.body).toBe("表を 3 列にして");
   });
 
+  it("l keeps the item at the end of the list; your comment on it lifts the mark", async () => {
+    const page = await start();
+    await expect.poll(currentRef).toContain(s.ask);
+    const last = () => page.locator(tid("inbox-row")).last().textContent();
+
+    await page.keyboard.press("l");
+
+    await expect.poll(last).toContain(s.ask);
+    expect(await last()).toContain("後回し");
+    await h.store.comment((await h.store.getTask(s.ask))!.id, "見た");
+    await expect.poll(() => page.locator(tid("inbox-row"), { hasText: s.ask }).textContent()).not.toContain("後回し");
+  });
+
   it("d marks the current item as already done", async () => {
     const page = await start();
     await current().waitFor();

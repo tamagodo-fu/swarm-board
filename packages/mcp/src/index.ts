@@ -180,7 +180,7 @@ function registerHumanTools(tool: Register, ctx: (o?: string) => ops.OpsContext)
   tool("tasks_done", "Human: mark the task as already finished (Done).", { task, comment }, (a) => ops.act(ctx(), a.task, "done", a));
   tool("tasks_archive", "Human: archive (cancel) the task.", { task, comment }, (a) => ops.act(ctx(), a.task, "archive", a));
   tool("tasks_move", "Human: move the task to any state.", { task, state, comment }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment));
-  tool("tasks_snooze", "Human: snooze until an ISO time, or clear with null.", { task, until: z.string().nullable(), comment }, (a) => ops.snooze(ctx(), a.task, a.until, a.comment));
+  tool("tasks_snooze", "Human: put the task off, to the end of the inbox and the start line, until the human next acts on it (clear: take it back).", { task, clear: z.boolean().optional(), comment }, (a) => ops.snooze(ctx(), a.task, !!a.clear, a.comment));
   tool("tasks_undo", "Human: undo the last human operation in the org.", { org }, (a) => ops.undo(ctx(a.org)));
 }
 

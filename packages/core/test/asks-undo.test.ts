@@ -186,9 +186,9 @@ describe.each(backends)("undo ($name)", (b) => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const t = await s.createTask(org.id, { title: "x" });
-    for (let i = 0; i < 31; i++) await s.snooze(t.id, new Date(Date.UTC(2026, 11, 1 + i)).toISOString());
+    for (let i = 0; i < 31; i++) await s.snooze(t.id);
     for (let i = 0; i < 30; i++) await s.undo(org.id);
     await expect(s.undo(org.id)).rejects.toMatchObject({ code: "nothing_to_undo" });
-    expect((await s.getTask(t.id))!.snoozedUntilAt).toBe(new Date(Date.UTC(2026, 11, 1)).toISOString());
+    expect((await s.getTask(t.id))!.putOffAt).not.toBeNull();
   });
 });

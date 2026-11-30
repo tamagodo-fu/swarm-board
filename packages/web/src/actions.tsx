@@ -7,6 +7,7 @@ import { Kbd } from "@astryxdesign/core/Kbd";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { WithClip } from "./files.tsx";
 import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
@@ -75,7 +76,9 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
     <>
       {isQuestion ? <Options t={t} comment={comment} keys={keys} /> : null}
       <VStack gap={2} xstyle={isDocked && styles.dock}>
-        <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
+        <WithClip t={t}>
+          <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
+        </WithClip>
         <HStack gap={1} wrap="wrap" vAlign="center">
           <Button variant="primary" size="sm" label={goLabel(t, has)} isDisabled={isQuestion && !has} onClick={go} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
           <Button size="sm" label="棄却" tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />

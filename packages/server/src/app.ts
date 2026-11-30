@@ -1,7 +1,8 @@
 import { statSync } from "node:fs";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { nowPatch, queuePath, readStartQueue, startLine, startStatus } from "@swarm-board/cli";
+import { addChatFile, addTaskFile, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
 import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE } from "@swarm-board/runner";
 import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
@@ -16,8 +17,6 @@ export interface AppOptions {
   sink?: MessageSink;
   /** Environment with `herdr` on PATH, for the default sink. */
   env?: Record<string, string | undefined>;
-  /** How long 後回し (l) pushes an item to the end of the inbox. Default 3 h. */
-  laterMs?: number;
   /** Change-feed polling interval, ms. Default 1000. */
   pollMs?: number;
   /** `<stateDir>/artifacts`: the files agents attached to their outputs, one folder per task. Omit to serve none. */
@@ -98,7 +97,6 @@ export interface App extends Hono {
 
 export function createApp(opts: AppOptions): App {
   const { store } = opts;
-  const laterMs = opts.laterMs ?? 3 * 3600_000;
   const sink: MessageSink | null =
     opts.sink ?? (opts.env && opts.stateDir ? createMessageSink({ store, env: opts.env, stateDir: opts.stateDir }) : null);
   /** The ledger already has what was said or done, so a pane that cannot be reached does not fail the request. */
@@ -151,9 +149,9 @@ export function createApp(opts: AppOptions): App {
   const task = async (c: Context): Promise<Task> =>
     (await store.getTask(c.req.param("id")!)) ?? fail404(`task ${c.req.param("id")}`);
   /** A decision's comment also stays on the task as your comment, right after the decision (nothing when empty). */
-  const decided = async (result: Task, comment: string | undefined): Promise<Task> => {
+  const decided = async (result: Task, comment: string | undefined, o?: { keepPutOff: boolean }): Promise<Task> => {
     const text = comment?.trim();
-    if (text) await store.comment(result.id, text, HUMAN);
+    if (text) await store.comment(result.id, text, HUMAN, o);
     return result;
   };
 
@@ -300,7 +298,11 @@ export function createApp(opts: AppOptions): App {
     const o = await org(c);
     const raw = c.req.query("afterSeq");
     const afterSeq = raw === undefined ? undefined : Number.isInteger(Number(raw)) && raw !== "" ? Number(raw) : bad("afterSeq must be an integer");
-    return c.json(await store.listOrgMessages(o.id, { afterSeq }));
+    const lines = await store.listOrgMessages(o.id, { afterSeq });
+    return c.json(lines.map((m) => {
+      const files = chatFiles(o.id, m.id);
+      return files.length ? { ...m, files } : m;
+    }));
   });
 
   /** The secretary (worker D) writes its replies here: { author: "secretary", body, refs?: ["EX-8"] }. */
@@ -321,10 +323,14 @@ export function createApp(opts: AppOptions): App {
   app.post("/api/messages", async (c) => {
     const b = await body(c);
     const o = (await store.getOrg(optString(b.org, "org") ?? bad("org is required"))) ?? fail404(`org ${String(b.org)}`);
-    const text = (optString(b.body, "body") ?? "").trim() || bad("body is required");
     const toRaw = optString(b.to, "to") ?? "secretary";
+    /** The id the screen sent its files under, before this line (to the secretary only). */
+    const id = optString(b.id, "id");
+    if (id !== undefined && (!MESSAGE_ID.test(id) || toRaw !== "secretary")) bad("id must be a message id of a line to the secretary");
+    const words = (optString(b.body, "body") ?? "").trim();
+    const text = words || (id && chatFiles(o.id, id).length ? "ファイルを添付しました" : bad("body is required"));
     if (toRaw === "secretary") {
-      await store.addOrgMessage(o.id, { author: "you", body: text });
+      await store.addOrgMessage(o.id, { id, author: "you", body: text });
       const msg = newMessage({ orgId: o.id, kind: "say", to: { kind: "secretary" }, body: text, model: optString(b.model, "model") ?? null });
       // A sink given by the caller hears these too; the default one leaves them to the runner's secretary.
       await opts.sink?.send(msg);
@@ -413,10 +419,78 @@ export function createApp(opts: AppOptions): App {
     });
   });
 
+  // ---- files the person attaches to a task, for its agent, or hands the secretary with a line (task-files.ts in the cli) ----
+  const filesState = () => opts.stateDir ?? bad("this server keeps no files (no state folder)");
+  /** As listed for the screen: where a file is on disk stays on the server. */
+  const listed = (files: Array<TaskFile & { path: string }>) => files.map(({ path: _, ...f }) => f);
+  const chatFiles = (orgId: string, messageId: string) => (opts.stateDir ? listed(listChatFiles(opts.stateDir, orgId, messageId)) : []);
+  /** Shown in the browser itself; any other kind is downloaded, never run as a page of the board. */
+  const INLINE: Record<string, string> = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+    ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8",
+  };
+  const limit = bodyLimit({ maxSize: TASK_FILE_MAX_BYTES, onError: (c) => c.json({ error: "validation", message: "larger than 50 MB" }, 413) });
+  /** The upload: the file is the request body, its name a header. */
+  const uploaded = async (c: Context): Promise<{ name: string; body: Uint8Array }> => {
+    const raw = c.req.header("x-file-name") ?? bad("x-file-name is missing");
+    let name: string;
+    try {
+      name = decodeURIComponent(raw);
+    } catch {
+      return bad("x-file-name must be URI-encoded");
+    }
+    return { name, body: new Uint8Array(await c.req.arrayBuffer()) };
+  };
+  const handBack = (c: Context, found: { body: Buffer; file: TaskFile } | null) => {
+    if (!found) return fail404("file");
+    const ext = (/\.[^.]+$/.exec(found.file.title)?.[0] ?? "").toLowerCase();
+    const inline = INLINE[ext];
+    return c.body(new Uint8Array(found.body), 200, {
+      "content-type": inline ?? "application/octet-stream",
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(found.file.title)}`,
+      "content-security-policy": "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+      "x-content-type-options": "nosniff",
+    });
+  };
+
+  app.get("/api/tasks/:id/files", async (c) => {
+    const t = await task(c);
+    return c.json(opts.stateDir ? listed(listTaskFiles(opts.stateDir, t.id)) : []);
+  });
+
+  app.post("/api/tasks/:id/files", limit, async (c) => {
+    const t = await task(c);
+    const { name, body } = await uploaded(c);
+    return c.json(addTaskFile(filesState(), t.id, name, body));
+  });
+
+  app.get("/api/tasks/:id/files/:name", async (c) => {
+    const t = await task(c);
+    return handBack(c, opts.stateDir ? readTaskFile(opts.stateDir, t.id, c.req.param("name")) : null);
+  });
+
+  /** A file of a line not sent yet: the screen sends its files first, then the line with the same id. */
+  app.post("/api/orgs/:org/chat-files/:message", limit, async (c) => {
+    const o = await org(c);
+    const { name, body } = await uploaded(c);
+    return c.json(addChatFile(filesState(), o.id, c.req.param("message"), name, body));
+  });
+
+  app.get("/api/orgs/:org/chat-files/:message/:name", async (c) => {
+    const o = await org(c);
+    return handBack(c, opts.stateDir ? readChatFile(opts.stateDir, o.id, c.req.param("message"), c.req.param("name")) : null);
+  });
+
+  app.delete("/api/tasks/:id/files/:name", async (c) => {
+    const t = await task(c);
+    if (!removeTaskFile(filesState(), t.id, c.req.param("name"))) return fail404("file");
+    return c.json({ ok: true });
+  });
+
   app.post("/api/tasks/:id/later", async (c) => {
     const t = await task(c);
     const comment = optString((await body(c)).comment, "comment");
-    return c.json(await decided(await store.snooze(t.id, new Date(Date.now() + laterMs).toISOString()), comment));
+    return c.json(await decided(await store.snooze(t.id), comment, { keepPutOff: true }));
   });
 
   return app;

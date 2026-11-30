@@ -108,15 +108,16 @@ export async function move(ctx: OpsContext, task: string, to: StateName, comment
   return decided(ctx, await ctx.store.move(t.id, to, { comment }), comment);
 }
 
-export async function snooze(ctx: OpsContext, task: string, until: string | null, comment?: string) {
+export async function snooze(ctx: OpsContext, task: string, clear: boolean, comment?: string) {
   const t = await getTask(ctx, task);
-  return decided(ctx, until ? await ctx.store.snooze(t.id, until) : await ctx.store.unsnooze(t.id), comment);
+  if (clear) return decided(ctx, await ctx.store.unsnooze(t.id), comment);
+  return decided(ctx, await ctx.store.snooze(t.id), comment, { keepPutOff: true });
 }
 
 /** A decision's comment also stays on the task as the person's comment, right after the decision (nothing when empty). */
-async function decided(ctx: OpsContext, result: Task, comment: string | undefined): Promise<Task> {
+async function decided(ctx: OpsContext, result: Task, comment: string | undefined, o?: { keepPutOff: boolean }): Promise<Task> {
   const text = comment?.trim();
-  if (text) await ctx.store.comment(result.id, text, YOU);
+  if (text) await ctx.store.comment(result.id, text, YOU, o);
   return result;
 }
 

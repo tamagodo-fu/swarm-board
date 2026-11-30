@@ -58,9 +58,10 @@ export function agentApi(ctx: Ctx) {
   return {
     async listClaimable(orgId: string): Promise<Task[]> {
       return db.transaction(async (tx) =>
-        (await queryTasks(ctx, tx, "t.org_id = ? AND t.state_name IN ('Todo', 'In Progress')", [orgId], "t.state_changed_at, t.number")).filter(
-          isClaimable,
-        ),
+        (await queryTasks(ctx, tx, "t.org_id = ? AND t.state_name IN ('Todo', 'In Progress')", [orgId], "t.state_changed_at, t.number"))
+          .filter(isClaimable)
+          // put-off ones last, in the order they were put off
+          .sort((a, b) => (a.putOffAt ?? "").localeCompare(b.putOffAt ?? "")),
       );
     },
 

@@ -11,6 +11,14 @@ import { defaultStateDir } from "./artifacts.ts";
 import { resolve } from "node:path";
 import type { SubmitClaim } from "./claims.ts";
 import { secretaryCommands, CALL_ENV } from "./secretary-acts.ts";
+import { execFile } from "node:child_process";
+import { HELPER_KINDS, startHelper, type HelperKind, type HerdrCall } from "./helper.ts";
+
+/** The herdr command, its reply parsed. */
+const realHerdr: HerdrCall = (args) =>
+  new Promise((ok, no) =>
+    execFile("herdr", args, { encoding: "utf8", timeout: 30_000 }, (err, out) => (err ? no(err) : ok(out.trim() ? (JSON.parse(out) as { result?: Record<string, unknown> }) : {}))),
+  );
 
 export interface Args {
   values: Record<string, string | boolean | string[] | undefined>;
@@ -141,6 +149,31 @@ const agentCommands: Record<string, Command> = {
         note: str(a, "note"),
       }, { artifacts: list(a, "artifact"), stateDir: defaultStateDir(a.io.env), claims: claimsOf(a) });
       return taskOut(t);
+    },
+  },
+  helper: {
+    usage:
+      "<claude|codex> --prompt TEXT|- [--model M] [--direction right|down] [--json]   (in your pane only: starts a helper session beside you, under the guard, as your run)",
+    options: { prompt: one, model: one, direction: one },
+    run: async (a) => {
+      const kind = need(a, 0, "kind (claude or codex)");
+      if (!(kind in HELPER_KINDS)) throw new SwarmBoardError("validation", `a helper is claude or codex, not ${kind}`);
+      const direction = str(a, "direction") ?? "right";
+      if (direction !== "right" && direction !== "down") throw new SwarmBoardError("validation", "--direction is right or down");
+      const raw = str(a, "prompt") ?? "";
+      const request = raw === "-" ? await a.io.readStdin() : raw;
+      const env = a.io.env;
+      const task = env.SWARM_BOARD_TASK ? await a.ctx.store.getTask(env.SWARM_BOARD_TASK) : null;
+      if (!task || task.lease?.runId !== env.SWARM_BOARD_RUN || task.lease?.agent !== env.SWARM_BOARD_AGENT) {
+        throw new SwarmBoardError("lease_not_held", `this run does not hold ${task?.identifier ?? "the task"}: only the agent working on it starts helpers`);
+      }
+      const started = await startHelper({
+        kind: kind as HelperKind, request, task: task?.identifier ?? "", env, direction,
+        stateDir: defaultStateDir(env), cwd: process.cwd(), herdr: a.io.herdr ?? realHerdr, model: str(a, "model"),
+      });
+      // What was asked of whom stays on the task, for the person reading its history.
+      await a.ctx.store.comment(task.id, `helper(${kind})を pane ${started.pane} で起動: ${request.trim().slice(0, 300)}`, { kind: "agent", name: env.SWARM_BOARD_AGENT! });
+      return { value: started, text: `helper ${kind} started in pane ${started.pane}. Read it with: herdr pane read ${started.pane} --source recent\n` };
     },
   },
   ask: {
@@ -401,13 +434,9 @@ export const COMMANDS: Record<string, Command> = {
   },
   "tasks snooze": {
     human: true,
-    usage: "<EX-8> --until ISO | --clear [--comment C] [--json]",
-    options: { until: one, clear: { type: "boolean" }, comment: one },
-    run: async (a) => {
-      const until = str(a, "until");
-      if (!until && !a.values.clear) throw new SwarmBoardError("validation", "pass --until ISO or --clear");
-      return taskOut(await ops.snooze(a.ctx, need(a, 0, "task"), until ?? null, str(a, "comment")));
-    },
+    usage: "<EX-8> [--clear] [--comment C] [--json]",
+    options: { clear: { type: "boolean" }, comment: one },
+    run: async (a) => taskOut(await ops.snooze(a.ctx, need(a, 0, "task"), !!a.values.clear, str(a, "comment"))),
   },
   "tasks undo": {
     human: true,

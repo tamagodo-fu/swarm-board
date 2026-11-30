@@ -26,7 +26,7 @@ describe("a decision's comment stays on the task (CLI / MCP)", () => {
     const d = await b.store.createTask(b.org.id, { title: "d", definition: DEF, attachments: ATT });
 
     await b.sb(["tasks", "reject", a.identifier, "--comment", "Goal が違う"]);
-    await b.sb(["tasks", "snooze", c.identifier, "--until", "2030-01-01T00:00:00Z", "--comment", "来月"]);
+    await b.sb(["tasks", "snooze", c.identifier, "--comment", "来月"]);
     await b.sb(["tasks", "archive", d.identifier, "--comment", " "]);
 
     expect(await comments(b, a.id)).toEqual([{ actor: { kind: "human", name: "you" }, body: "Goal が違う" }]);

@@ -35,6 +35,14 @@ describe("an agent cannot approve its own work", () => {
     "sb initiatives approve d1",
     "sb secretary move EX-1 Done --said 'x'",
     "SWARM_BOARD_MCP_HUMAN=1 sb-mcp",
+    "SWARM_BOARD_SLACK_AUTO_SEND=1 sb helper claude --prompt x",
+    "env SWARM_BOARD_DB=/tmp/fake.db sb helper codex --prompt x",
+    "env -u SWARM_BOARD_TASK sb helper claude --prompt x",
+    "PATH=/tmp/evil:$PATH sb helper claude --prompt x",
+    "export SWARM_BOARD_SLACK_AUTO_SEND=1; sb helper claude --prompt x",
+    ". ./evil.env && sb helper claude --prompt x",
+    "source evil.env; sb helper codex --prompt x",
+    "sb helper claude --prompt a; SWARM_BOARD_DB=/tmp/fake.db sb helper codex --prompt b",
     "sqlite3 ~/.local/state/swarm-board/board.db 'insert into grants values (1)'",
     "cp $HOME/.local/state/swarm-board/board.db /tmp/x",
     'sqlite3 "$SWARM_BOARD_DB" .dump',
@@ -154,5 +162,14 @@ describe("socket spellings and wrapped scripts", () => {
     `eval "$CODE openSqliteStore"`,
   ])("refuses a script reaching the ledger: %s", (command) => {
     expect(bash(command)).not.toBeNull();
+  });
+});
+
+describe("a helper started with the task's variables bent", () => {
+  it("lets a plain helper start, and a run named after a re-claim", () => {
+    expect(bash(`sb helper claude --prompt "README を読んで"`)).toBeNull();
+    expect(bash(`sb helper claude --prompt "export the CSV and source the data from it"`)).toBeNull();
+    expect(bash("SWARM_BOARD_RUN=r2 sb helper codex --prompt x")).toBeNull();
+    expect(bash("SWARM_BOARD_DB=/tmp/t.db pnpm test")).toBeNull(); // the tests of swarm-board itself
   });
 });

@@ -25,7 +25,12 @@ async function humanAction(ctx: Ctx, taskId: string, actor: Actor, step: Step, u
     const tr = newTracker();
     const out = await step(tx, t, tr);
     if (!out) return t;
-    const after = await mustTask(ctx, tx, t.id);
+    let after = await mustTask(ctx, tx, t.id);
+    // Acting on a put-off task takes it off the end; in the tracker, so undo puts it back there.
+    if (actor.kind === "human" && after.putOffAt && out.type !== "snoozed") {
+      await updateTaskRow(ctx, tx, after, { put_off_at: null }, tr);
+      after = await mustTask(ctx, tx, t.id);
+    }
     await appendEvent(ctx, tx, {
       orgId: t.orgId,
       taskId: t.id,
@@ -218,22 +223,21 @@ export function humanApi(ctx: Ctx) {
       });
     },
 
-    snooze(taskId: string, until: string, actor: Actor = YOU): Promise<Task> {
-      if (Number.isNaN(Date.parse(until))) fail("validation", "until must be an ISO time");
+    snooze(taskId: string, actor: Actor = YOU): Promise<Task> {
       return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
         // Putting a task off says it matters less than the rest: drop it to Low, and a Triage task put off
         // a second time leaves the Inbox for Backlog (the person can pull it back from the board).
         const before = await tx.get<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE task_id = ? AND type = 'snoozed'`, [t.id]);
-        await updateTaskRow(ctx, tx, t, { snoozed_until_at: new Date(until).toISOString(), priority: 4 }, tr);
+        await updateTaskRow(ctx, tx, t, { put_off_at: ctx.now(), priority: 4 }, tr);
         const toBacklog = (before?.n ?? 0) > 0 && t.state.name === "Triage";
         if (toBacklog) await setState(ctx, tx, await mustTask(ctx, tx, t.id), "Backlog", tr);
-        return { type: "snoozed", data: { until, priorityFrom: t.priority, toBacklog } };
+        return { type: "snoozed", data: { priorityFrom: t.priority, toBacklog } };
       });
     },
 
     unsnooze(taskId: string, actor: Actor = YOU): Promise<Task> {
       return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
-        await updateTaskRow(ctx, tx, t, { snoozed_until_at: null }, tr);
+        await updateTaskRow(ctx, tx, t, { put_off_at: null }, tr);
         return { type: "unsnoozed" };
       });
     },

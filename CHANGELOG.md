@@ -2,6 +2,10 @@
 
 version は [Semantic Versioning](https://semver.org/lang/ja/) に従います。1.0 になるまでは、DB の表の形・設定・skill の名前が変わる時に minor を、不具合の直しだけの時に patch を上げます。
 
+## 未リリース
+
+- **後回しにしたタスクは、Inbox と起動順の最後尾に回します。** 3 時間たつと元の順位に戻る動きはやめました。後回しにした順に後ろへ並び、本人がそのタスクを判断・移動・編集・コメントすると解けます。Slack の DM には、解けるまで出しません。`sb tasks snooze` の `--until` と MCP の `tasks_snooze` の `until` は無くしました。
+
 ## 0.2.3(2026-11-29)
 
 - 閉じ込めた pane(`sandbox.intakeTasks`)から、作業フォルダの git の hook と `.envrc` を書けないようにしました。後で本人の権限で動くファイルを、agent が仕込めないようにするためです。

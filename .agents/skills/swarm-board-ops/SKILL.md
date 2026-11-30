@@ -52,7 +52,7 @@ sb judgment scores                               # 判断の規則の点数と�
 
 | したいこと | コマンド |
 |---|---|
-| 後回しにする | `sb tasks snooze EX-8 --until 2026-12-01T09:00:00+09:00` |
+| 後回しにする(Inbox と起動順の最後尾へ。戻すのは `--clear`) | `sb tasks snooze EX-8` |
 | 状態を変える(どの状態へも動かせる) | `sb tasks move EX-8 Backlog --comment "理由"` |
 | 直前の操作を取り消す | `sb tasks undo` |
 | 次の pane のモデル・effort | `sb tasks model EX-8 opus` / `sb tasks effort EX-8 high` |

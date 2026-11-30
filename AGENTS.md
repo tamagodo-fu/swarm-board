@@ -10,6 +10,7 @@
 | 運用する(起票、Inbox の片付け、機能の追加、ログと再起動、止まった時の切り分け) | `.agents/skills/swarm-board-ops/` |
 | タスクの定義(受け入れ基準)の下書きを頼まれた | `.agents/skills/swarm-board-define/` |
 | タスクの優先度付けを頼まれた | `.agents/skills/swarm-board-prioritize/` |
+| 目標に照らした週次の見直し(crux review)を頼まれた、`kind=crux-review` のタスクを進める | `.agents/skills/swarm-board-crux/` |
 | swarm-board のタスクを進める agent として起動された(`SWARM_BOARD_TASK` がある) | `.agents/skills/swarm-board-work/` |
 | このリポジトリのコードを直す | `docs/development.md` |
 | triage と Chief of Staff の判断の規則を読む・直す | `agents/judgment/README.md` |

@@ -126,29 +126,22 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual(["missed yesterday", "urgent board deck", "overdue for a month"]);
   });
 
-  it_("later lowers the priority to Low, so the task stops coming back ahead of other work", async () => {
-    const clock = fakeClock();
-    const s = await b.open({ now: clock.now });
+  it_("later lowers the priority to Low", async () => {
+    const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const a = await s.createTask(org.id, { title: "a", definition: DEF, attachments: ATT, priority: 2 });
-    await s.createTask(org.id, { title: "b", definition: DEF, attachments: ATT, priority: 3 });
-
-    await s.snooze(a.id, new Date(clock.now().getTime() + 3600_000).toISOString());
+    await s.snooze(a.id);
     expect((await s.getTask(a.id))!.priority).toBe(4);
-    clock.advance(3601_000);
-    expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual(["b", "a"]);
   });
 
   it_("a second later on a Triage task moves it to Backlog, out of the Inbox", async () => {
-    const clock = fakeClock();
-    const s = await b.open({ now: clock.now });
+    const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const a = await s.createTask(org.id, { title: "a", definition: DEF, attachments: ATT, priority: 2 });
-    const soon = () => new Date(clock.now().getTime() + 1000).toISOString();
 
-    await s.snooze(a.id, soon());
+    await s.snooze(a.id);
     expect((await s.getTask(a.id))!.state.name).toBe("Triage");
-    await s.snooze(a.id, soon());
+    await s.snooze(a.id);
     expect((await s.getTask(a.id))!.state.name).toBe("Backlog");
     expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual([]);
 
@@ -156,26 +149,78 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     expect((await s.getTask(a.id))!).toMatchObject({ state: { name: "Triage" }, priority: 4 });
   });
 
-  it_("snoozed items go to the end until their time comes", async () => {
+  /** Three definitions waiting, the urgent ones put off in the order c, a. */
+  async function putOff() {
     const clock = fakeClock();
     const s = await b.open({ now: clock.now });
     const org = await s.createOrg({ key: "EX", name: "Example" });
-    const a = await s.createTask(org.id, { title: "a", definition: DEF, initiative: GOAL, attachments: ATT });
+    const file = (title: string, priority: 1 | 4) => s.createTask(org.id, { title, priority, definition: DEF, attachments: ATT });
+    const a = await file("a", 1);
+    await file("b", 4);
+    const c = await file("c", 1);
+    await s.snooze(c.id);
     clock.advance(1000);
-    await s.createTask(org.id, { title: "b", definition: DEF, initiative: GOAL, attachments: ATT });
-    await s.snooze(a.id, new Date(clock.now().getTime() + 3600_000).toISOString());
+    await s.snooze(a.id);
+    const queue = async () => (await s.inboxQueue(org.id)).map((i) => [i.task.title, i.snoozed]);
+    return { clock, s, org, a, c, queue };
+  }
 
-    let q = await s.inboxQueue(org.id);
-    expect(q.map((i) => [i.task.title, i.snoozed])).toEqual([
-      ["b", false],
-      ["a", true],
-    ]);
-    clock.advance(3601_000);
-    q = await s.inboxQueue(org.id);
-    expect(q.map((i) => [i.task.title, i.snoozed])).toEqual([
-      ["a", false],
-      ["b", false],
-    ]);
+  it_("put-off items stay at the end, in the order they were put off, however long it takes", async () => {
+    const { clock, queue } = await putOff();
+    expect(await queue()).toEqual([["b", false], ["c", true], ["a", true]]);
+    clock.advance(30 * 24 * 3600_000);
+    expect(await queue()).toEqual([["b", false], ["c", true], ["a", true]]);
+  });
+
+  it_("your comment, edit or move on the task takes it off the end; an agent's does not", async () => {
+    const { s, a, c } = await putOff();
+    const at = async (id: string) => (await s.getTask(id))!.putOffAt;
+
+    await s.comment(a.id, "note", { kind: "agent", name: "codex" });
+    await s.updateTask(a.id, { title: "a2" }, { kind: "system", name: "runner" });
+    expect(await at(a.id)).not.toBeNull();
+
+    await s.comment(a.id, "見た");
+    expect(await at(a.id)).toBeNull();
+    await s.updateTask(c.id, { priority: 2 });
+    expect(await at(c.id)).toBeNull();
+
+    await s.snooze(a.id);
+    await s.move(a.id, "Todo");
+    expect(await at(a.id)).toBeNull();
+  });
+
+  it_("a decision takes it off the end, and undoing the decision puts it back", async () => {
+    const { s, org, a } = await putOff();
+    const before = (await s.getTask(a.id))!.putOffAt;
+    await s.act(a.id, "go");
+    expect((await s.getTask(a.id))!.putOffAt).toBeNull();
+    await s.undo(org.id);
+    expect((await s.getTask(a.id))!.putOffAt).toBe(before);
+  });
+
+  it_("the comment written with a later keeps the task at the end", async () => {
+    const { s, a } = await putOff();
+    await s.comment(a.id, "来週でよい", { kind: "human", name: "you" }, { keepPutOff: true });
+    expect((await s.getTask(a.id))!.putOffAt).not.toBeNull();
+  });
+
+  it_("the runner's line has put-off tasks last, in the order they were put off", async () => {
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const file = (title: string) => s.createTask(org.id, { title, state: "Todo", definition: DEF, attachments: ATT });
+    const a = await file("a");
+    const c = await file("c");
+    await file("d");
+    await s.snooze(c.id);
+    clock.advance(1000);
+    await s.snooze(a.id);
+    expect((await s.listClaimable(org.id)).map((t) => t.title)).toEqual(["d", "c", "a"]);
+
+    clock.advance(1000);
+    await s.snooze(c.id); // put off again: behind the others
+    expect((await s.listClaimable(org.id)).map((t) => t.title)).toEqual(["d", "a", "c"]);
   });
 
   it_("is empty when nothing waits on you", async () => {

@@ -98,6 +98,7 @@ export async function updateTaskRow(
 // ---------- events ----------
 
 export interface EventInput {
+  id?: string;
   orgId: string;
   taskId: string | null;
   type: EventType;
@@ -116,7 +117,7 @@ export async function appendEvent(ctx: Ctx, tx: Sql, e: EventInput): Promise<str
     [e.orgId],
   );
   if (!seqRow) fail("not_found", `org ${e.orgId}`);
-  const id = newId();
+  const id = e.id ?? newId();
   await tx.run(
     `INSERT INTO events (id, org_id, task_id, seq, type, actor_kind, actor_name, body, data, undoable, undoes_event_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

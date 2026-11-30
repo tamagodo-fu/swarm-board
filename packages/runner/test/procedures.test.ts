@@ -22,6 +22,13 @@ describe("kind procedures", () => {
     expect(prompt).not.toContain("{{");
   });
 
+  it("puts the crux review procedure into the first prompt of a kind=crux-review task", async () => {
+    const prompt = await firstPrompt(await world(), ["kind=crux-review"]);
+    expect(prompt).toContain("crux review の手順");
+    expect(prompt).toContain("--state Triage");
+    expect(prompt).not.toContain("{{");
+  });
+
   it("adds no procedure to other tasks", async () => {
     const prompt = await firstPrompt(await world(), ["kind=reply"]);
     expect(prompt).not.toContain("の手順");

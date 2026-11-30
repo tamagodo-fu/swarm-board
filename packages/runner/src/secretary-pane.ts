@@ -17,6 +17,8 @@ export interface PaneItem {
   model: string | null;
   /** The "waits" line was said for it. */
   noticed: boolean;
+  /** What the chat is told of the files given with it ("" or absent: none). */
+  files?: string;
 }
 
 /** The message typed into the chat and not answered yet. */
@@ -70,7 +72,7 @@ export function paneState(stateDir: string, orgKey: string) {
   return {
     queued,
     inflight,
-    enqueue: ({ seq, text, model, noticed }: PaneItem) => write(join(queueDir, `${seq}.json`), { seq, text, model, noticed }),
+    enqueue: ({ seq, text, model, noticed, files }: PaneItem) => write(join(queueDir, `${seq}.json`), { seq, text, model, noticed, files }),
     dequeue: (seq: number) => rmSync(join(queueDir, `${seq}.json`), { force: true }),
     /** False when another process already has a message in the chat. */
     send(i: Inflight): boolean {

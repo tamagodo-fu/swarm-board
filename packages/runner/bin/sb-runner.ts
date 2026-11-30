@@ -30,6 +30,7 @@
 //   autoClose   { enabled, hours, limit, model }              12:00 / 19:00 (Japan): close tasks found finished outside
 //   shapingReview { enabled, hour, model }                    Wednesdays (Japan): grade the week's triage
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
+//   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
 //   runner      { maxConcurrent, agents, idleMinutes, afterNudgeMinutes }
 //                                                             an idle pane is nudged after idleMinutes (20) and stopped
 //                                                             afterNudgeMinutes (20) later; a pane on a usage limit is stopped at once
@@ -193,6 +194,7 @@ async function main() {
       slackIntake: jobs.slackIntake,
       intakes: jobs.intakes,
       initiativeDrafts: jobs.initiativeDrafts,
+      cruxReview: jobs.cruxReview,
       shapingReview: jobs.shapingReview,
       commentOrders: jobs.commentOrders,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),

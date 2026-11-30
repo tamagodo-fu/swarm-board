@@ -22,8 +22,6 @@ export interface SlackInboxOptions {
   stateDir: string;
   /** The board's URL, for the 画面で開く link. */
   webUrl: string;
-  /** How long 後回し pushes an item back (same default as the server: 3 h). */
-  laterMs?: number;
   now?: () => Date;
   log?: (msg: string) => void;
 }
@@ -130,7 +128,6 @@ export function createSlackInbox(opts: SlackInboxOptions) {
   const { store, client } = opts;
   const log = opts.log ?? (() => {});
   const now = opts.now ?? (() => new Date());
-  const laterMs = opts.laterMs ?? 3 * 3600_000;
   let dm: string | null = null;
   /** One thing at a time: polling and clicks never interleave. */
   let chain: Promise<unknown> = Promise.resolve();
@@ -179,7 +176,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     return id;
   }
 
-  /** Items to show, in order: the secretary's order first, then core's. Snoozed items wait in the screen. */
+  /** Items to show, in order: the secretary's order first, then core's. Put-off items (後回し) wait in the screen. */
   async function queue(o: Org): Promise<InboxItem[]> {
     const items = (await store.inboxQueue(o.id)).filter((i) => !i.snoozed);
     const order = secretaryOrder(o);
@@ -285,7 +282,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     if (!item) return stale();
     const label = labelFor(item, op);
     try {
-      if (op.action === "later") await store.snooze(m.taskId, new Date(now().getTime() + laterMs).toISOString());
+      if (op.action === "later") await store.snooze(m.taskId);
       else {
         const [, , askId, expectedHash] = m.key.split(":");
         await store.act(m.taskId, op.action, { comment: opts2.comment, option: "option" in op ? op.option : undefined, askId: askId || undefined, expectedHash });
@@ -418,7 +415,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
   }
 
   let seen: { seq: number; at: number } | null = null;
-  /** Polling step: sync when the ledger's seq moved, and at least once a minute (snoozes end and the secretary reorders without an event). */
+  /** Polling step: sync when the ledger's seq moved, and at least once a minute (the secretary reorders without an event). */
   async function tickNow(): Promise<void> {
     const seq = await store.latestSeq((await org()).id);
     const at = now().getTime();

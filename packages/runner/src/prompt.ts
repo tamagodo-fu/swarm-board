@@ -92,6 +92,8 @@ export function agentPrompt(input: {
   worktree?: { path: string; branch: string; install: boolean };
   /** The pane is confined (sandbox.ts): no network, no MCP, no guide or org files, a small `sb`. */
   confined?: boolean;
+  /** Files the person attached to the task on the screen (task-files.ts), with where they are on disk. */
+  files?: ReadonlyArray<{ title: string; path: string }>;
 }): string {
   const { task } = input.claim;
   const lines = [
@@ -121,6 +123,11 @@ export function agentPrompt(input: {
     lines.push(
       "This task has no definition (the human moved it on without one). Work from its title, description and attachments: decide what finished looks like, say it in the --note of sb submit, and ask only if you cannot tell what is wanted.",
     );
+  }
+  // A confined pane cannot read the state folder, so its files are not offered to it.
+  if (input.files?.length && !input.confined) {
+    lines.push("The human attached these files to the task. Read the ones the work needs (they are part of the request):");
+    for (const f of input.files) lines.push(`- ${f.title}: ${f.path}`);
   }
   if (input.comments?.length) lines.push(...input.comments);
   if (input.slackReplies?.length) {

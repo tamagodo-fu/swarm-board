@@ -26,7 +26,7 @@ function stateColumns(i: ImportTaskInput, now: string, prev: R | undefined): Rec
     archived_at: canceledAt,
   };
   if (i.output !== undefined) cols.output = toJson(i.output);
-  if (i.snoozedUntilAt !== undefined) cols.snoozed_until_at = i.snoozedUntilAt;
+  if (i.putOffAt !== undefined) cols.put_off_at = i.putOffAt;
   return cols;
 }
 

@@ -44,6 +44,9 @@ export interface OrgConfig {
   slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
   /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: each send needs the person's permission, else it stays a draft the person sends. */
   slack?: { autoSend?: boolean; prefix?: string };
+  /** The weekly crux review (Monday 08:00 Japan time): an agent diagnoses the week against the org's goals and proposes
+   * at most three tasks in Triage. Off by default. `project`: the repository folder that holds the org's facts. */
+  cruxReview?: { enabled?: boolean; hour?: number; project?: string };
   /** The weekly shaping review (Wednesday 10:00 Japan time). Off by default. */
   shapingReview?: { enabled?: boolean; model?: string; hour?: number };
   /** Archive / reject comments with instructions become tasks (on by default). */
@@ -94,6 +97,7 @@ export function jobsFor(cfg: OrgConfig) {
     commentOrders: cfg.commentOrders?.enabled === false ? null : { systemProject: cfg.systemProject, model: cfg.commentOrders?.model },
     initiativeDrafts: cfg.initiatives?.updates?.enabled === false ? null : { model: cfg.initiatives?.updates?.model, hour: cfg.initiatives?.updates?.hour },
     decisionsProposal: cfg.decisionsProposal?.enabled ? { model: cfg.decisionsProposal.model } : null,
+    cruxReview: cfg.cruxReview?.enabled ? { hour: cfg.cruxReview.hour, project: cfg.cruxReview.project } : null,
     problems,
   };
 }

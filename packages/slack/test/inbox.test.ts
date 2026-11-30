@@ -220,7 +220,7 @@ describe("the other buttons", () => {
     await inbox.handleAction({ user: ME, ...button(slack.posted[1]!.blocks, "sb_later") });
     await inbox.sync();
 
-    expect((await store.getTask("EX-1"))!.snoozedUntilAt).not.toBeNull();
+    expect((await store.getTask("EX-1"))!.putOffAt).not.toBeNull();
     expect(slack.latest(first.ts)!.text).toContain("済: 後回し");
     expect(slack.posted.map((p) => p.text.slice(0, 4))).toEqual(["EX-1", "EX-2"]);
   });
@@ -369,16 +369,20 @@ describe("watching the ledger", () => {
     expect(slack.posted).toHaveLength(1);
   });
 
-  it("brings a 後回し item back once its time has passed, even with no ledger change", async () => {
+  it("does not bring a 後回し item back by itself; your next move on it does", async () => {
     let clock = Date.now();
-    const { inbox, slack, triage } = await setup({ now: () => new Date(clock) });
+    const { inbox, slack, store, triage } = await setup({ now: () => new Date(clock) });
     await triage("Aさんへの返信");
     await inbox.tick();
     await inbox.handleAction({ user: ME, ...button(slack.posted[0]!.blocks, "sb_later") });
     await inbox.tick();
     expect(slack.posted).toHaveLength(1);
 
-    clock += 3 * 3600_000 + 1;
+    clock += 24 * 3600_000;
+    await inbox.tick();
+    expect(slack.posted).toHaveLength(1);
+
+    await store.comment("EX-1", "やっぱり今見る");
     await inbox.tick();
 
     expect(slack.posted).toHaveLength(2);
@@ -396,7 +400,7 @@ describe("handled on the screen", () => {
     const first = slack.posted[0]!;
     await inbox.handleAction({ user: ME, ...button(first.blocks, "sb_archive") });
     const second = slack.posted[1]!;
-    await store.snooze("EX-2", new Date(Date.now() + 3600_000).toISOString());
+    await store.snooze("EX-2");
 
     await inbox.sync();
 
@@ -414,7 +418,7 @@ describe("handled on the screen", () => {
 
     await inbox.handleAction({ user: ME, ...button(slack.latest(first.ts)!.blocks, "sb_undo") });
 
-    expect((await store.getTask("EX-1"))!.snoozedUntilAt).toBeNull();
+    expect((await store.getTask("EX-1"))!.putOffAt).toBeNull();
     expect(slack.posted).toHaveLength(2);
   });
 });

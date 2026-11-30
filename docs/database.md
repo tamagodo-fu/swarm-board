@@ -37,6 +37,7 @@ erDiagram
     text project_id FK
     text parent_id FK
     int held_by_hand "人が作業中と決めた"
+    text put_off_at "後回しにした時刻"
     int version "楽観ロック"
   }
   events {

@@ -6,6 +6,7 @@
   "internalDomains": ["example.com"],
   "runner": { "agents": ["claude-code"] },
   "decisionsProposal": { "enabled": false },
+  "cruxReview": { "enabled": false, "hour": 8, "project": "notes" },
   "autoClose": { "enabled": false },
   "shapingReview": { "enabled": false },
   "slack": { "autoSend": false },

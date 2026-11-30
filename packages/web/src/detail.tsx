@@ -21,6 +21,7 @@ import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useState, type ReactNode } from "react";
 import { ActionBar } from "./actions.tsx";
 import { Artifacts } from "./artifacts.tsx";
+import { Attachments, FileDrop, WithClip } from "./files.tsx";
 import { Clamped, FoldedMarkdown } from "./fold.tsx";
 import { PriorityIcon } from "./icons.tsx";
 import { LinkedText } from "./linked-text.tsx";
@@ -210,16 +211,18 @@ function Instruct({ t }: { t: Task }) {
   };
   return (
     <VStack gap={2}>
-      <TextArea
-        label="指示"
-        isLabelHidden
-        rows={2}
-        placeholder={`${agentOf(t)} に指示する(作業中でも割り込める)`}
-        value={v}
-        onChange={setV}
-        {...({ onKeyDown: (e: KeyboardEvent) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && (e.preventDefault(), void say()) } as object)}
-      />
-      <HStack gap={1}>
+      <WithClip t={t}>
+        <TextArea
+          label="指示"
+          isLabelHidden
+          rows={2}
+          placeholder={`${agentOf(t)} に指示する(作業中でも割り込める)`}
+          value={v}
+          onChange={setV}
+          {...({ onKeyDown: (e: KeyboardEvent) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && (e.preventDefault(), void say()) } as object)}
+        />
+      </WithClip>
+      <HStack gap={1} vAlign="center">
         <Button variant="primary" size="sm" label="指示を送る" onClick={() => void say()} tooltip="⌘↵" {...({ "data-testid": "say" } as object)} />
         {t.lease ? <Button size="sm" label="止める" onClick={() => void stop(t)} /> : null}
         <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive")} endContent={<Kbd keys="x" />} />
@@ -242,6 +245,7 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
     <Instruct key={t.id} t={t} />
   ) : null;
   return (
+    <FileDrop t={t} fill>
     <Layout
       height="fill"
       {...({ "data-testid": "detail" } as object)}
@@ -269,6 +273,7 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
                 {src?.quote ? <Text color="secondary">「{src.quote}」</Text> : null}
               </VStack>
             </Card>
+            <Attachments t={t} />
             {t.state.name === "In Progress" && !a && t.lease ? <Text color="secondary">{agentOf(t)} が作業中 · 確保 残り {leaseLeftMin(t)} 分</Text> : null}
             <Divider />
             <Text weight="semibold">{head}</Text>
@@ -278,5 +283,6 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
       }
       footer={dock ? <LayoutFooter hasDivider>{dock}</LayoutFooter> : undefined}
     />
+    </FileDrop>
   );
 }
