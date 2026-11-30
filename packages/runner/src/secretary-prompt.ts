@@ -3,6 +3,7 @@ import type { InboxView } from "./secretary-cases.ts";
 import type { Trigger } from "./secretary.ts";
 import { ACT_TOOLS, lookupGuide, rootsText } from "./secretary-tools.ts";
 import { loadJudgment, secretaryRules, type JudgmentSkill } from "./judgment-skill.ts";
+import { SLACK_GUIDE } from "./secretary-slack.ts";
 
 /** What the screen does by itself, so that asking for it is not taken as a request to file. */
 const RESUME = "Asked only to resume the one-at-a-time asking (「再開して」, no task named): the Inbox screen brings the next item back by itself. Say so in one line; file nothing, route none.";
@@ -52,13 +53,13 @@ export function inboxView(i: InboxItem, initiatives: Initiative[] = []): InboxVi
   };
 }
 
-export function secretaryPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = []): string {
-  return secretaryPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots);
+export function secretaryPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = [], slack = false): string {
+  return secretaryPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots, slack);
 }
 
 /** The prompt from the items as shown (the evaluation judges logged or rebuilt inboxes again).
  * `starts`: the runner's start line (see secretary-tools `startFacts`), given with the human's message. */
-export function secretaryPromptOf(org: Pick<Org, "name">, views: InboxView[], trigger: Trigger, continuing: boolean, recent: OrgMessage[], gbrain: boolean, skill: JudgmentSkill, starts = "", roots?: readonly string[]): string {
+export function secretaryPromptOf(org: Pick<Org, "name">, views: InboxView[], trigger: Trigger, continuing: boolean, recent: OrgMessage[], gbrain: boolean, skill: JudgmentSkill, starts = "", roots?: readonly string[], slack = false): string {
   const parts = continuing ? [] : [`${secretaryRules(skill)}\n${FIXED}`.replace("{org}", org.name).replace("{roots}", rootsText(roots))];
   if (recent.length) {
     const head = continuing ? "Said since your last turn, in the herdr chat (oldest first)" : "Recent conversation (oldest first)";
@@ -68,7 +69,7 @@ export function secretaryPromptOf(org: Pick<Org, "name">, views: InboxView[], tr
   if (starts && trigger.kind === "message") parts.push(starts);
   parts.push(
     trigger.kind === "message"
-      ? `${lookupGuide(roots)}\n${ACT_TOOLS}${gbrain ? `\n${GBRAIN}` : ""}\n\nThe human says:\n${trigger.text}${trigger.files ? `\n\n${trigger.files}` : ""}`
+      ? `${lookupGuide(roots)}\n${ACT_TOOLS}${gbrain ? `\n${GBRAIN}` : ""}${slack ? `\n${SLACK_GUIDE}` : ""}\n\nThe human says:\n${trigger.text}${trigger.files ? `\n\n${trigger.files}` : ""}`
       : `Ledger event${trigger.note ? `: ${trigger.note}` : ""}. Update the order. Say something only if the human must know now. This is not a message from the human: do not carry on earlier requests (you can only look things up now).`,
   );
   return parts.join("\n\n");

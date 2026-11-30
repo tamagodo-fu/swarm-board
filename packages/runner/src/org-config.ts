@@ -88,6 +88,9 @@ export function jobsFor(cfg: OrgConfig) {
     if (userId) slackIntake = { ...rest, userId, ...(cfg.slack?.prefix ? { slackPrefix: cfg.slack.prefix } : {}), ...(cfg.intake?.person?.name ? { person: cfg.intake.person } : {}) };
     else problems.push("slackIntake.userId is missing in tools.json: the Slack intake does not run");
   }
+  if (cfg.secretary?.provider === "codex" || cfg.secretary?.fallback?.provider === "codex") {
+    problems.push("secretary: codex cannot be held to the Chief of Staff's limits (which commands it runs), so claude answers: remove \"codex\" from tools.json");
+  }
   if ("oneonone" in cfg) problems.push("oneonone is no longer part of swarm-board and is ignored: remove it from tools.json");
   return {
     autoClose: cfg.autoClose?.enabled ? { hours: cfg.autoClose.hours, limit: cfg.autoClose.limit, model: cfg.autoClose.model } : null,

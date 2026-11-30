@@ -1,9 +1,10 @@
 // Files the person hands over (a spreadsheet, a deck, a screenshot): on a task, for its agent to work from, kept in
 // <stateDir>/files/<task id>/, apart from the task's attachments (those are the sources a task was filed from,
 // and triage reads them as such); or with a line to the Chief of Staff, kept in
-// <stateDir>/chat-files/<org id>/<message id>/. Each folder's index.json keeps each file's name as it was given.
+// <stateDir>-chat-files/<org id>/<message id>/ (outside the state folder, where the secretary works, so that it can
+// be let into its own org's folder only). Each folder's index.json keeps each file's name as it was given.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { SwarmBoardError } from "@swarm-board/core";
 
@@ -103,9 +104,31 @@ export function removeTaskFile(stateDir: string, taskId: string, name: string): 
 
 /** A message id as the screen makes it: nothing else names a folder. */
 export const MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const CHAT_FILES_DIR = "chat-files";
+export const chatFilesDir = (stateDir: string) => `${resolve(stateDir)}-chat-files`;
+export const chatOrgDir = (stateDir: string, orgId: string) => join(chatFilesDir(stateDir), orgId);
 
-const chatOrgDir = (stateDir: string, orgId: string) => resolve(stateDir, CHAT_FILES_DIR, orgId);
+/** Moves what was first kept in <stateDir>/chat-files/ to where it is kept now. The server and the runner call it as
+ * they start, maybe at once. A message that already has files in the new place stays where it was. */
+export function moveChatFiles(stateDir: string): void {
+  /** Another process may have taken it, or the folder is not empty: both leave nothing to do here. */
+  const attempt = (act: () => void) => {
+    try {
+      act();
+    } catch (err) {
+      if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
+    }
+  };
+  const folders = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
+  const first = join(resolve(stateDir), "chat-files");
+  for (const org of folders(first)) {
+    for (const message of folders(join(first, org))) {
+      mkdirSync(chatOrgDir(stateDir, org), { recursive: true });
+      attempt(() => renameSync(join(first, org, message), join(chatOrgDir(stateDir, org), message)));
+    }
+    attempt(() => rmdirSync(join(first, org)));
+  }
+  attempt(() => rmdirSync(first));
+}
 
 export function addChatFile(stateDir: string, orgId: string, messageId: string, given: string, body: Uint8Array, now = new Date()): TaskFile {
   if (!MESSAGE_ID.test(messageId)) throw new SwarmBoardError("validation", "not a message id");

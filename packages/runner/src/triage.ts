@@ -6,6 +6,7 @@ import { PROPOSAL_LABEL } from "@swarm-board/cli";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { parseJsonReply } from "./llm.ts";
+import { projectFacts } from "./project-choice.ts";
 import { openInitiatives, triagePrompt } from "./triage-prompt.ts";
 import { humanLines, isSplitParent, LABELS, MAX_HUMAN_LINES, paneLines, parseDefinition, parseShape, type Shape } from "./shape.ts";
 
@@ -20,6 +21,8 @@ export interface TriageOptions {
   model?: string;
   /** The person's decision rules / past decisions related to the text (worker I's `sb rules search`). Null = none. */
   rulesSearch?: (text: string) => Promise<string | null>;
+  /** tools.json `projectRoots`: the folders a task's project can be. */
+  projectRoots?: readonly string[];
   onAlert?: (message: string) => void;
   now?: () => Date;
 }
@@ -66,12 +69,14 @@ interface Verdict {
   priority: Priority;
   reason: string;
   shape: Shape;
+  /** The project folder for a task that has none (null: none, or it has one). */
+  project: string | null;
   /** The gate: "just-do" skips the person's approval. Anything unclear is "define". */
   route: "just-do" | "define";
   routeReason: string;
 }
 
-function parseVerdict(text: string, needsDefinition: boolean, initiativeKeys: readonly string[]): Verdict {
+function parseVerdict(text: string, needsDefinition: boolean, initiativeKeys: readonly string[], projects: readonly string[]): Verdict {
   const r = parseJsonReply(text);
   const p = r.priority;
   if (p !== 1 && p !== 2 && p !== 3 && p !== 4) throw new Error(`priority must be 1-4, got ${JSON.stringify(p)}`);
@@ -80,7 +85,7 @@ function parseVerdict(text: string, needsDefinition: boolean, initiativeKeys: re
   const definition = parseDefinition(r.definition);
   if (needsDefinition && !definition) throw new Error("no usable definition in the reply");
   const routeReason = typeof r.routeReason === "string" ? cut(r.routeReason.split("\n")[0]!, MAX.reason) : "";
-  return { definition, priority: p, reason, shape: parseShape(r, initiativeKeys), route: r.route === "just-do" && routeReason ? "just-do" : "define", routeReason };
+  return { definition, priority: p, reason, shape: parseShape(r, initiativeKeys), project: typeof r.project === "string" && projects.includes(r.project) ? r.project : null, route: r.route === "just-do" && routeReason ? "just-do" : "define", routeReason };
 }
 
 /** The gate's own Triage → Todo moves are logged with this opening (it also marks "already skipped once"). */
@@ -126,14 +131,16 @@ export function createTriage(opts: TriageOptions) {
     const needsDefinition = task.drafting || !task.definition || (!!pass.redraft && !personSet(events, "definition"));
     // A priority someone asked an agent to set stays too, when the definition is drafted afterwards.
     const keepPriority = (!!pass.redraft && personSet(events, "priority")) || (task.priority !== 0 && agentSet(events, "priority"));
-    const prompt = triagePrompt(task, events, initiatives, rules, now().toISOString().slice(0, 10), needsDefinition, loadOrgJudgment(opts.env, (await org()).key));
+    const facts = task.project ? null : projectFacts(opts.env.HOME ?? "", opts.projectRoots, task, await store.listTasks(task.orgId, { includeCanceled: true }));
+    const folders = facts?.names ?? [];
+    const prompt = triagePrompt(task, events, initiatives, rules, now().toISOString().slice(0, 10), needsDefinition, loadOrgJudgment(opts.env, (await org()).key), folders.length ? facts!.text : null);
     // No tools at all: the task text comes from outside (Slack, mail, an external tracker) and must not steer the model into reading files.
     const keys = openInitiatives(initiatives).map((i) => i.key);
     const ask = (model?: string) => claudeOnce(prompt, { env: opts.env, cwd: opts.stateDir, tools: [], allowedTools: [], noMcp: true, model });
     // A small model drops fields of the long reply for large tasks; the retry goes to a larger model.
     const v = await ask(opts.model)
-      .then((text) => parseVerdict(text, needsDefinition, keys))
-      .catch(async () => parseVerdict(await ask(RETRY_MODEL), needsDefinition, keys));
+      .then((text) => parseVerdict(text, needsDefinition, keys, folders))
+      .catch(async () => parseVerdict(await ask(RETRY_MODEL), needsDefinition, keys, folders));
     const current = await store.getTask(task.id);
     if (!current || current.version !== task.version || current.state.name !== task.state.name) return null;
     return apply(task, initiativeKeyOf(task, initiatives), keepPriority ? { ...v, priority: task.priority as Verdict["priority"] } : v, needsDefinition, !!pass.dryRun, keepPriority, !!pass.redraft);
@@ -158,6 +165,7 @@ export function createTriage(opts: TriageOptions) {
         priority,
         ...(needsDefinition ? { definition: v.definition } : {}),
         ...(!own && shape.initiative ? { initiative: shape.initiative } : {}),
+        ...(v.project ? { project: v.project } : {}),
         ...(add.length ? { labels: [...task.labels, ...add] } : {}),
       },
       TRIAGE,
@@ -165,6 +173,7 @@ export function createTriage(opts: TriageOptions) {
     const lines = [
       `重要度: ${LABEL[priority]} — ${v.reason}${capped ? `(Initiative なしで、期限も迫らず社外・役員も待っていないので ${LABEL[v.priority]} ではなく Medium)` : ""}`,
       initiative ? `Initiative: ${initiative}` : "Initiative なし(雑務)",
+      ...(v.project ? [`Project: ${v.project}`] : []),
     ];
     for (const line of paneLines(shape)) await store.comment(task.id, line, TRIAGE);
     const park = !!toBacklog && task.state.name !== "Backlog" && !putBackByPerson(await store.listEvents(task.id));

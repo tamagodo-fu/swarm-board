@@ -1,6 +1,6 @@
 # 同梱の skill: いつ、誰が、何のために使うか
 
-swarm-board には、agent 向けの手順書が 5 つ skill として入っています(`.agents/skills/`)。人が Claude Code や Codex に頼む時に使う skill が 4 つ、runner が起動した agent が読む skill が 1 つです。runner と Chief of Staff は skill を名前で呼びません。triage や Chief of Staff の判断は、`agents/judgment/` の規則ファイルをプロンプトに入れて行います。
+swarm-board には、agent 向けの手順書が 7 つ skill として入っています(`.agents/skills/`)。人が Claude Code や Codex に頼む時に使う skill が 5 つ、runner が起動した agent だけが読む skill が 2 つです。タスクの種類(`kind=crux-review`・`kind=schedule`)の手順も skill に置き、runner がその本文(front matter を除く)を最初のプロンプトに入れます。runner と Chief of Staff は skill を名前で呼びません。triage や Chief of Staff の判断は、`agents/judgment/` の規則ファイルをプロンプトに入れて行います。規則ファイルは毎週採点して Org ごとに書き換える小さな判断の単位で、手順書とは育て方が違うためです(`agents/judgment/README.md`)。
 
 | skill | 呼ばれる時 | 使う人 | 書くもの |
 |---|---|---|---|
@@ -8,9 +8,11 @@ swarm-board には、agent 向けの手順書が 5 つ skill として入って�
 | [`swarm-board-ops`](#swarm-board-ops-日々の運用を本人と一緒に回す) | 「タスクを足して」「何が詰まってる?」「再起動して」と頼んだ時 | 運用する人 | 起票、状態の移動、`tools.json`(了承を取ってから) |
 | [`swarm-board-define`](#swarm-board-define-定義の下書きを書く) | 「EX-12 の定義を書いて」と頼んだ時 | 本人と agent | タスクの定義の下書き |
 | [`swarm-board-prioritize`](#swarm-board-prioritize-優先度を理由と一緒に付ける) | 「EX-12 の優先度を付けて」と頼んだ時 | 本人と agent | タスクの優先度と理由 |
+| [`swarm-board-crux`](#swarm-board-crux-目標に照らして今週のタスクを提案する) | 「crux review して」と頼んだ時、毎週月曜の `kind=crux-review` のタスク | 本人と agent | 診断と、Triage への提案(3 件まで) |
 | [`swarm-board-work`](#swarm-board-work-起動された-agent-がタスクを進める) | runner がタスクで agent を起動した時 | タスクを進める agent | output の提出、質問、心拍 |
+| [`swarm-board-schedule`](#swarm-board-schedule-本人の代理で日程を決める) | runner が `kind=schedule` のタスクで agent を起動した時 | タスクを進める agent | 予定の作成と、依頼への返信(どちらも手順の条件の中で) |
 
-## いつ呼ばれるか: 人が頼む 4 つと、runner が渡す 1 つ
+## いつ呼ばれるか: 人が頼む 5 つと、runner だけが渡す 2 つ
 
 タスクの一生の中で各 skill が呼ばれる位置は、README の図([いつ呼ばれるか](../README.md#いつ呼ばれるか-タスクの一生の中の位置))にあります。要点は次のとおりです。
 
@@ -18,6 +20,8 @@ swarm-board には、agent 向けの手順書が 5 つ skill として入って�
 - 起票から Draft までは runner の triage が定義と優先度を自動で書き、頼み直したい時に `swarm-board-define`・`swarm-board-prioritize` を使う。
 - Todo から In Review までは、runner が起動した agent が `swarm-board-work` を読んで進める。FB の後も同じ手順書で読み直す。
 - 運用の相談は、いつでも `swarm-board-ops` が受ける。
+- 毎週月曜は、runner が立てる `kind=crux-review` のタスクで `swarm-board-crux` が動く。手で頼む時も同じ手順を使う。
+- 種類が決まったタスク(`kind=schedule` など)では、runner がその種類の skill の本文を最初のプロンプトに入れる。
 
 ## 置き場所: 正本は 1 か所で、ほかは symlink
 
@@ -82,7 +86,17 @@ runner がタスクで agent を起動すると、`SWARM_BOARD_TASK` などの�
 2. **過去の判断を引く**: 判断の場面では、聞く前に `sb rules search` で判断ルールと過去の判断を探す。
 3. **lease を切らさない**: 10 分ずつの確保を、hook か `sb heartbeat` で更新する。
 4. **決められないことだけ聞く**: Claude Code は `AskUserQuestion`、Codex・Grok は `sb ask`。答えが来るまで止まって待つ。
-5. **外へ書く時は許可を得るか下書きで残す**: メール・Slack の送信、公開、main への push などは、hook が中身を人の Inbox に出して許可を待つ。
+5. **外へ書く時は許可を得るか、承認の後に送る**: メール・Slack の送信、公開、main への push などは、hook が中身を人の Inbox に出して許可を待つ。GitHub のレビューのように見てから送るものは `sb submit --send` で出し、承認の後に送って `--sent` で完了にする。
 6. **提出して止まる**: `sb submit EX-8 --body - …` で output を出す。commit やファイルは `--commit`・`--file` で申告し、swarm-board が確かめる。
 
+**repo の本体を直す時**: runner が worktree を作らない project でも、他の作業と重なりそうな部分(skill・指示ファイル・正本の文書・コードなど)を直すタスクは、agent が自分で worktree を作る。repo を文脈に読んで資料を作るだけなら作らない。
+
 タスクの承認・差し戻し・移動、台帳(`board.db`)への直接の書き込み、定義の編集はしません。
+
+## swarm-board-crux: 目標に照らして今週のタスクを提案する
+
+毎週月曜、runner が `cruxReview` を有効にした Org ごとに `kind=crux-review` のタスクを立て、agent がこの手順で進めます。Org の `context/crux.md` が正とするものだけを正とし、事実で crux(最も重要で手を付けられる難所)を 1 つに絞り、今週のタスクを Triage に 3 件まで提案します。手で頼む時に Org の名指しが無ければ、どの Org を見るかを本人に聞きます。「全部」なら Org ごとに別のセッションでレビューし、最後に Org ごとの結論を並べて要約します。
+
+## swarm-board-schedule: 本人の代理で日程を決める
+
+取り込み(Slack・Gmail など)が日程調整の依頼と判断して `kind=schedule` を付けたタスクで、runner がこの本文を最初のプロンプトに入れます。本人の Slack の user ID・社内のメールドメイン・名前は、runner が `{{…}}` の場所に埋めます。社外の人がいる時や判断に迷う時は、予定を作らずに本人に聞きます。

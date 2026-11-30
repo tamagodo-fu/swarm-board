@@ -37,6 +37,7 @@ afterEach(async () => {
   expect(h.errors).toEqual([]);
   await h.close();
   rmSync(stateDir, { recursive: true, force: true });
+  rmSync(`${stateDir}-chat-files`, { recursive: true, force: true });
 });
 afterAll(closeBrowser);
 

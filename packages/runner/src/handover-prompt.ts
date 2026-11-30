@@ -7,7 +7,7 @@ import { MODEL_LINE } from "./pane-model.ts";
 const MAX_COMMENTS = 30;
 const MAX_CHARS = 4000;
 
-const jst = (iso: string) => {
+export const jst = (iso: string) => {
   const d = new Date(Date.parse(iso) + 9 * 3600_000);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
@@ -15,13 +15,15 @@ const jst = (iso: string) => {
 
 const cut = (s: string) => (s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS)}…(続きは sb tasks get)` : s);
 
-export function handoverLines(events: readonly TaskEvent[]): string[] {
+const HEADER = "Comments on this task so far, newest first (the human's and the agents', with each earlier run's final output). Take over from them:";
+
+export function handoverLines(events: readonly TaskEvent[], header = HEADER): string[] {
   const comments = events
     .filter((e) => e.type === "comment" && (e.actor.kind !== "system" || e.actor.name === "comment-orders") && e.body.trim())
     .filter((e) => !(e.actor.kind === "human" && MODEL_LINE.test(e.body.trim())))
     .reverse();
   if (!comments.length) return [];
-  const lines = ["Comments on this task so far, newest first (the human's and the agents', with each earlier run's final output). Take over from them:"];
+  const lines = [header];
   for (const e of comments.slice(0, MAX_COMMENTS)) {
     const who = e.actor.kind === "human" ? "human" : e.actor.name;
     lines.push(`- [${jst(e.createdAt)} · ${who}] ${cut(e.body.trim()).replace(/\n/g, "\n  ")}`);

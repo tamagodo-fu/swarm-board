@@ -27,9 +27,9 @@ describe("secretary: looks things up, and writes only what the human's message a
     expect(valuesOf(call.args, "--tools")).toEqual(["Bash,Read,Grep,Glob"]);
     const allowed = valuesOf(call.args, "--allowedTools");
     expect(allowed.length).toBeGreaterThan(0);
-    for (const rule of allowed) expect(rule).toMatch(/^Bash\(sb (tasks list|tasks get|rules search|initiatives list|initiatives get|initiatives drafts|orgs list|handoffs|inbox next|secretary (move|comment|priority|now|dev|attach)) \*\)$/);
+    for (const rule of allowed) expect(rule).toMatch(/^Bash\(sb (tasks list|tasks get|rules search|initiatives list|initiatives get|initiatives drafts|orgs list|handoffs|inbox next|secretary (move|snooze|answer|comment|priority|now|dev|delegate|project|attach)) \*\)$/);
     expect(allowed).toEqual(expect.arrayContaining(["Bash(sb tasks list *)", "Bash(sb tasks get *)", "Bash(sb rules search *)", "Bash(sb initiatives list *)"]));
-    expect(allDirs(call.args).sort()).toEqual([join(w.home, "src")]);
+    expect(allDirs(call.args).sort()).toEqual([join(w.home, "src"), join(`${w.fakes.root}/state-chat-files`, w.org.id)].sort());
     // What is not allowed is refused at once (no one answers a prompt in -p), and user settings' allow rules do not apply.
     expect(valuesOf(call.args, "--permission-mode")).toEqual(["dontAsk"]);
     expect(call.args).toContain("--restricted");

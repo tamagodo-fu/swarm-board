@@ -23,6 +23,8 @@ export interface BackgroundOptions {
   env: Env;
   stateDir: string;
   triage?: { model?: string; perTick?: number };
+  /** tools.json `projectRoots`: triage gives a task without a project one of these folders. */
+  projectRoots?: readonly string[];
   /** Pick up the person's Slack mentions and DMs. */
   slackIntake?: SlackIntakeJob | null;
   /** Pick up the person's to-dos from Gmail, GitHub, Apple Notes, Drive, Calendar and Gemini meeting notes (one lane each). */
@@ -59,6 +61,7 @@ export function createBackground(opts: BackgroundOptions) {
     env: opts.env,
     stateDir: opts.stateDir,
     ...opts.triage,
+    projectRoots: opts.projectRoots,
     rulesSearch: sbRulesSearch(opts.stateDir, opts.env, opts.org),
     onAlert: opts.onAlert,
   });

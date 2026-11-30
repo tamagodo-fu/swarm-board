@@ -40,6 +40,18 @@ describe("worktree tasks", () => {
     expect(prompt).not.toContain("Work in a git worktree on a branch of your own");
   });
 
+  it("tells the agent of a swarm-board task to ask for permission and put the change into use itself", async () => {
+    const w = await world();
+    mkRepo(w, "board");
+    await w.todo({ project: "board" });
+
+    await runnerFor(w).tick();
+
+    const prompt = launchScripts(w)[0]!;
+    expect(prompt).toContain("Before you submit, ask");
+    expect(prompt).not.toContain("say what has to be done to put it into use");
+  });
+
   it("branches from main even when the checkout is on another branch", async () => {
     const w = await world();
     const repo = mkRepo(w, "board");
@@ -108,6 +120,26 @@ describe("worktree tasks", () => {
     const cwds = w.fakes.herdr().tabs.map((t) => t.cwd);
     expect(cwds).toContain(app);
     expect(cwds).toContain(`${web}.wt/ex-2`);
+  });
+
+  it("asks an agent left in the checkout to judge whether to make its own worktree", async () => {
+    const w = await world();
+    mkRepo(w, "legal-app");
+    await w.todo();
+
+    await runnerFor(w).tick();
+
+    expect(launchScripts(w)[0]!).toContain("judge whether to work in a git worktree of your own");
+  });
+
+  it("does not ask that of an agent the runner already put in a worktree", async () => {
+    const w = await world();
+    mkRepo(w, "board");
+    await w.todo({ project: "board" });
+
+    await runnerFor(w).tick();
+
+    expect(launchScripts(w)[0]!).not.toContain("judge whether to work in a git worktree of your own");
   });
 
   it("lets tools.json turn the worktree off for swarm-board's own project", async () => {

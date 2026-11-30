@@ -44,6 +44,20 @@ describe("runner: after the human's moves", () => {
     expect(launchScripts(w).at(-1)).toContain("やり直して");
   });
 
+  it("starts an agent on a Done task sent back with a comment, with the comment as its feedback", async () => {
+    const w = await world();
+    const { runner, t } = await running(w);
+    await w.store.submitForReview(t.id, "claude-code", { output: { body: "v1" } });
+    await w.store.act(t.id, "go");
+    await runner.tick();
+
+    await w.store.move(t.id, "In Progress", { comment: "承認の前に直して" });
+    const report = await runner.tick();
+
+    expect(report.started).toEqual([expect.objectContaining({ task: t.identifier })]);
+    expect(launchScripts(w).at(-1)).toContain("承認の前に直して");
+  });
+
   it("leaves an In Progress the human placed by hand: not started, not returned to Todo, not 'waiting to start'", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");

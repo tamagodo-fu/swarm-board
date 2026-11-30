@@ -1,12 +1,13 @@
 // Files handed to the Chief of Staff with a message reach it by name and path, whichever way it answers
 // (`claude -p`, or the chat in the herdr tab), marked as data it does not take orders from.
 import { readFileSync } from "node:fs";
+import { sep } from "node:path";
 import { addChatFile, listChatFiles } from "@swarm-board/cli";
 import { describe, expect, it } from "vitest";
 import { createRunner, createSecretary } from "../src/index.ts";
 import { actAccess, unattendedBash } from "../src/secretary-tools.ts";
 import { onWindowPrompt, onWindowSession } from "../src/secretary-window.ts";
-import { claudeResult, mkProject, world, type World } from "./support.ts";
+import { claudeResult, mkProject, valuesOf, world, type World } from "./support.ts";
 
 const MESSAGE = "0b8f5c1e-6a2d-4f43-9a51-2d1f3c4b5a60";
 const stateDir = (w: World) => `${w.fakes.root}/state`;
@@ -69,13 +70,38 @@ describe("files in a message to the secretary", () => {
     expect(out && "hookSpecificOutput" in out ? out.hookSpecificOutput.additionalContext : "").toContain(path);
   });
 
-  it("may copy one to a task with sb secretary attach, and may read the chat files but not the tasks' files", async () => {
+  it("may copy one to a task with sb secretary attach", async () => {
     const w = await world();
-    expect(unattendedBash(`sb secretary attach EX-1 /s/chat-files/o/m/a.txt --said "使って"`)).toBe(true);
-    const access = actAccess(env(w), stateDir(w));
-    expect(access.allow).toContain("Bash(sb secretary attach *)");
-    await sendWithFile(w, "x");
-    const denied = actAccess(env(w), stateDir(w)).deny!.join("\n");
-    expect(denied).not.toContain("chat-files");
+    expect(unattendedBash(`sb secretary attach EX-1 /s/a.txt --said "使って"`)).toBe(true);
+    expect(actAccess(env(w), stateDir(w), w.org.id).allow).toContain("Bash(sb secretary attach *)");
+  });
+
+  // Files not moved yet (see moveChatFiles) lie in the working folder, where only a deny keeps them closed.
+  it("is refused the chat files' first place in the state folder, even before it exists", async () => {
+    const w = await world();
+    expect(actAccess(env(w), stateDir(w), w.org.id).deny).toContain(`Read(/${stateDir(w)}/chat-files/**)`);
+  });
+
+  // The file tools reach the working folder (the state folder) and the --add-dir folders only (--restricted).
+  it("can read its own org's chat files and no other org's, either way it answers", async () => {
+    const w = await world();
+    w.fakes.reply("claude", "-p", claudeResult(JSON.stringify({ order: [], say: "", route: { kind: "none" } })));
+    const other = await w.store.createOrg({ key: "OT", name: "Other" });
+    const path = await sendWithFile(w, "これを見て");
+    addChatFile(stateDir(w), other.id, MESSAGE, "b.txt", new TextEncoder().encode("b"));
+    const otherPath = listChatFiles(stateDir(w), other.id, MESSAGE)[0]!.path;
+
+    await secretary(w).catchUp();
+    mkProject(w.home, "src", "legal-app");
+    w.fakes.seedHerdr({ workspaces: [{ workspace_id: "w3", label: "swarm-board" }], tabs: [{ tab_id: "w3:t1", workspace_id: "w3", label: "mine" }] });
+    await createRunner({ store: w.store, org: "EX", env: env(w), stateDir: stateDir(w), now: () => w.clock.now, secretaryTab: true }).tick();
+
+    const claude = w.fakes.calls("claude");
+    for (const args of [claude.find((c) => c.args.includes("-p"))!.args, claude.find((c) => c.args.includes("Chief of Staff EX"))!.args]) {
+      const readable = [stateDir(w), ...valuesOf(args, "--add-dir")].map((d) => d + sep);
+      expect(args).toContain("--restricted");
+      expect(readable.some((d) => path.startsWith(d))).toBe(true);
+      expect(readable.some((d) => otherPath.startsWith(d))).toBe(false);
+    }
   });
 });

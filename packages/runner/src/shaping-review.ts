@@ -111,7 +111,7 @@ export function createShapingReview(opts: ShapingReviewOptions) {
         ...row,
         tasks: row.tasks + 1,
         acceptedFirst: row.acceptedFirst + (decided?.type === "approved_output" ? 1 : 0),
-        tokens: row.tokens + t.runs.reduce((n, r) => n + (r.sessionId ? (tokensOf(r.sessionId) ?? 0) : 0), 0),
+        tokens: row.tokens + [...new Set(t.runs.flatMap((r) => r.sessionId ?? []))].reduce((n, id) => n + (tokensOf(id) ?? 0), 0),
       });
     }
     return {

@@ -102,6 +102,34 @@ describe.each(backends)("free moves by the human ($name)", (b) => {
     },
   );
 
+  it_("sends a Done task back with a comment: the agent takes it up again, and undo makes it Done again", async () => {
+    const { s, org } = await board();
+    const t = await taskIn(s, org.id, "Done");
+
+    const moved = await s.move(t.id, "In Progress", { comment: "one more fix" });
+
+    expect(moved).toMatchObject({ state: { name: "In Progress" }, heldByHand: false, completedAt: null });
+    expect((await s.listClaimable(org.id)).map((c) => c.id)).toEqual([t.id]);
+    const ev = (await s.listEvents(t.id)).findLast((e) => e.undoable)!;
+    expect(ev).toMatchObject({ type: "feedback", body: "one more fix", data: { from: "Done", to: "In Progress" } });
+
+    await s.undo(org.id);
+
+    const back = (await s.getTask(t.id))!;
+    expect(back).toMatchObject({ state: { name: "Done" }, completedAt: t.completedAt });
+    expect(await s.listClaimable(org.id)).toEqual([]);
+  });
+
+  it_("holds a Done task moved to In Progress without a comment: no agent takes it", async () => {
+    const { s, org } = await board();
+    const t = await taskIn(s, org.id, "Done");
+
+    const moved = await s.move(t.id, "In Progress");
+
+    expect(moved).toMatchObject({ state: { name: "In Progress" }, heldByHand: true });
+    expect(await s.listClaimable(org.id)).toEqual([]);
+  });
+
   it_("records which run a move stopped, and undo gives the task back to it", async () => {
     const { s, org } = await board();
     const { t, ask } = await working(s, org.id);

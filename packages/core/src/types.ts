@@ -161,6 +161,8 @@ export interface Output {
   /** Destination in words, e.g. "reply in #ops 11/12 thread". */
   to?: string;
   body: string;
+  /** A send in the person's name still to do. Approving the output lets the agent do exactly this, before Done. */
+  send?: string;
   /** Anything else (links, files). */
   [k: string]: unknown;
 }
@@ -546,6 +548,8 @@ export interface SubmitInput {
   /** Outside writes to perform after approval (sent via swarm-board). */
   effects?: EffectInput[];
   premises?: string[];
+  /** The approved send is done and seen to have arrived: Done instead of In Review. Refused without an approval. */
+  sent?: boolean;
   /** Short note for history. */
   note?: string;
 }

@@ -1,12 +1,12 @@
-// The procedures of task kinds (labels `kind=…`), put into the first prompt: agents/procedures/, or a skill.
+// The procedures of task kinds (labels `kind=…`), put into the first prompt: each is a skill (one source for the task
+// and for using it by hand); its front matter and the note on placeholders are dropped.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { displayName, type Person } from "./intake-sources.ts";
 
 const ROOT = new URL("../../../", import.meta.url);
-// The crux review's procedure is its skill (one source for the weekly task and for asking by hand); front matter is dropped.
-const KINDS: Record<string, string> = { "kind=schedule": "agents/procedures/schedule.md", "kind=crux-review": ".agents/skills/swarm-board-crux/SKILL.md" };
-const withoutFrontMatter = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n/, "");
+const KINDS: Record<string, string> = { "kind=schedule": ".agents/skills/swarm-board-schedule/SKILL.md", "kind=crux-review": ".agents/skills/swarm-board-crux/SKILL.md" };
+const withoutFrontMatter = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^\s*<!--[\s\S]*?-->\n/, "");
 
 export function kindProcedures(labels: readonly string[], slackUserId: string | undefined, internalDomains?: readonly string[], person?: Person): string[] {
   const domains = internalDomains?.length ? internalDomains.join(" / ") : "本人のメールと同じドメイン";

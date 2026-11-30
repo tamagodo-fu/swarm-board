@@ -14,6 +14,8 @@ export interface Call {
   shellEnv?: Record<string, string>;
   /** claude only: the `--mcp-config` file as it was during the call (permission bits and parsed JSON). */
   mcpConfig?: { mode: number; json: unknown };
+  /** claude only: what `--settings` held at the call (the file may be removed after it). */
+  settings?: Record<string, unknown>;
 }
 
 export interface Fakes {
@@ -141,12 +143,17 @@ const bin = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const dir = path.dirname(process.argv[1]);
 const env = {};
-for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_ORG", "SWARM_BOARD_SECRETARY_CALL", "ANTHROPIC_API_KEY"]) env[k] = process.env[k];
+for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_ORG", "SWARM_BOARD_SECRETARY_CALL", "ANTHROPIC_API_KEY", "MCP_CONNECTION_NONBLOCKING"]) env[k] = process.env[k];
 const call = { bin, args, env };
 const mcpAt = args.indexOf("--mcp-config");
 if (mcpAt >= 0) {
   const file = args[mcpAt + 1];
   call.mcpConfig = { mode: fs.statSync(file).mode & 0o777, json: JSON.parse(fs.readFileSync(file, "utf8")) };
+}
+const settingsAt = args.indexOf("--settings");
+if (bin === "claude" && settingsAt >= 0) {
+  const value = args[settingsAt + 1];
+  call.settings = JSON.parse(value.startsWith("{") ? value : fs.readFileSync(value, "utf8"));
 }
 if (bin === "codex") {
   call.shellEnv = {};

@@ -111,7 +111,8 @@ function bodyOf(item: InboxItem): { text: string; cut: boolean } {
   }
   if (item.kind === "review") {
     if (!t.output) return { text: "output はありません", cut: false };
-    const body = cut(t.output.body);
+    // What approval sends comes first, so a long body never pushes it off.
+    const body = cut([t.output.send ? `承認すると agent が送る: ${t.output.send}` : "", t.output.body].filter(Boolean).join("\n\n"));
     return { text: `${t.output.to ? `*送り先:* ${esc(t.output.to)}\n` : ""}${esc(body.text)}`, cut: body.cut };
   }
   if (!t.definition) return { text: "定義の案はまだありません", cut: false };

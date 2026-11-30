@@ -16,14 +16,17 @@ export const CALL_ENV = "SWARM_BOARD_SECRETARY_CALL";
 export const NOW_LABEL = "今すぐ";
 /** A task the secretary filed from a request about swarm-board itself (`sb secretary dev`). */
 export const FROM_SECRETARY_LABEL = "from-secretary";
+/** Something to do on the person's machine that the secretary's shell may not: a worker does it in a pane of its
+ * own, started even when every slot is taken (the person is waiting). */
+export const ERRAND_LABEL = "代行";
 
 const YOU = { kind: "human", name: "you" } as const;
 const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
-/** The words name the task as a whole token: "EX-17" does not name EX-1. */
-function names(words: string, identifier: string): boolean {
-  const id = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(^|[^A-Za-z0-9-])${id}(?![0-9])`, "i").test(words);
+/** The task numbers of `identifier`'s org written in the words, as whole tokens ("EX-17" is not EX-1). */
+function numbersIn(words: string, identifier: string): string[] {
+  const key = identifier.slice(0, identifier.lastIndexOf("-"));
+  return [...words.matchAll(new RegExp(`(?<![A-Za-z0-9-])${key}-[0-9]+`, "gi"))].map((m) => m[0].toUpperCase());
 }
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -44,7 +47,20 @@ function said(a: Args): { text: string; message: string; log: (entry: Record<str
   return { text, message: message.trim(), log: (entry) => appendFileSync(join(dir, "acts.jsonl"), JSON.stringify({ ...entry, said: text }) + "\n") };
 }
 
-const mark = (words: string) => `(Chief of Staff 経由: 本人「${words}」)`;
+const mark = (words: string, note = "") => `(Chief of Staff 経由: 本人「${words}」${note})`;
+
+/**
+ * The mark of a decision on `identifier`. Which task words without a number mean is the secretary's reading of the
+ * conversation, and the mark says so. Quoted words that name other tasks only are about those.
+ */
+function markFor(words: string, identifier: string): string {
+  const numbers = numbersIn(words, identifier);
+  if (numbers.includes(identifier.toUpperCase())) return mark(words);
+  if (numbers.length) {
+    throw new SwarmBoardError("validation", `the quoted words name ${numbers.join(", ")}, not ${identifier}: if the human also asked for ${identifier}, quote in --said the words that ask for it`);
+  }
+  return mark(words, " 番号の指定なし。対象は Chief of Staff が会話から特定");
+}
 const out = (t: Task): Result => ({ value: t, text: `${t.identifier}\t${t.state.name}\tpriority ${t.priority}\n` });
 
 function need(a: Args, i: number, what: string): string {
@@ -108,23 +124,87 @@ export const secretaryCommands: Record<string, Command> = {
       return { value: made, text: `${made.identifier}\t${made.state.name}\t${next}\n` };
     },
   },
+  "secretary delegate": {
+    human: true,
+    usage: '--title TEXT --said "<the human\'s words>" [--body TEXT] [--json]   (something the human asks now that the secretary cannot do itself, e.g. open a file or show it on localhost: a worker does it in a pane of its own)',
+    options: { ...SAID, title: { type: "string" }, body: { type: "string" } },
+    run: async (a) => {
+      const words = said(a);
+      const title = squash((a.values.title as string | undefined) ?? "");
+      if (!title) throw new SwarmBoardError("validation", "--title is empty");
+      const org = await ops.resolveOrg(a.ctx);
+      const summary = ((a.values.body as string | undefined) ?? "").trim();
+      const asked = `本人の発言:\n「${words.message}」`;
+      const description = summary ? `${asked}\n\nChief of Staff のまとめ:\n${summary}` : asked;
+      // Only while it has not run to its end: "open it again" later is a new errand.
+      const before = (await a.ctx.store.listTasks(org.id, { states: ["Todo", "In Progress"] })).find(
+        (t) => t.title === title && t.description?.startsWith(asked) && t.labels.includes(ERRAND_LABEL),
+      );
+      if (before) {
+        words.log({ command: "delegate", task: before.identifier });
+        return { value: before, text: `${before.identifier}\talready filed (${before.state.name})\n` };
+      }
+      const made = await a.ctx.store.createTask(
+        org.id,
+        {
+          title,
+          description,
+          labels: [ERRAND_LABEL, NOW_LABEL],
+          delegate: "claude-code",
+          state: "Todo",
+          priority: 1,
+          definition: { outcome: title, acceptance: ["agent が確かめる: 本人の頼んだことができている"], deliverableForm: "何をしたかの短い報告(URL や止め方があれば添える)" },
+        },
+        YOU,
+      );
+      await a.ctx.store.comment(made.id, `worker に任せる ${mark(words.text)}`, YOU);
+      words.log({ command: "delegate", task: made.identifier });
+      return { value: made, text: `${made.identifier}\t${made.state.name}\trunner の次の確認で herdr の workspace swarm-board の tab「${made.identifier}」に worker が起きる\n` };
+    },
+  },
   "secretary move": {
     human: true,
-    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; --said must name the task, e.g. "EX-8 承認して")',
+    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; the words need no task number: pick the task the conversation is about)',
     options: { ...SAID, comment: { type: "string" } },
     run: async (a) => {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const to = ops.stateName(need(a, 1, "state"));
-      // Every move rests on words that name this task, so words about one task cannot move another (decisions included,
-      // and no chain of moves gets around it).
-      if (!names(words.text, t.identifier)) {
-        throw new SwarmBoardError("validation", `moving ${t.identifier} needs the human's words to name it: --said must quote words that name ${t.identifier}`);
-      }
+      const marked = markFor(words.text, t.identifier);
       const extra = ((a.values.comment as string | undefined) ?? "").trim();
-      const moved = await ops.move(a.ctx, t.identifier, to, [extra, mark(words.text)].filter(Boolean).join("\n"));
+      const moved = await ops.move(a.ctx, t.identifier, to, [extra, marked].filter(Boolean).join("\n"));
       words.log({ command: "move", task: t.identifier, from: t.state.name, to });
       return out(moved);
+    },
+  },
+  "secretary snooze": {
+    human: true,
+    usage: '<EX-8> --said "<the human\'s words>" [--clear] [--json]   (後回し: the task goes to the end of the Inbox and the runner\'s line; --clear takes it back)',
+    options: { ...SAID, clear: { type: "boolean" } },
+    run: async (a) => {
+      const words = said(a);
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const updated = await ops.snooze(a.ctx, t.identifier, a.values.clear === true, markFor(words.text, t.identifier));
+      words.log({ command: "snooze", task: t.identifier });
+      return out(updated);
+    },
+  },
+  "secretary answer": {
+    human: true,
+    usage: '<EX-8> --said "<the human\'s words>" [--option a|0] [--comment C] [--json]   (the answer to the question the agent waits on: the picked option, else --comment, else the quoted words; never a permission)',
+    options: { ...SAID, option: { type: "string" }, comment: { type: "string" } },
+    run: async (a) => {
+      const words = said(a);
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const marked = markFor(words.text, t.identifier);
+      const ask = t.state.name === "In Progress" ? t.asks.find((x) => x.status === "open" && x.kind === "question") : undefined;
+      if (!ask) throw new SwarmBoardError("invalid_transition", `${t.identifier} has no open question to answer (a permission is the human's to allow, on its card)`);
+      const option = ops.optionIndex(a.values.option as string | undefined);
+      const comment = ((a.values.comment as string | undefined) ?? "").trim() || (option === undefined ? words.text : undefined);
+      const answered = await a.ctx.store.act(t.id, "go", { comment, option, askId: ask.id });
+      await a.ctx.store.comment(t.id, `質問に回答 ${marked}`, YOU);
+      words.log({ command: "answer", task: t.identifier });
+      return out(answered);
     },
   },
   "secretary comment": {
@@ -177,6 +257,19 @@ export const secretaryCommands: Record<string, Command> = {
       return out(updated);
     },
   },
+  "secretary project": {
+    human: true,
+    usage: '<EX-8> <folder name> --said "<the human\'s words>" [--json]   (set or change the repository folder a task works in)',
+    options: SAID,
+    run: async (a) => {
+      const words = said(a);
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const updated = await ops.setProject(a.ctx, t.identifier, need(a, 1, "project"), undefined);
+      await a.ctx.store.comment(t.id, `project ${t.project ?? "なし"} → ${updated.project} ${mark(words.text)}`, YOU);
+      words.log({ command: "project", task: t.identifier, from: t.project, to: updated.project });
+      return out(updated);
+    },
+  },
   "secretary now": {
     human: true,
     usage: '<EX-8> --said "<the human\'s words>" [--json]   (今すぐ進めて: a Todo or sent-back task goes to the head of the runner\'s line, Urgent)',
@@ -184,6 +277,8 @@ export const secretaryCommands: Record<string, Command> = {
     run: async (a) => {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      // What they ask for is already so: no failure to report back to them.
+      if (t.lease) return { value: t, text: `${t.identifier}\talready running (${t.lease.agent}): nothing to start\n` };
       const updated = await a.ctx.store.updateTask(t.id, nowPatch(t), YOU);
       await a.ctx.store.comment(t.id, `今すぐ進める(次の tick で最初に起動) ${mark(words.text)}`, YOU);
       words.log({ command: "now", task: t.identifier, state: t.state.name });
@@ -201,6 +296,8 @@ export function nowPatch(t: Task): { priority: Priority; labels: string[] } {
 
 function notWaiting(t: Task): string {
   if (t.lease) return `${t.identifier} is already running (${t.lease.agent})`;
-  if (t.state.name === "In Review") return `${t.identifier} waits on the human's decision in the Inbox`;
+  if (t.state.name === "In Review") {
+    return `${t.identifier} waits on the human's review. If their words ask for changes, send it back (secretary move ${t.identifier} "In Progress" --comment "<what to change>"); if their words do not say whether to send it back or approve it, ask them`;
+  }
   return `${t.identifier} is ${t.state.name}: move it to Todo first`;
 }

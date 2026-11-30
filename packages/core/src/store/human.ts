@@ -8,7 +8,7 @@ import { addMs, appendEvent, type Ctx, insert, newId, newTracker, SYSTEM, type T
 import { mustTask } from "./load.ts";
 import { checkReadyForTodo } from "./rules.ts";
 import { moveFreely } from "./free-move.ts";
-import { cancelLanding, closeOut, setState } from "./transition.ts";
+import { cancelLanding, closeOut, revokeGrants, setState } from "./transition.ts";
 
 export interface Outcome {
   type: EventType;
@@ -59,7 +59,7 @@ export async function approveDefinition(ctx: Ctx, tx: Sql, t: Task, tr: Tracker,
 }
 
 /** Approve the output: grant for its content; outside effects wait the undo window, then land. */
-export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Promise<Outcome> {
+export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, actor: Actor): Promise<Outcome> {
   if (t.landing) fail("invalid_transition", `${t.identifier} is already approved and sending`);
   const now = ctx.now();
   if (t.output) {
@@ -79,6 +79,11 @@ export async function approveOutput(ctx: Ctx, tx: Sql, t: Task, tr: Tracker): Pr
       },
       tr,
     );
+  }
+  // Only the person's approval sends. The task goes back to an agent, under the output grant above, to do it.
+  if (t.output?.send && actor.kind === "human") {
+    await setState(ctx, tx, t, "In Progress", tr);
+    return { type: "approved_output", data: { send: t.output.send } };
   }
   if (!ctx.opts.effectExecutor) {
     // Nothing would ever run them: close them with the approval, and say that nothing was sent.
@@ -113,8 +118,12 @@ export async function archive(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string
 }
 
 /** The human says it is already finished (e.g. done outside the board). */
-async function markDone(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string): Promise<Outcome> {
+async function markDone(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, c: string, actor: Actor): Promise<Outcome> {
   if (t.state.name === "Done" || t.state.name === "Canceled") fail("invalid_transition", `${t.identifier} is already ${t.state.name}`);
+  // 完了 on a review with a send still to do means: send it, then it is done.
+  if (t.state.name === "In Review" && !t.landing && t.output?.send && actor.kind === "human") {
+    return { ...(await approveOutput(ctx, tx, t, tr, actor)), body: c };
+  }
   await closeOut(ctx, tx, t, tr);
   await setState(ctx, tx, t, "Done", tr);
   return { type: "completed_by_human", body: c, data: { from: t.state.name } };
@@ -171,13 +180,13 @@ export function humanApi(ctx: Ctx) {
           if (shownHash(t, shown ?? null) !== o.expectedHash) fail("conflict", `${t.identifier} changed since it was shown`);
         }
         if (action === "archive") return archive(ctx, tx, t, tr, c);
-        if (action === "done") return markDone(ctx, tx, t, tr, c);
+        if (action === "done") return markDone(ctx, tx, t, tr, c, o.actor ?? YOU);
         // asks are answered only while the agent is working on the task
         const ask = t.state.name === "In Progress" ? openAsk(t, o.askId) : undefined;
         if (ask) return answerAsk(ctx, tx, t, tr, ask, action, o);
         if (t.state.name === "In Review") {
           if (action === "reject") return sendBack(ctx, tx, t, tr, "rejected", c);
-          return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr);
+          return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr, o.actor ?? YOU);
         }
         if (t.state.name === "Triage") {
           if (action === "go") return approveDefinition(ctx, tx, t, tr, c, o.actor ?? YOU);
@@ -199,7 +208,7 @@ export function humanApi(ctx: Ctx) {
         if (!HUMAN_MOVES[from].includes(to)) fail("invalid_transition", `${actor.name} cannot move ${t.identifier} from ${from} to ${to}`);
         if (to === "Canceled") return archive(ctx, tx, t, tr, c);
         if (to === "Todo" && from === "Triage") return approveDefinition(ctx, tx, t, tr, c, actor);
-        if (from === "In Review" && to === "Done") return approveOutput(ctx, tx, t, tr);
+        if (from === "In Review" && to === "Done") return approveOutput(ctx, tx, t, tr, actor);
         if (from === "In Review" && to === "In Progress") {
           if (!c) fail("validation", "write a comment to send it back for changes");
           return sendBack(ctx, tx, t, tr, "feedback", c);
@@ -218,6 +227,7 @@ export function humanApi(ctx: Ctx) {
         await update(tx, "leases", l.id, { released_at: now, release_reason: "stopped" }, tr);
         await update(tx, "runs", l.runId, { status: "ended", ended_at: now }, tr);
         for (const a of t.asks.filter((x) => x.status === "open")) await update(tx, "asks", a.id, { status: "canceled", answered_at: now }, tr);
+        await revokeGrants(ctx, tx, t.id, tr, "output");
         await setState(ctx, tx, t, "Todo", tr);
         return { type: "stopped", body: (o.comment ?? "").trim(), data: { agent: l.agent, runId: l.runId } };
       });

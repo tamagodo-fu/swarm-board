@@ -13,6 +13,7 @@ import { callModel, parseJsonReply, type ModelChoice, type Provider } from "./ll
 import { initiativeWorkFirst } from "./inbox-order.ts";
 import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./secretary-gbrain.ts";
+import { readsSlack, SLACK_SERVER } from "./secretary-slack.ts";
 import { loadOrgJudgment, secretaryRules } from "./judgment-skill.ts";
 import { logDecision } from "./secretary-cases.ts";
 import { filesNote, withFiles } from "./secretary-files.ts";
@@ -49,7 +50,6 @@ export interface SecretaryResult {
 export interface SecretaryState {
   date: string;
   sessionId: string | null;
-  provider: Provider;
   fingerprint: string;
   order: string[];
   updatedAt: string;
@@ -123,26 +123,26 @@ export function createSecretary(opts: SecretaryOptions) {
     writeFileSync(statePath(o), JSON.stringify(state, null, 2));
   }
 
-  async function ask(o: Org, prompt: string, state: SecretaryState | null, today: string, trigger: Trigger, gbrain: GbrainConfig | null, callVars: Record<string, string>) {
+  async function ask(o: Org, prompt: string, state: SecretaryState | null, today: string, trigger: Trigger, gbrain: GbrainConfig | null, slack: boolean, callVars: Record<string, string>) {
     const picked = trigger.kind === "message" && trigger.model ? trigger.model : undefined;
-    const provider = opts.provider ?? "claude";
-    const model = picked ?? opts.model ?? (provider === "claude" ? SECRETARY_MODEL : undefined);
+    // A codex setting (llm.ts) gets claude's defaults: its model names are not claude's.
+    const model = picked ?? (opts.provider === "codex" ? undefined : opts.model) ?? SECRETARY_MODEL;
     // claude's --fallback-model covers a busy model only; a usage limit is an error, answered by `fallback` below.
-    const fallback = opts.fallback === undefined ? (provider === "claude" ? OPUS : null) : opts.fallback;
-    const backup = fallback?.provider === "claude" && provider === "claude" && fallback.model !== model ? fallback.model : undefined;
-    const primary: ModelChoice = { provider, model, ...(backup ? { fallbackModel: backup } : {}) };
-    const resume = state?.date === today && state.provider === primary.provider ? state.sessionId : null;
+    const fallback = opts.fallback === undefined || opts.fallback?.provider === "codex" ? OPUS : opts.fallback;
+    const backup = fallback && fallback.model !== model ? fallback.model : undefined;
+    const primary: ModelChoice = { provider: "claude", model, ...(backup ? { fallbackModel: backup } : {}) };
+    const resume = state?.date === today ? state.sessionId : null;
     // The model runs in the state dir (no repository, nothing to edit).
     mkdirSync(opts.stateDir, { recursive: true });
     // Both resume the same session, so both get the lookups: a session whose tools vanish on a ledger event writes
     // its tool calls as text (2026-11-27). Only your message gets the acts you may ask for in it.
-    const access = trigger.kind === "message" ? actAccess(env, opts.stateDir, gbrain, opts.projectRoots) : lookupAccess(env, opts.stateDir, null, opts.projectRoots);
+    const access = trigger.kind === "message" ? actAccess(env, opts.stateDir, o.id, gbrain, opts.projectRoots, slack) : lookupAccess(env, opts.stateDir, o.id, null, opts.projectRoots, slack);
     const callEnv = { ...env, ...callVars, SWARM_BOARD_ORG: o.key, SWARM_BOARD_STATE_DIR: opts.stateDir, PATH: [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":") };
     try {
-      return { ...(await callModel(primary, prompt, resume, callEnv, opts.stateDir, access)), provider: primary.provider };
+      return await callModel(primary, prompt, resume, callEnv, opts.stateDir, access);
     } catch (err) {
       if (!fallback || /ANTHROPIC_API_KEY/.test(String(err))) throw err;
-      return { ...(await callModel(fallback, prompt, null, callEnv, opts.stateDir, access)), provider: fallback.provider };
+      return await callModel(fallback, prompt, null, callEnv, opts.stateDir, access);
     }
   }
 
@@ -160,15 +160,16 @@ export function createSecretary(opts: SecretaryOptions) {
     const after = continuing ? state?.seenSeq ?? Infinity : -Infinity;
     const recent = (await store.listOrgMessages(o.id)).filter((m) => m.seq > after && m.seq < before);
     // gbrain only for your message; its config file lives just for this call.
-    const gbrain = trigger.kind === "message" ? writeGbrainConfig(env, opts.stateDir) : null;
+    const slack = readsSlack(env, o.key);
+    const gbrain = trigger.kind === "message" ? writeGbrainConfig(env, opts.stateDir, slack ? [SLACK_SERVER] : []) : null;
     // Your message's words are what `sb secretary` checks each write against; it logs what it wrote here.
     const call = trigger.kind === "message" ? openCall(opts.stateDir, trigger.text) : null;
     let reply;
     let acts: Act[] = [];
     try {
       const starts = trigger.kind === "message" ? await startFacts(store, o, opts.stateDir) : "";
-      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT).map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives);
-      reply = await ask(o, prompt, state, today, trigger, gbrain, call?.vars ?? {});
+      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT).map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack);
+      reply = await ask(o, prompt, state, today, trigger, gbrain, slack, call?.vars ?? {});
       acts = call?.acts() ?? [];
     } finally {
       gbrain?.remove();
@@ -195,7 +196,6 @@ export function createSecretary(opts: SecretaryOptions) {
     save(o, {
       date: today,
       sessionId: reply.sessionId,
-      provider: reply.provider,
       fingerprint: fingerprint(await store.inboxQueue(o.id)),
       order,
       updatedAt: now().toISOString(),

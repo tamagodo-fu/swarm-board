@@ -82,7 +82,7 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
         <HStack gap={1} wrap="wrap" vAlign="center">
           <Button variant="primary" size="sm" label={goLabel(t, has)} isDisabled={isQuestion && !has} onClick={go} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
           <Button size="sm" label="棄却" tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
-          <Button size="sm" label="完了済み" tooltip="もう終わっている(外で済んだ)ので Done にする" onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
+          <Button size="sm" label="完了済み" tooltip={kindOf(t) === "rev" && t.output?.send ? "agent が下の送信をしてから Done にする(送らずに閉じるならアーカイブ)" : "もう終わっている(外で済んだ)ので Done にする"} onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
           <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
           {withLater ? <Button size="sm" variant="ghost" label="後回し" onClick={() => void later(t, comment)} endContent={hint("l")} /> : null}
           {end ? <><StackItem size="fill" />{end}</> : null}

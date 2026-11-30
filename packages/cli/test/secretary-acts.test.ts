@@ -80,6 +80,21 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(r.json().priority).toBe(2);
   });
 
+  it("sends a Done task back: it waits for an agent without a stop at Todo, and 「今すぐ」 takes it", async () => {
+    const said = "EX-1 を差し戻して、今すぐ直して";
+    const c = call(said);
+    const { store, org, sb } = await board(c.env);
+    const t = await store.importTask(org.id, { ...ready, externalId: "x:1", state: "Done" });
+
+    const back = await sb(["secretary", "move", "EX-1", "In Progress", "--comment", "直して", "--said", said, "--json"]);
+    expect(back.code, back.stderr).toBe(0);
+    const now = await sb(["secretary", "now", "EX-1", "--said", said, "--json"]);
+
+    expect(now.code, now.stderr).toBe(0);
+    expect(now.json()).toMatchObject({ state: { name: "In Progress" }, priority: 1 });
+    expect((await store.listClaimable(org.id)).map((x) => x.id)).toEqual([t.id]);
+  });
+
   it("「今すぐ進めて」 puts a Todo or sent-back task at the head of the runner's line: Urgent, marked now", async () => {
     const c = call("EX-1 何止めてんだよ進めろ");
     const { store, org, sb } = await board(c.env);
@@ -95,16 +110,31 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(c.acts()).toEqual([expect.objectContaining({ command: "now", task: "EX-1" })]);
   });
 
-  it("refuses 今すぐ for a task that is not waiting for the runner, and says why", async () => {
+  it("answers 今すぐ for a task that already runs as done, not as a failure, and writes nothing", async () => {
+    const c = call("EX-1 今すぐ進めて");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { ...ready, state: "Todo", priority: 3 });
+    await store.claimTask(t.id, { agent: "claude-code" });
+
+    const r = await sb(["secretary", "now", "EX-1", "--said", "今すぐ進めて"]);
+
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/already running/);
+    expect((await store.getTask("EX-1"))!.priority).toBe(3);
+    expect(c.acts()).toEqual([]);
+  });
+
+  it("refuses 今すぐ for a task that waits on the human's review, and says which move does it", async () => {
     const c = call("EX-1 進めて");
     const { store, org, sb } = await board(c.env);
-    await store.createTask(org.id, { ...ready, state: "Todo" });
-    await store.claimTask((await store.getTask("EX-1"))!.id, { agent: "claude-code" });
+    const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+    await store.claimTask(t.id, { agent: "codex" });
+    await store.submitForReview(t.id, "codex", { output: { body: "v1" } });
 
     const r = await sb(["secretary", "now", "EX-1", "--said", "進めて"]);
 
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/already running/);
+    expect(r.stderr).toMatch(/secretary move EX-1/);
     expect(c.acts()).toEqual([]);
   });
 
@@ -150,22 +180,31 @@ describe("sb secretary — what the human told the secretary in this message", (
     expect(c.acts().map((a) => a.to)).toEqual(["Todo", "Done", "Canceled"]);
   });
 
-  it("refuses a decision when the quoted words do not name the task", async () => {
-    const c = call("EX-2 は承認で、ほかも進めて");
+  it("sends back the task the conversation was about, from words that carry no task number, and says so on the task", async () => {
+    const c = call("ちょっと言いたいことがあるのでまだ承認できない");
     const { store, org, sb } = await board(c.env);
-    await store.createTask(org.id, ready);
-    const r = await sb(["secretary", "move", "EX-1", "Todo", "--said", "ほかも進めて"]);
-    expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/name EX-1/);
-    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+    const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+    await store.claimTask(t.id, { agent: "codex" });
+    await store.submitForReview(t.id, "codex", { output: { body: "v1" } });
+
+    const r = await sb(["secretary", "move", "EX-1", "In Progress", "--comment", "ライトモードも出して", "--said", "まだ承認できない"]);
+
+    expect(r.code, r.stderr).toBe(0);
+    expect((await store.getTask("EX-1"))!.state.name).toBe("In Progress");
+    const said = (await store.listEvents(t.id)).find((e) => e.type === "feedback")!;
+    expect(said.body).toMatch(/^ライトモードも出して\n.*まだ承認できない.*番号の指定なし/);
+    expect(c.acts()).toEqual([expect.objectContaining({ command: "move", task: "EX-1", to: "In Progress" })]);
   });
 
-  it("does not take EX-17 for EX-1, nor reach Todo through On Hold without naming the task", async () => {
+  it("does not move a task on words that name only another task (EX-12 is not EX-1)", async () => {
     const c = call("EX-12 は保留、そのあと進めて");
     const { store, org, sb } = await board(c.env);
     await store.createTask(org.id, ready);
-    expect((await sb(["secretary", "move", "EX-1", "Backlog", "--said", "EX-12 は保留"])).code).toBe(1);
-    expect((await sb(["secretary", "move", "EX-1", "Todo", "--said", "そのあと進めて"])).code).toBe(1);
+
+    const r = await sb(["secretary", "move", "EX-1", "Backlog", "--said", "EX-12 は保留"]);
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/name EX-12, not EX-1/);
     expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
   });
 
@@ -176,6 +215,55 @@ describe("sb secretary — what the human told the secretary in this message", (
     const r = await sb(["secretary", "move", "EX-1", "Todo", "--said", "進めて"]);
     expect(r.code).toBe(1);
     expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
+  });
+
+  it("puts a task off, and takes it back, as the human said", async () => {
+    const c = call("これは後回しで");
+    const { store, org, sb } = await board(c.env);
+    await store.createTask(org.id, { ...ready, priority: 2 });
+
+    const off = await sb(["secretary", "snooze", "EX-1", "--said", "後回しで"]);
+    expect(off.code, off.stderr).toBe(0);
+    expect((await store.getTask("EX-1"))!.putOffAt).not.toBeNull();
+
+    const back = await sb(["secretary", "snooze", "EX-1", "--clear", "--said", "後回しで"]);
+    expect(back.code, back.stderr).toBe(0);
+    expect((await store.getTask("EX-1"))!.putOffAt).toBeNull();
+    expect(c.acts().map((a) => a.command)).toEqual(["snooze", "snooze"]);
+  });
+
+  it("answers the question an agent waits on, by option or in the human's words", async () => {
+    const c = call("A 案でいい。次のは佐藤さんに");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+    await store.claimTask(t.id, { agent: "codex" });
+    const first = await store.openAsk(t.id, { agent: "codex", kind: "question", payload: { question: "どれ?", options: [{ label: "A 案" }, { label: "B 案" }] } });
+
+    const byOption = await sb(["secretary", "answer", "EX-1", "--option", "a", "--said", "A 案でいい"]);
+    expect(byOption.code, byOption.stderr).toBe(0);
+    expect((await store.getAsk(first.id))!).toMatchObject({ status: "answered", answer: { text: "A 案" } });
+
+    const second = await store.openAsk(t.id, { agent: "codex", kind: "question", payload: { question: "担当は?" } });
+    const inWords = await sb(["secretary", "answer", "EX-1", "--said", "次のは佐藤さんに"]);
+    expect(inWords.code, inWords.stderr).toBe(0);
+    expect((await store.getAsk(second.id))!).toMatchObject({ status: "answered", answer: { text: "次のは佐藤さんに" } });
+    expect((await store.listEvents(t.id)).at(-1)!.body).toContain("Chief of Staff 経由");
+    expect(c.acts().map((a) => a.command)).toEqual(["answer", "answer"]);
+  });
+
+  it("does not answer a permission: that stays the human's", async () => {
+    const c = call("いいよ、許可して");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+    await store.claimTask(t.id, { agent: "codex" });
+    const ask = await store.openAsk(t.id, { agent: "codex", kind: "permission", payload: { command: "send" } });
+
+    const r = await sb(["secretary", "answer", "EX-1", "--said", "許可して"]);
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/permission/);
+    expect((await store.getAsk(ask.id))!.status).toBe("open");
+    expect(c.acts()).toEqual([]);
   });
 
   it("is refused where an agent runs", async () => {

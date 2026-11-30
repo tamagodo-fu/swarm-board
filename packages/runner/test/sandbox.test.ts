@@ -1,6 +1,6 @@
 // tools.json `sandbox.intakeTasks`: the Claude Code pane of a task an intake filed is confined. Fake herdr, a
 // fake claude that records the environment and argv it really got, a stand-in for the server's agent port.
-import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -79,6 +79,25 @@ describe("confined panes for tasks an intake filed", () => {
     expect(args.at(-1)).toContain("EX-1");
   });
 
+  it("opens the earlier confined session again, still confined", async () => {
+    const s = await setup();
+    const t = await s.intake();
+    await s.runner.tick();
+    const id = valuesOf(s.claudeArgs(), "--session-id")[0]!;
+    const project = join(s.w.home, ".claude", "projects", s.app.replace(/[^a-zA-Z0-9]/g, "-"));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, `${id}.jsonl`), "");
+    await s.w.store.stop(t.id);
+
+    await s.runner.tick();
+
+    const args = s.claudeArgs(); // the resume succeeded: no fallback ran after it
+    expect(args).toContain("--restricted");
+    expect(valuesOf(args, "--resume")).toEqual([id]);
+    expect(valuesOf(args, "--permission-mode")).toEqual(["auto"]);
+    expect(args).toContain("--settings");
+  });
+
   it("gives the sandbox no way to the ledger, the state folder or the install, and the network only to the agent port and the listed domains", async () => {
     const s = await setup({ sandbox: { intakeTasks: true, allowedDomains: ["docs.example.com", "*.example.org"] } });
     await s.intake();
@@ -88,7 +107,7 @@ describe("confined panes for tasks an intake filed", () => {
     const { sandbox, permissions, autoMemoryEnabled } = s.settings();
     expect(sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false });
     expect(sandbox.network).toEqual({ allowedDomains: [`127.0.0.1:${s.port}`, "docs.example.com", "*.example.org"], strictAllowlist: true });
-    const closed = [real(s.w.dbPath), real(stateDir(s.w)), INSTALL];
+    const closed = [real(s.w.dbPath), real(stateDir(s.w)), `${real(stateDir(s.w))}-chat-files`, INSTALL];
     for (const path of closed) {
       expect(sandbox.filesystem.denyRead).toContain(path);
       expect(sandbox.filesystem.denyWrite).toContain(path);

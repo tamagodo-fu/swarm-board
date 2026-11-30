@@ -17,6 +17,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await t.cleanup();
   rmSync(stateDir, { recursive: true, force: true });
+  rmSync(`${stateDir}-chat-files`, { recursive: true, force: true });
 });
 
 const upload = (message: string, name: string, body: string, headers: Record<string, string> = {}) =>

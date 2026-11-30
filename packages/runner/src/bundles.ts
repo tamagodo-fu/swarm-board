@@ -51,7 +51,7 @@ export function createBundles(opts: BundleOptions) {
         description: members.map((m) => `- ${m.identifier} ${m.title}`).join("\n"),
         labels: [LABELS.bundle, `bundle:${kind}`],
         priority,
-        // go needs a source attachment and the agent needs a project: carry the members' over.
+        // go needs a source attachment: carry the members' over, and their project.
         project: mostCommon(members.map((m) => m.project)),
         attachments: [...new Map(members.flatMap((m) => m.attachments).map((a) => [a.url, a])).values()].slice(0, 30),
         definition: {

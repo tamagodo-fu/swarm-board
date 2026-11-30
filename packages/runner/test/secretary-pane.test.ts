@@ -143,8 +143,12 @@ describe("the secretary's tab is open: it answers the Inbox and Slack", () => {
     await youSay(w, "見て");
     await secretary(w).catchUp();
     const tool = (command: string) => onWindowTool(stateDir(w), "EX", { tool_name: "Bash", tool_input: { command } });
-    // Your own turn in the tab: the human is there, so the normal permission prompt applies.
+    // Your own turn in the tab (auto mode): one plain sb command at a time, and nothing else in the shell.
     expect(tool("sb tasks create --title x")).toBeNull();
+    expect(tool(`sb tasks go EX-1 --comment "ok; 進めて"`)).toBeNull();
+    for (const command of ["sb tasks list; rm -rf /tmp/x", 'sb tasks get "$(id)"', "sb tasks list > f", "cat /etc/hosts", "git push", "sbx tasks list", "sb allow EX-1", "sb judgment apply x", "sb tasks delete EX-1"]) {
+      expect(tool(command), command).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    }
     expect(onWindowPermission(stateDir(w), "EX")).toBeNull();
 
     await receive(w);

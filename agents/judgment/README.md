@@ -11,6 +11,7 @@
 | `priority.md` | 優先度 | triage の 4 番・`swarm-board-prioritize` |
 | `model-effort.md` | pane のモデルと effort | triage の 5 番 |
 | `routing.md` | just-do / define | triage の 6 番 |
+| `project.md` | project(作業するリポジトリ) | triage の 7 番・runner が project の無いタスクを起動する前 |
 | `secretary.md` | 並べ順と振り分け | Chief of Staff |
 | `weekly-report.md` | Initiative の週次の更新(健康度と本文) | 日曜の下書き |
 | `intake.md` | 起票するか・既に片付いているか | Slack と各入力元の取り込み |

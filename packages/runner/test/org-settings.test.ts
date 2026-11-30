@@ -42,6 +42,14 @@ describe("a tools.json that still has the removed oneonone key", () => {
   });
 });
 
+describe("a tools.json that sets the secretary to codex", () => {
+  it("is told that claude answers instead", () => {
+    expect(jobsFor({ secretary: { provider: "codex" } }).problems).toEqual([expect.stringContaining("codex")]);
+    expect(jobsFor({ secretary: { fallback: { provider: "codex" } } }).problems).toEqual([expect.stringContaining("codex")]);
+    expect(jobsFor({ secretary: { model: "opus" } }).problems).toEqual([]);
+  });
+});
+
 describe("projectRoots", () => {
   it("starts a task in a project under ~/src by default", async () => {
     const w = await world();

@@ -415,6 +415,14 @@ export async function rejectInitiativeDraft(ctx: OpsContext, key: string, commen
   return ctx.store.rejectInitiativeDraft((await draftOf(ctx, key)).id, comment);
 }
 
+/** A project is a folder name. An agent (`agent`) only fills an empty one: moving a task to another folder is the person's. */
+export async function setProject(ctx: OpsContext, task: string, project: string, agent: string | undefined) {
+  if (!/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/.test(project)) throw new SwarmBoardError("validation", `project must be a folder name, got ${project}`);
+  const t = await getTask(ctx, task);
+  if (agent && t.project) throw new SwarmBoardError("validation", `${t.identifier} already has the project ${t.project}: only the person changes it`);
+  return ctx.store.updateTask(t.id, { project }, agent ? { kind: "agent", name: agent } : undefined);
+}
+
 /** The task's own initiative (it wins over the project's); null takes it off. */
 export async function assignInitiative(ctx: OpsContext, task: string, key: string | null) {
   const t = await getTask(ctx, task);

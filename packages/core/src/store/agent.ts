@@ -178,6 +178,13 @@ export function agentApi(ctx: Ctx) {
         const t = await mustTask(ctx, tx, taskId);
         const l = heldLease(t, t.lease, agent, from);
         const now = ctx.now();
+        if (input.sent) {
+          const approved = await tx.get(
+            "SELECT id FROM grants WHERE task_id = ? AND scope = 'output' AND content_hash = ? AND revoked_at IS NULL AND expires_at > ?",
+            [t.id, contentHash(t.output), now],
+          );
+          if (!t.output?.send || !approved) fail("invalid_transition", `${t.identifier} has no approved send: submit it for review instead`);
+        }
         await update(tx, "leases", l.id, { released_at: now, release_reason: "submitted" });
         await update(tx, "runs", l.runId, { status: "ended", ended_at: now });
         // This submission replaces the earlier sends, failed ones included. With an executor, approved ones are already on their way.
@@ -210,14 +217,14 @@ export function agentApi(ctx: Ctx) {
         const extra: Record<string, string> = {};
         if (input.output !== undefined) extra.output = toJson(input.output);
         if (input.premises !== undefined) extra.premises = toJson(input.premises);
-        await setState(ctx, tx, t, "In Review", undefined, extra);
+        await setState(ctx, tx, t, input.sent ? "Done" : "In Review", undefined, extra);
         await appendEvent(ctx, tx, {
           orgId: t.orgId,
           taskId: t.id,
           type: "submitted",
           actor: agentActor(agent),
           body: input.note ?? "",
-          data: { effects: (input.effects ?? []).length },
+          data: { effects: (input.effects ?? []).length, ...(input.sent ? { sent: true } : {}) },
         });
         return mustTask(ctx, tx, t.id);
       });

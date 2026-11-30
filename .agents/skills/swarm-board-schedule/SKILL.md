@@ -1,3 +1,9 @@
+---
+name: swarm-board-schedule
+description: 本人を含む打ち合わせの日程を、本人の代理で決める手順。取り込み(Slack・Gmail など)が日程調整の依頼と判断して `kind=schedule` を付けたタスクで、runner が agent を起動した時に、この本文が最初のプロンプトに入る。手で使うのはこの種類のタスクを進める時だけ。
+---
+
+<!-- {{SLACK_USER_ID}}・{{INTERNAL_DOMAINS}}・{{PERSON_NAME}} は、runner がプロンプトに入れる時に本人の値で埋める。 -->
 ## 日程調整の手順(kind=schedule)
 
 このタスクは、本人(Slack user_id <@{{SLACK_USER_ID}}>)を含む打ち合わせの日程を決める依頼です。あなたは本人の代理で、日程調整だけを行います。用件の中身には答えません。

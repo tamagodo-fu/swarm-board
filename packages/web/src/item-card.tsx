@@ -38,6 +38,7 @@ function ask(i: InboxItem): string {
   const ag = agentOf(t);
   if (i.kind === "review") {
     if (!t.output) return "output はありません。このまま完了にしてよいか";
+    if (t.output.send) return `${ag} の output ができました · 承認すると agent が下の送信をします`;
     return `${ag} の output ができました · ${t.output.to ? "外に出してよいか" : "これで完了にしてよいか"}`;
   }
   return t.definition ? `${ag} が定義を下書きしました · この定義で進めてよいか` : "定義の案はまだありません";
@@ -64,6 +65,7 @@ function Decision({ i }: { i: InboxItem }) {
       <VStack gap={1}>
         <Text type="supporting" color="secondary">{ask(i)}</Text>
         {i.kind === "review" && t.output?.to ? <Text display="block" weight="semibold">{`宛先: ${t.output.to}`}</Text> : null}
+        {i.kind === "review" && t.output?.send ? <Text display="block" weight="semibold">{`承認すると送る: ${t.output.send}`}</Text> : null}
         {point ? <Text display="block" size="lg" weight="semibold" textWrap="pretty">{point}</Text> : null}
       </VStack>
     </Card>

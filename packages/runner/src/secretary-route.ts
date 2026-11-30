@@ -18,10 +18,14 @@ export function parseRoute(r: unknown): Route {
   return { kind: "none" };
 }
 
-/** A request `sb secretary dev` filed in this message is that message's task: a new_task route would file it twice. */
+/** A task `sb secretary dev` or `delegate` filed in this message is that message's task: a new_task route would file it
+ * twice. A question it answered already has the message: a route to that task would say it again. */
 export function afterActs(route: Route, acts: readonly { command: string; task: string }[]): { route: Route; filed: string | null } {
-  const filed = acts.find((a) => a.command === "dev")?.task ?? null;
-  return { route: filed && route.kind === "new_task" ? { kind: "none" } : route, filed };
+  const filed = acts.find((a) => a.command === "dev" || a.command === "delegate")?.task ?? null;
+  const done =
+    (filed !== null && route.kind === "new_task") ||
+    (route.kind === "task" && acts.some((a) => a.command === "answer" && a.task === route.task));
+  return { route: done ? { kind: "none" } : route, filed };
 }
 
 /** The pane of the task's running agent. */

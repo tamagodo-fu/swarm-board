@@ -26,7 +26,7 @@ function targets(): Target[] {
     .forEach((t) => xs.push({ id: t.id, label: agentOf(t), sub: t.title, stat: openAsk(t) ? "あなた待ちで停止中" : "作業中" }));
   return xs;
 }
-const MODELS = ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Codex"];
+const MODELS = ["Fable 5.2", "Opus 5.5", "Sonnet 5.5"];
 
 export function Compose() {
   const [v, setV] = useState("");

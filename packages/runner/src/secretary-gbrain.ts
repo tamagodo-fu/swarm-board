@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Env } from "./exec.ts";
+import type { McpAllow } from "./secretary-slack.ts";
 
 /** gbrain tools that only read (checked against the gbrain MCP tool list). Writes (put_page, remember, capture…) are left out. */
 export const GBRAIN_READ_TOOLS = [
@@ -29,11 +30,13 @@ export interface GbrainConfig {
   path: string;
   /** Permission rules that keep the file tools out of the folder holding the file (it carries the token). */
   deny: string[];
+  /** With `alsoAllow`: a `--settings` file allowing those servers and gbrain (a file, as gbrain's URL may carry a key). */
+  settings?: string;
   remove(): void;
 }
 
-/** Writes `{mcpServers: {gbrain}}` from ~/.claude.json under the state dir; null when there is no gbrain server. */
-export function writeGbrainConfig(env: Env, stateDir: string): GbrainConfig | null {
+/** Writes `{mcpServers: {gbrain}}` from ~/.claude.json to a private folder; null when there is no gbrain server. */
+export function writeGbrainConfig(env: Env, stateDir: string, alsoAllow: McpAllow[] = []): GbrainConfig | null {
   let server: unknown;
   try {
     const config = JSON.parse(readFileSync(join(env.HOME || homedir(), ".claude.json"), "utf8")) as { mcpServers?: Record<string, unknown> };
@@ -48,6 +51,13 @@ export function writeGbrainConfig(env: Env, stateDir: string): GbrainConfig | nu
   const dir = mkdtempSync(join(tmpdir(), "swarm-board-secretary-mcp-"));
   const path = join(dir, "gbrain.json");
   writeFileSync(path, JSON.stringify({ mcpServers: { gbrain: server } }), { mode: 0o600, flag: "wx" });
+  let settings: string | undefined;
+  if (alsoAllow.length) {
+    const { url, command, args = [] } = server as { url?: string; command?: string; args?: string[] };
+    const own: McpAllow = url ? { serverUrl: url } : { serverCommand: [command ?? "", ...args] };
+    settings = join(dir, "settings.json");
+    writeFileSync(settings, JSON.stringify({ allowedMcpServers: [...alsoAllow, own] }), { mode: 0o600, flag: "wx" });
+  }
   // `//` marks an absolute path in a permission rule; Read rules also cover Grep and Glob.
-  return { path, deny: [`Read(/${dir}/**)`], remove: () => rmSync(dir, { recursive: true, force: true }) };
+  return { path, ...(settings ? { settings } : {}), deny: [`Read(/${dir}/**)`], remove: () => rmSync(dir, { recursive: true, force: true }) };
 }

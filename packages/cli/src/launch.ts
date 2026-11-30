@@ -20,6 +20,8 @@ export interface LaunchInput {
   model?: string;
   /** Claude Code only: `--effort` (low / medium / high / xhigh). */
   effort?: string | null;
+  /** The id of an earlier session to open again (`prompt` is then only what happened since). */
+  resume?: string;
 }
 
 export interface Launch {
@@ -32,28 +34,41 @@ export interface Launch {
 // `env -u ANTHROPIC_API_KEY`: the pane's shell may inherit a key from the herdr server even when ours has none.
 export const NO_KEY = "env -u ANTHROPIC_API_KEY";
 
+// An old, large session otherwise opens with a "resume from summary?" dialog, and nobody sits at the pane.
+export const NO_RESUME_DIALOG = "CLAUDE_CODE_RESUME_TOKEN_THRESHOLD=1000000000";
+
+/** Runs `resume`; when it fails right away (the session cannot be opened), leaves `marker` and runs `fresh`.
+ * A later failure is the agent's own end, not a failed resume. */
+export function resumeOrFresh(resume: string, fresh: string, marker: string): string {
+  return `t=$(date +%s)\n${resume} || if [ $(($(date +%s) - t)) -lt 20 ]; then : > ${shq(marker)}; ${fresh}; fi`;
+}
+
 export const DEFAULT_AGENTS = ["claude-code", "codex", "grok"] as const;
 
 export function launchFor(agent: string, input: LaunchInput): Launch {
   const prompt = shq(input.prompt);
   switch (agent) {
     case "claude-code": {
-      const sessionId = randomUUID();
+      const sessionId = input.resume ?? randomUUID();
+      const env = input.resume ? `${NO_KEY} ${NO_RESUME_DIALOG}` : NO_KEY;
+      const session = input.resume ? `--resume ${shq(sessionId)}` : `--session-id ${sessionId}`;
       const model = `${input.model ? ` --model ${shq(input.model)}` : ""}${input.effort ? ` --effort ${shq(input.effort)}` : ""}`;
       return {
         // No permission prompts: the guard hook (in the settings) allows every call it does not stop (packages/guard autonomy.ts).
-        command: `${NO_KEY} claude --session-id ${sessionId}${model} --settings ${shq(input.claudeSettings)} -- ${prompt}`,
+        command: `${env} claude ${session}${model} --settings ${shq(input.claudeSettings)} -- ${prompt}`,
         sessionId,
       };
     }
     case "codex": {
       // -c values are TOML; a JSON string is a valid TOML basic string.
       const set = Object.entries(input.vars).map(([k, v]) => `-c ${shq(`shell_environment_policy.set.${k}=${JSON.stringify(v)}`)}`);
+      if (input.resume) return { command: [NO_KEY, "codex", "resume", ...set, "--", shq(input.resume), prompt].join(" "), sessionId: input.resume };
       return { command: [NO_KEY, "codex", ...set, "--", prompt].join(" "), sessionId: null };
     }
     case "grok": {
-      const sessionId = randomUUID();
-      return { command: `${NO_KEY} grok --session-id ${sessionId} -- ${prompt}`, sessionId };
+      const sessionId = input.resume ?? randomUUID();
+      const flag = input.resume ? "--resume" : "--session-id";
+      return { command: `${NO_KEY} grok ${flag} ${shq(sessionId)} -- ${prompt}`, sessionId };
     }
     default:
       throw new Error(`unknown agent profile: ${agent}`);

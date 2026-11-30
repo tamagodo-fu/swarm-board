@@ -18,7 +18,7 @@ const KEYS: Array<[string, string]> = [
 ];
 const PLACES: Array<[string, string]> = [
   ["Inbox", "Chief of Staff が、あなたに要るものを 1 件ずつ出す。片付けると次が出る。自分でタスクを選んだ後も、判断すれば次が下に出る。「次の判断に戻る」か「再開して」で呼び戻せる。「〇〇どうなってる?」と聞くと、状況と、あなたに求めることを答える。"],
-  ["Board", "全体を見渡す場所。List と切り替えられる。カードを開くと右に経緯が出て、作業中の agent に指示を送ったり、止めたりできる。状態は、ドラッグか状態のボタンで、どこからどこへでも動かせる(ふつうの行き先はボタンの上側)。作業中のタスクを動かすと agent は止まる。In Review → In Progress は差し戻し。それ以外から In Progress に置いたタスクでは agent を起こさない(起こすには Todo へ)。"],
+  ["Board", "全体を見渡す場所。List と切り替えられる。カードを開くと右に経緯が出て、作業中の agent に指示を送ったり、止めたりできる。状態は、ドラッグか状態のボタンで、どこからどこへでも動かせる(ふつうの行き先はボタンの上側)。作業中のタスクを動かすと agent は止まる。In Review → In Progress と、コメントを付けた Done → In Progress は差し戻し。それ以外から In Progress に置いたタスクでは agent を起こさない(起こすには Todo へ)。"],
   ["列", "Draft(定義の承認待ち・あなた)/ On Hold(今は動かさない)/ Todo(実行待ち)/ In Progress(実行中)/ In Review(納品前レビュー・あなた)/ Done(直近 7 日)。Archived(アーカイブ)は数だけ。"],
   ["Org", "左上で切り替える別の世界。Inbox・Chief of Staff・board がすべて切り替わる。"],
 ];

@@ -3,7 +3,7 @@ import type { Row, Sql } from "../db/sql.ts";
 import type { Actor, StateName, Task } from "../types.ts";
 import { type Ctx, type Tracker, update } from "./context.ts";
 import { approveDefinition, approveOutput, archive, type Outcome, sendBack } from "./human.ts";
-import { cancelLanding, closeOut, setState } from "./transition.ts";
+import { cancelLanding, closeOut, revokeGrants, setState } from "./transition.ts";
 
 interface Taken {
   agent: string;
@@ -44,7 +44,9 @@ export async function moveFreely(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, to: St
     return { ...o, data: { ...o.data, ...data } };
   };
 
-  if (from === "In Review" && to === "Done" && !t.landing) return withData(approveOutput(ctx, tx, freed, tr));
+  if (from === "In Review" && to === "Done" && !t.landing) return withData(approveOutput(ctx, tx, freed, tr, actor));
+  // Moving it elsewhere takes back the permission to send.
+  if (to !== "Done") await revokeGrants(ctx, tx, t.id, tr, "output");
   if (to === "Canceled") return withData(archive(ctx, tx, freed, tr, c));
   if (t.landing) await cancelLanding(ctx, tx, freed, tr);
   if (to === "Done") {
@@ -52,8 +54,10 @@ export async function moveFreely(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, to: St
     await setState(ctx, tx, freed, "Done", tr);
     return { type: "completed_by_human", body: c, data };
   }
-  // The review's "send it back": the agent takes it up again.
-  if (from === "In Review" && to === "In Progress") return withData(sendBack(ctx, tx, { ...freed, landing: false }, tr, "feedback", c));
+  // "Send it back", from the review or (with what to change) from Done: the agent takes it up again.
+  if (to === "In Progress" && (from === "In Review" || (from === "Done" && c))) {
+    return withData(sendBack(ctx, tx, { ...freed, landing: false }, tr, "feedback", c));
+  }
   if (from === "Triage" && to === "Todo") return withData(approveDefinition(ctx, tx, freed, tr, c, actor));
   await setState(ctx, tx, freed, to, tr, {
     // The human says it is being worked on: no agent is started on it (Todo is how to ask for one).

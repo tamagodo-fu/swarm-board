@@ -68,7 +68,7 @@ describe("secretary: a request about swarm-board itself", () => {
     expect(report.started.map((s) => s.task)).toEqual([made.identifier]);
     const [prompt] = agentPrompts(w);
     expect(prompt).toContain("git worktree");
-    expect(prompt).toMatch(/Never restart/);
+    expect(prompt).toMatch(/never merge, push, restart/);
     const tab = report.started[0]!.tab;
     const told = (await secretaryLines(w)).filter((l) => l.includes(tab));
     expect(told).toEqual([expect.stringContaining(made.identifier)]);
@@ -181,7 +181,7 @@ describe("runner: the dev instructions", () => {
 
     expect((await runner(w).tick()).started).toHaveLength(2);
 
-    for (const prompt of agentPrompts(w)) expect(prompt).not.toContain("git worktree");
+    for (const prompt of agentPrompts(w)) expect(prompt).not.toContain("This task changes swarm-board itself");
     expect(agentPrompts(w)).toHaveLength(2);
   });
 });

@@ -1,10 +1,10 @@
-// One-shot model calls for the secretary, through the CLIs (subscription login, no API key, no SDK).
+// One-shot model calls for the secretary, through the claude CLI (subscription login, no API key, no SDK).
+// Never codex: its permission profiles can limit what it reads, but not which commands it runs (execpolicy has no
+// default deny, a PreToolUse hook that fails lets the call through; checked on 0.172.0), so it cannot be held to `access`.
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { run, type Env } from "./exec.ts";
 
+/** What tools.json may say. A "codex" setting runs claude (see above). */
 export type Provider = "claude" | "codex";
 export interface ModelChoice {
   provider: Provider;
@@ -15,7 +15,7 @@ export interface ModelChoice {
 
 export interface LlmReply {
   text: string;
-  /** Claude session to resume next time (null for codex). */
+  /** Claude session to resume next time. */
   sessionId: string | null;
 }
 
@@ -32,15 +32,17 @@ export interface ToolAccess {
   tools: string[];
   allow: string[];
   dirs: string[];
-  /** `--mcp-config` file: the only MCP servers loaded (with `--strict-mcp-config`). Their tools must be in `allow`. */
+  /** `--mcp-config` file. Their tools must be in `allow`. */
   mcpConfig?: string;
+  /** `--settings` (JSON or a file) with `allowedMcpServers`: the account's connectors are loaded too, and of all
+   * configured servers only those it allows. Without it, only `mcpConfig` loads (`--strict-mcp-config`). */
+  connectors?: string;
   /** Rules refused even inside the allowed folders (`--disallowedTools`). */
   deny?: string[];
 }
 
 /** Without `access`: no tools. With it, `--restricted` ignores the user's settings (their allow rules) and confines
- * the file tools to the working folders; `dontAsk` refuses anything not allowed at once instead of waiting on a prompt.
- * MCP only from `access.mcpConfig`. */
+ * the file tools to the working folders; `dontAsk` refuses anything not allowed at once instead of waiting on a prompt. */
 function toolArgs(access: ToolAccess | undefined): string[] {
   if (!access) return ["--tools", ""];
   return [
@@ -54,16 +56,19 @@ function toolArgs(access: ToolAccess | undefined): string[] {
     ...access.dirs.flatMap((d) => ["--add-dir", d]),
     ...(access.deny?.length ? ["--disallowedTools", ...access.deny] : []),
     ...(access.mcpConfig ? ["--mcp-config", access.mcpConfig] : []),
+    ...(access.connectors ? ["--settings", access.connectors] : []),
   ];
 }
 
-async function callClaude(choice: ModelChoice, prompt: string, resume: string | null, env: Env, cwd: string, access?: ToolAccess): Promise<LlmReply> {
+export async function callModel(choice: ModelChoice, prompt: string, resume: string | null, env: Env, cwd: string, access?: ToolAccess): Promise<LlmReply> {
   assertNoApiKey(env);
   const session = resume ? ["--resume", resume] : ["--session-id", randomUUID()];
   const model = choice.model ? ["--model", choice.model] : [];
   const fallback = choice.fallbackModel ? ["--fallback-model", choice.fallbackModel] : [];
-  const args = ["-p", ...session, ...model, ...fallback, "--output-format", "json", ...toolArgs(access), "--strict-mcp-config", "--", prompt];
-  return claudeResult(await run("claude", args, env, { cwd, timeoutMs: TIMEOUT_MS }));
+  const args = ["-p", ...session, ...model, ...fallback, "--output-format", "json", ...toolArgs(access), ...(access?.connectors ? [] : ["--strict-mcp-config"]), "--", prompt];
+  // Without MCP_CONNECTION_NONBLOCKING=false, claude -p starts before the connectors are there.
+  const own = access?.connectors ? { ...env, MCP_CONNECTION_NONBLOCKING: "false" } : env;
+  return claudeResult(await run("claude", args, own, { cwd, timeoutMs: TIMEOUT_MS }));
 }
 
 /** The answer in `claude -p --output-format json` stdout. */
@@ -74,25 +79,6 @@ export function claudeResult(stdout: string): LlmReply {
   const out = (Array.isArray(parsed) ? parsed.filter((m) => m.type === "result").at(-1) : parsed) ?? {};
   if (out.is_error || typeof out.result !== "string") throw new Error(`claude -p failed: ${out.result ?? "no result"}`);
   return { text: out.result, sessionId: out.session_id ?? null };
-}
-
-async function callCodex(choice: ModelChoice, prompt: string, env: Env, cwd: string): Promise<LlmReply> {
-  const lastMessage = join(mkdtempSync(join(tmpdir(), "sb-secretary-")), "last.txt");
-  const model = choice.model ? ["-m", choice.model] : [];
-  const args = ["exec", ...model, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", lastMessage, "--", prompt];
-  const stdout = await run("codex", args, env, { cwd, timeoutMs: TIMEOUT_MS });
-  let text = stdout;
-  try {
-    text = readFileSync(lastMessage, "utf8");
-  } catch {
-    // Older codex without --output-last-message output: fall back to stdout.
-  }
-  return { text, sessionId: null };
-}
-
-/** `access` applies to claude; codex already runs in its read-only sandbox. */
-export function callModel(choice: ModelChoice, prompt: string, resume: string | null, env: Env, cwd: string, access?: ToolAccess): Promise<LlmReply> {
-  return choice.provider === "codex" ? callCodex(choice, prompt, env, cwd) : callClaude(choice, prompt, resume, env, cwd, access);
 }
 
 /** The first JSON object in a model's reply. */

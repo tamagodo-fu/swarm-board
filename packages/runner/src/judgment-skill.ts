@@ -9,7 +9,7 @@ import type { Env } from "./exec.ts";
 export { DEFAULT_JUDGMENT_DIR, orgJudgmentDir, readSkillFiles, skillBody, skillHash } from "@swarm-board/cli";
 
 /** Triage's prompt is these files' bodies, in this order ("definition" only when a definition is drafted). */
-export const TRIAGE_PARTS = ["triage", "initiative", "size", "definition", "priority", "model-effort", "routing"] as const;
+export const TRIAGE_PARTS = ["triage", "initiative", "size", "definition", "priority", "model-effort", "routing", "project"] as const;
 export const SECRETARY_PART = "secretary";
 export const WEEKLY_PART = "weekly-report";
 /** Most characters a judgement file's body may have: it goes into every call (see the report for why 1,500). */

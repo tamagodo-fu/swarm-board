@@ -1,15 +1,18 @@
 // Files the person hands the secretary in the conversation, and `sb secretary attach` that copies one onto a task.
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addChatFile, listChatFiles, listTaskFiles, readTaskFile } from "../src/index.ts";
+import { addChatFile, chatOrgDir, listChatFiles, listTaskFiles, moveChatFiles, readTaskFile } from "../src/index.ts";
 import { board } from "./support.ts";
 
 const MESSAGE = "0b8f5c1e-6a2d-4f43-9a51-2d1f3c4b5a60";
 let stateDir: string;
 beforeEach(() => void (stateDir = mkdtempSync(join(tmpdir(), "sb-chat-files-"))));
-afterEach(() => rmSync(stateDir, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(stateDir, { recursive: true, force: true });
+  rmSync(`${stateDir}-chat-files`, { recursive: true, force: true });
+});
 
 async function secretary(said: string) {
   const call = mkdtempSync(join(tmpdir(), "sb-secretary-call-"));
@@ -27,9 +30,44 @@ describe("chat files", () => {
   it("keeps a message's files under the names they were given, and refuses an id that is not a message id", () => {
     const f = given("org1", "見積 v2.xlsx", "xlsx");
     expect(f).toMatchObject({ title: "見積 v2.xlsx", size: 4 });
-    expect(f.path.startsWith(join(stateDir, "chat-files", "org1", MESSAGE))).toBe(true);
+    // outside the state folder: the secretary works there, and must not reach another org's files
+    expect(f.path.startsWith(join(`${stateDir}-chat-files`, "org1", MESSAGE))).toBe(true);
     expect(() => addChatFile(stateDir, "org1", "../../escape", "a.txt", new Uint8Array([1]))).toThrow(/message id/);
     expect(listChatFiles(stateDir, "org1", "../..")).toEqual([]);
+  });
+});
+
+describe("moving the chat files out of the state folder", () => {
+  /** As they were kept at first: <stateDir>/chat-files/<org id>/<message id>/. */
+  const before = (orgId: string) => {
+    given(orgId, "a.txt", orgId);
+    mkdirSync(join(stateDir, "chat-files", orgId), { recursive: true });
+    renameSync(join(chatOrgDir(stateDir, orgId), MESSAGE), join(stateDir, "chat-files", orgId, MESSAGE));
+  };
+
+  it("moves each org's files to its own folder, and does nothing the next time", () => {
+    before("org1");
+    before("org2");
+
+    moveChatFiles(stateDir);
+    moveChatFiles(stateDir);
+
+    for (const org of ["org1", "org2"]) {
+      const [f] = listChatFiles(stateDir, org, MESSAGE);
+      expect(f).toMatchObject({ title: "a.txt" });
+      expect(readFileSync(f!.path, "utf8")).toBe(org);
+    }
+    expect(existsSync(join(stateDir, "chat-files"))).toBe(false);
+  });
+
+  it("keeps both where a message already has files in the new place", () => {
+    before("org1");
+    given("org1", "later.txt", "later");
+
+    moveChatFiles(stateDir);
+
+    expect(listChatFiles(stateDir, "org1", MESSAGE).map((f) => f.title)).toEqual(["later.txt"]);
+    expect(existsSync(join(stateDir, "chat-files", "org1", MESSAGE, "index.json"))).toBe(true);
   });
 });
 

@@ -20,6 +20,7 @@ describe("kind procedures", () => {
     expect(prompt).toContain("日程調整の手順");
     expect(prompt).toContain("<@UTESTME>");
     expect(prompt).not.toContain("{{");
+    expect(prompt).not.toContain("name: swarm-board-schedule"); // the skill's front matter stays out
   });
 
   it("puts the crux review procedure into the first prompt of a kind=crux-review task", async () => {

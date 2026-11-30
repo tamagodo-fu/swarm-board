@@ -83,7 +83,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       state: z.enum(["Triage", "Backlog", "Todo"]).optional(),
       priority: z.number().int().min(0).max(4).optional().describe("0 none, 1 urgent, 2 high, 3 medium, 4 low"),
       dueDate: z.string().optional().describe("YYYY-MM-DD"),
-      project: z.string().optional(),
+      project: z.string().optional().describe("Repository folder the work belongs to: judge it from the content and set it; leave out only for a chore that belongs to none"),
       initiative: z.string().optional().describe("Initiative key (see initiatives_list)"),
       delegate: z.string().optional(),
       labels: z.array(z.string()).optional(),
@@ -118,12 +118,14 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   );
   tool(
     "submit",
-    "Hand the output in for review (In Progress → In Review). swarm-board sends nothing outside: leave a draft in the output, or get permission with `ask` (kind permission) and send it yourself.",
+    "Hand the output in for review (In Progress → In Review). swarm-board sends nothing outside: name a send still to do in `send` (the person's approval hands the task back to an agent to do it), or get permission with `ask` (kind permission) and send it yourself.",
     {
       task,
       agent,
       body: z.string().describe("The output as it will arrive"),
       to: z.string().optional().describe("Destination in words"),
+      send: z.string().optional().describe("A send still to do: destination and exact content. Approving the output lets an agent do exactly this"),
+      sent: z.boolean().optional().describe("The approved send is done and seen to have arrived: the task is Done"),
       // Kept in the schema so a caller that still sends it is told why, instead of having it dropped.
       effects: z.array(z.unknown()).optional().describe("Not available yet: refused"),
       artifacts: z.array(z.string()).optional().describe("Screenshots / HTML files (absolute paths) or http(s) URLs shown with the output"),
@@ -139,8 +141,8 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       premises: z.array(z.string()).optional(),
       note: z.string().optional(),
     },
-    ({ task: t, agent: a, body, to, artifacts, claims, ...rest }) =>
-      ops.submit(ctx(), t, who(a), { ...(rest as Omit<SubmitInput, "output">), output: { body, ...(to ? { to } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
+    ({ task: t, agent: a, body, to, send, artifacts, claims, ...rest }) =>
+      ops.submit(ctx(), t, who(a), { ...(rest as Omit<SubmitInput, "output">), output: { body, ...(to ? { to } : {}), ...(send ? { send } : {}) } }, { artifacts, claims, stateDir: defaultStateDir(env) }),
   );
   tool(
     "ask",

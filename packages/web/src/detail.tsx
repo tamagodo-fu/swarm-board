@@ -130,6 +130,7 @@ export function OutputCard({ t, isBrief = false }: { t: Task; isBrief?: boolean 
       <VStack gap={2}>
         {t.output.to && !isBrief ? <Text type="supporting" color="secondary">{t.output.to}</Text> : null}
         {isBrief ? (body ? <FoldedMarkdown text={body} /> : null) : <Markdown density="compact" headingLevelStart={3}>{body}</Markdown>}
+        {t.output.send && !isBrief ? <Text display="block" weight="semibold">{`承認すると agent が送る: ${t.output.send}`}</Text> : null}
         <Artifacts t={t} isBrief={isBrief} />
       </VStack>
     </Card>

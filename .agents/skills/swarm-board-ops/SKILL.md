@@ -22,7 +22,10 @@ sb tasks create --title "..." --description "..." --due 2026-12-05 --attachment 
 
 - 起票の前に `sb tasks list` を見る。開いているタスクが同じ仕事を含むなら、起票せず、そのタスクを本人に伝える。
 - 既定は Triage。runner が定義の下書きを作り、本人の Inbox に届ける。
-- `--project` は、agent が作業するフォルダの名前。`tools.json` の `projectRoots` の下に、同じ名前のフォルダが要る。無い project は自動で作られるが、フォルダが無いと agent は起動しない。
+- `--project` は、agent が作業するフォルダの名前。起票する人が、内容から判断して付ける(本人に聞かない)。書いてあるファイルやフォルダがあるリポジトリ、同じ Initiative のタスクが使っているリポジトリが手がかりになる。
+- どのリポジトリにも属さない雑務は `--project` を付けない。runner が起動の直前に内容から判定し直し、それでも無ければ専用の空フォルダ(`<projectRoots の最初>/swarm-board-work/<識別子>`)で起動する。
+- 起票済みのタスクには `sb tasks project EX-8 <フォルダ名>` で付ける(agent が書けるのは空の時だけ)。
+- `--project` に書いた名前のフォルダが `tools.json` の `projectRoots` の下に無いと、agent は起動しない。
 - 根拠(元のメール・Issue・議事録)の URL は `--attachment` で付ける。定義が正確になる。
 - 画面では、Board の Triage と Backlog の列の「+」からも起票できる(既にある project だけ選べる)。
 
@@ -34,7 +37,7 @@ sb tasks create --title "..." --description "..." --due 2026-12-05 --attachment 
 |---|---|
 | 定義 | 何ができたら終わりか(成果・受け入れ基準・形)を見て、進めるか直す |
 | 質問 | agent が決められなかったことに答える |
-| 納品前レビュー | output を見て承認するか、FB を書いて差し戻す。承認しても swarm-board は何も送らない(残った下書きは本人が送る) |
+| 納品前レビュー | output を見て承認するか、FB を書いて差し戻す。「承認すると agent が送る」がある output は、承認か「完了」で agent が起き直し、送って届いたことを確かめてから Done になる(止めるには「止める」)。それ以外は承認しても何も送られない |
 
 画面の操作は ↵(進める)・r(棄却)・x(アーカイブ)。コメントを付けて進めると、そのまま agent への次の指示になる。Slack の bot を入れていれば、同じ Inbox を DM で回せる。
 
@@ -61,7 +64,7 @@ sb judgment scores                               # 判断の規則の点数と�
 `sb tasks move` は、ふつうのルート(README の図)に無い移動もできる。定義の無いタスクも Todo にできる。本人に伝える副作用は次のとおり。
 
 - 作業中のタスクを In Progress 以外へ動かすと、agent は止まる(確保と質問が取り消される)。Todo へ動かすと、起こし直される。
-- In Review 以外から In Progress へ動かすと、agent は起きない。起こすには Todo へ動かす。In Review からは差し戻しになる。
+- In Review からと、コメントを付けた Done から In Progress へ動かすと、差し戻しになり agent が起きる。それ以外から In Progress へ動かすと agent は起きない。起こすには Todo へ動かす。
 - 手で In Review にしたタスクは output が無い。`sb tasks go` で Done、`--comment` を付けると差し戻しになる。
 
 ## 4. 機能を足す

@@ -135,16 +135,19 @@ const agentCommands: Record<string, Command> = {
   },
   submit: {
     usage:
-      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
+      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT | --sent] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
     // --effect is still parsed so it is refused with the reason, not as an unknown option.
-    options: { agent: one, body: one, to: one, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
+    options: { agent: one, body: one, to: one, send: one, sent: flag, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
     run: async (a) => {
       if (list(a, "effect")) throw new SwarmBoardError("validation", ops.NO_EFFECTS);
       const raw = str(a, "body");
       const body = raw === "-" ? await a.io.readStdin() : raw;
       const to = str(a, "to");
+      const send = str(a, "send");
+      if (send !== undefined && body === undefined) throw new SwarmBoardError("validation", "--send needs an output (--body)");
       const t = await ops.submit(a.ctx, need(a, 0, "task"), agentOf(a), {
-        output: body === undefined ? null : { body, ...(to ? { to } : {}) },
+        output: body === undefined ? null : { body, ...(to ? { to } : {}), ...(send ? { send } : {}) },
+        sent: a.values.sent === true,
         premises: list(a, "premise"),
         note: str(a, "note"),
       }, { artifacts: list(a, "artifact"), stateDir: defaultStateDir(a.io.env), claims: claimsOf(a) });
@@ -422,6 +425,10 @@ export const COMMANDS: Record<string, Command> = {
     options: { reason: one, agent: one },
     run: async (a) => taskOut(await ops.prioritize(a.ctx, need(a, 0, "task"), askedAgent(a), Number(need(a, 1, "priority")), str(a, "reason"))),
   },
+  "tasks project": {
+    usage: "<EX-8> <folder name> [--json]   (the repository folder the task's agent works in; an agent can only fill an empty one)",
+    run: async (a) => taskOut(await ops.setProject(a.ctx, need(a, 0, "task"), need(a, 1, "project"), a.io.env.SWARM_BOARD_AGENT)),
+  },
   "tasks go": actCommand("go", "<EX-8> [--comment C] [--option a|0] [--ask ASK_ID] [--json]"),
   "tasks reject": actCommand("reject", "<EX-8> [--comment C] [--ask ASK_ID] [--json]"),
   "tasks archive": actCommand("archive", "<EX-8> [--comment C] [--json]"),
@@ -506,5 +513,6 @@ function taskDetail(t: Task): string {
     for (const c of t.definition.acceptance) lines.push(`- ${c}`);
   }
   if (t.output) lines.push("", `output${t.output.to ? ` → ${t.output.to}` : ""}:`, t.output.body);
+  if (t.output?.send) lines.push("", "approving this output sends:", t.output.send);
   return lines.join("\n") + "\n";
 }

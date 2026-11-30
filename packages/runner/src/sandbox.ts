@@ -8,7 +8,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Store, Task } from "@swarm-board/core";
-import { ledgerFromEnv } from "@swarm-board/cli";
+import { chatFilesDir, ledgerFromEnv, NO_RESUME_DIALOG, resumeOrFresh } from "@swarm-board/cli";
 import { issueAgentToken } from "./agent-token.ts";
 import { run, shq, type Env } from "./exec.ts";
 import { claudeHookSettings } from "./hooks-settings.ts";
@@ -96,10 +96,12 @@ export interface ConfinedInput {
   prompt: string;
   model?: string;
   effort?: string | null;
+  /** An earlier session to open again first, with what happened since; `prompt` is for when it cannot be. */
+  resume?: { sessionId: string; prompt: string; marker: string };
 }
 
 /** Writes the pane's settings and its `sb`, and returns the command line (a launch like `launchFor`). */
-export async function confinedLaunch(i: ConfinedInput): Promise<{ command: string; sessionId: string }> {
+export async function confinedLaunch(i: ConfinedInput): Promise<{ command: string; sessionId: string; freshSessionId?: string }> {
   if (i.platform !== "darwin") throw new Error("the confined pane was checked on macOS only");
   const domains = i.config.allowedDomains ?? [];
   const bad = domains.filter((d) => !DOMAIN.test(d) || /\.(localhost|local)$/i.test(d));
@@ -112,7 +114,7 @@ export async function confinedLaunch(i: ConfinedInput): Promise<{ command: strin
   const db = ledger.kind === "sqlite" ? ["", "-wal", "-shm", "-journal"].map((s) => `${real(ledger.path)}${s}`) : [];
   const orgs = [i.orgsDir, i.env.SWARM_BOARD_ORGS_DIR].flatMap((d) => (d ? [real(d)] : []));
   const stateDir = real(i.stateDir);
-  const closed = [...new Set([stateDir, real(INSTALL), ...orgs, ...db])];
+  const closed = [...new Set([stateDir, real(chatFilesDir(i.stateDir)), real(INSTALL), ...orgs, ...db])];
   const overlap = [...closed, join(home, ".claude")].find((p) => within(cwd, p) || within(p, cwd));
   if (overlap || within(home, cwd)) throw new Error(`cannot confine a pane in ${cwd}: it would open ${overlap ?? home}`);
 
@@ -179,7 +181,7 @@ export async function confinedLaunch(i: ConfinedInput): Promise<{ command: strin
   const set = (k: string, v: string) => `${k}=${shq(v)}`;
   const sessionId = randomUUID();
   // `env -i`: the person's shell may hold tokens, and the sandbox hides no variable.
-  const command = [
+  const claude = (session: string, prompt: string, extra: string[] = []) => [
     "env -i",
     'HOME="$HOME" USER="$USER" LOGNAME="$USER" SHELL="$SHELL" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" HERDR_PANE_ID="${HERDR_PANE_ID-}"',
     `PATH=${shq(bin)}:"$PATH"`,
@@ -190,11 +192,15 @@ export async function confinedLaunch(i: ConfinedInput): Promise<{ command: strin
     ...["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_ORG"].map((k) => set(k, i.vars[k]!)),
     set("SWARM_BOARD_AGENT_URL", `http://127.0.0.1:${port}`),
     set("SWARM_BOARD_AGENT_TOKEN", token),
+    ...extra,
     // --restricted: no user / project / local settings, and the file tools stay in the working folder.
-    `claude --restricted --tools ${shq(TOOLS)} --strict-mcp-config --permission-mode auto --session-id ${sessionId}`,
+    `claude --restricted --tools ${shq(TOOLS)} --strict-mcp-config --permission-mode auto ${session}`,
     ...(i.model ? [`--model ${shq(i.model)}`] : []),
     ...(i.effort ? [`--effort ${shq(i.effort)}`] : []),
-    `--settings ${shq(settingsFile)} -- ${shq(i.prompt)}`,
+    `--settings ${shq(settingsFile)} -- ${shq(prompt)}`,
   ].join(" ");
-  return { command, sessionId };
+  const fresh = claude(`--session-id ${sessionId}`, i.prompt);
+  if (!i.resume) return { command: fresh, sessionId };
+  const resumed = claude(`--resume ${shq(i.resume.sessionId)}`, i.resume.prompt, [NO_RESUME_DIALOG]);
+  return { command: resumeOrFresh(resumed, fresh, i.resume.marker), sessionId: i.resume.sessionId, freshSessionId: sessionId };
 }

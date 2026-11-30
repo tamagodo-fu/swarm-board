@@ -170,11 +170,11 @@ describe("the secretary's tab runs a Claude Code chat", () => {
     const allowed = valuesOf(args, "--allowedTools");
     expect(allowed).toContain("Bash(sb tasks get *)");
     expect(allowed.some((a) => /tasks (create|go|reject|archive)/.test(a))).toBe(false);
-    expect(valuesOf(args, "--add-dir")).toEqual([`${w.home}/src`]);
+    expect(valuesOf(args, "--add-dir")).toEqual([`${w.home}/src`, `${stateDir(w)}-chat-files/${w.org.id}`]);
     expect(args).toContain("--restricted");
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain("--dangerously-skip-permissions");
-    expect(valuesOf(args, "--permission-mode")).toEqual(["default"]);
+    expect(valuesOf(args, "--permission-mode")).toEqual(["auto"]); // as the human's own panes; Inbox turns stay held by the hooks
     expect(valuesOf(args, "--disallowedTools")).toContain("Bash(git push *)");
     const rules = readFileSync(valuesOf(args, "--append-system-prompt-file")[0]!, "utf8");
     expect(rules).toContain('Chief of Staff of the "Example" org');

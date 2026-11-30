@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
-import { FROM_SECRETARY_LABEL, listTaskFiles, writeRunVars, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import { ERRAND_LABEL, FROM_SECRETARY_LABEL, listTaskFiles, writeRunVars, resumeOrFresh, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
@@ -17,10 +17,13 @@ import { DEFAULT_AGENTS, launchFor } from "./profiles.ts";
 import { isSplitParent } from "./shape.ts";
 import { recordRunOutputs } from "./run-outputs.ts";
 import { handoverLines } from "./handover-prompt.ts";
+import { recordFallbacks, recordSession, resumableSession } from "./resume.ts";
+import { resumePrompt } from "./resume-prompt.ts";
 import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
 import { ensureSecretaryTab } from "./secretary-window.ts";
 import { closeEarlierTabs, closeFinishedTabs, forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
-import { DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdir.ts";
+import { createProjectChooser } from "./project-choice.ts";
+import { choreDir, DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdir.ts";
 import { ensureWorktree, removeDoneWorktrees } from "./worktree.ts";
 import type { OrgConfig } from "./org-config.ts";
 import { confinedLaunch, fromIntake, removeClosedPanes } from "./sandbox.ts";
@@ -131,6 +134,19 @@ export function createRunner(opts: RunnerOptions) {
   const home = env.HOME ?? "";
   const now = opts.now ?? (() => new Date());
   const paneWatch = createPaneWatch(store, herdr, opts.stateDir, opts.stalled);
+  const chooseProject = createProjectChooser({ store, env, stateDir: opts.stateDir, projectRoots: opts.projectRoots });
+
+  /** The task with the project its content points to. A failed judgement never keeps it from starting. */
+  async function withProject(org: Org, task: Task): Promise<Task> {
+    if (task.project) return task;
+    try {
+      const project = await chooseProject(task, org.key, await store.listEvents(task.id));
+      return project ? (await store.getTask(task.id))! : task;
+    } catch (err) {
+      alert(`${task.identifier}: could not judge its project, starting without one: ${err instanceof Error ? err.message : String(err)}`);
+      return task;
+    }
+  }
 
   async function resolveOrg(): Promise<Org> {
     const org = await store.getOrg(opts.org);
@@ -169,7 +185,8 @@ export function createRunner(opts: RunnerOptions) {
   /** Its tasks run in a worktree of their own. A judgement-rules proposal changes no code, so it needs none. */
   const usesWorktree = (task: Task) =>
     !task.labels.includes(PROPOSAL_LABEL) &&
-    (opts.projects?.[task.project!]?.worktree ?? task.project === (opts.systemProject ?? REPO_NAME));
+    !!task.project &&
+    (opts.projects?.[task.project]?.worktree ?? task.project === (opts.systemProject ?? REPO_NAME));
 
   /** The task's delegate, else the least busy agent in the default order. */
   function pickAgent(task: Task, counts: Map<string, number>): string {
@@ -222,9 +239,10 @@ export function createRunner(opts: RunnerOptions) {
     return place;
   }
 
-  /** The human asked the secretary for it: say in the conversation where its dev started. */
-  async function sayWhereDevIs(org: Org, task: Task, s: Started): Promise<void> {
-    const body = `${task.identifier} の dev を起こしました(herdr の workspace ${WORKSPACE} の tab「${task.identifier}」、${s.tab})。直し終わると Inbox にレビュー待ちで届きます。`;
+  /** The human asked the secretary for it: say in the conversation where its agent started. */
+  async function sayWhereItRuns(org: Org, task: Task, s: Started): Promise<void> {
+    const [who, done] = task.labels.includes(ERRAND_LABEL) ? ["worker", "終わる"] : ["dev", "直し終わる"];
+    const body = `${task.identifier} の ${who} を起こしました(herdr の workspace ${WORKSPACE} の tab「${task.identifier}」、${s.tab})。${done}と Inbox にレビュー待ちで届きます。`;
     await store.addOrgMessage(org.id, { author: "secretary", body, refs: [task.identifier] }).catch((err: unknown) => {
       alert(`${task.identifier}: could not say where its agent started: ${err instanceof Error ? err.message : String(err)}`);
     });
@@ -245,9 +263,22 @@ export function createRunner(opts: RunnerOptions) {
       place = await openTab(task, worktree?.path ?? dir, open);
       rememberTab(opts.stateDir, { tab: place.tab, taskId: task.id, runId: claim.run.id });
       const events = await store.listEvents(task.id);
+      const { output } = claim.task;
+      const approved = output?.send && (await store.checkGrant(task.id, "output", output)).ok;
+      const approvedSend = approved ? output.send : undefined;
+      const cwd = worktree?.path ?? dir;
+      const earlier = resumableSession({ env, stateDir: opts.stateDir, task: claim.task, runId: claim.run.id, agent, cwd, confined });
+      const marker = recordSession(opts.stateDir, claim.run.id, { cwd, confined });
+      const files = listTaskFiles(opts.stateDir, task.id);
+      const resume = earlier && {
+        sessionId: earlier.sessionId,
+        prompt: resumePrompt({ task: claim.task, events, since: earlier.since, files: confined ? [] : files, approvedSend }),
+        marker,
+      };
       const prompt = agentPrompt({
         org,
         claim,
+        approvedSend,
         orgsDir: opts.orgsDir,
         agentGuide: opts.agentGuide,
         slackUserId: opts.slackUserId,
@@ -258,25 +289,29 @@ export function createRunner(opts: RunnerOptions) {
         decisionsProposal: opts.decisionsProposal,
         systemProject: opts.systemProject ?? REPO_NAME,
         worktree,
+        choreDir: task.project ? undefined : dir,
         feedback: feedbackSinceSubmission(events),
         comments: handoverLines(events),
         goComment: goCommentOf(events),
         slackReplies: slackRepliesSinceSubmission(events),
         confined,
-        files: listTaskFiles(opts.stateDir, task.id),
+        files,
       });
+      const paneLaunch = (): { command: string; sessionId: string | null; freshSessionId?: string | null } => {
+        const input = { claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")), vars: open, model: model?.model, effort: model?.effort };
+        const fresh = launchFor(agent, { ...input, prompt });
+        if (!resume) return fresh;
+        const again = launchFor(agent, { ...input, prompt: resume.prompt, resume: resume.sessionId });
+        return { command: resumeOrFresh(again.command, fresh.command, marker), sessionId: again.sessionId, freshSessionId: fresh.sessionId };
+      };
       const launch = confined
         ? await confinedLaunch({
             env, config: opts.sandbox!, stateDir: opts.stateDir, orgsDir: opts.orgsDir, platform: opts.platform ?? process.platform,
-            cwd: worktree?.path ?? dir, taskId: task.id, runId: claim.run.id, vars, prompt, model: model?.model, effort: model?.effort,
+            cwd, taskId: task.id, runId: claim.run.id, vars, prompt, model: model?.model, effort: model?.effort, resume: resume ?? undefined,
           })
-        : launchFor(agent, {
-            prompt,
-            claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")),
-            vars: open,
-            model: model?.model,
-            effort: model?.effort,
-          });
+        : paneLaunch();
+      // Should the resume fail in the pane, the ledger is told the new session's id (recordFallbacks).
+      if (resume) recordSession(opts.stateDir, claim.run.id, { cwd, confined, fresh: launch.freshSessionId ?? null });
       if (model) await store.comment(task.id, launchedLine(agent, model), RUNNER);
       await store.updateRun(claim.run.id, { herdrWorkspace: place.workspace, herdrPane: place.pane, sessionId: launch.sessionId });
       // A long command typed into a pane gets cut, so the pane only runs a short `sh <file>`.
@@ -318,6 +353,7 @@ export function createRunner(opts: RunnerOptions) {
     if (watched.stalled.length) alert(stalledAlert(watched.stalled));
     report.expired = (await store.expireLeases(org.id)).map((t) => t.identifier);
     report.relayed = await relayLateAnswers(store, herdr, opts.stateDir, org.id);
+    await recordFallbacks(store, opts.stateDir);
     report.outputs = await recordRunOutputs(store, org.id, { claudeProjectsDir: join(home, ".claude", "projects"), now: now() });
     report.closed = await closeFinishedTabs(store, herdr, opts.stateDir, org.id, alert);
     removeClosedPanes(opts.stateDir);
@@ -333,12 +369,14 @@ export function createRunner(opts: RunnerOptions) {
     let running = [...counts.values()].reduce((a, b) => a + b, 0);
     const line = byUrgency((await store.listClaimable(org.id)).filter((t) => !isSplitParent(t)));
     for (const task of line) {
-      if (running >= maxConcurrent) {
+      // An errand does not wait for a slot: the human is waiting for it now.
+      const errand = task.labels.includes(ERRAND_LABEL);
+      if (running >= maxConcurrent && !errand) {
         report.skipped.push({ task: task.identifier, reason: "capacity" });
         continue;
       }
-      const cwd = projectDir(home, task.project, opts.projectRoots);
-      if (!cwd) {
+      // A task that names a project waits for its folder; one without a project does not wait.
+      if (task.project && !projectDir(home, task.project, opts.projectRoots)) {
         report.skipped.push({ task: task.identifier, reason: "no_project_dir" });
         continue;
       }
@@ -356,10 +394,13 @@ export function createRunner(opts: RunnerOptions) {
         continue;
       }
       try {
-        const started = await start(org, task, agent, cwd, model, intake && agent === "claude-code");
+        // An errand is not work on a repository: judging one would only delay it (and could bring in a worktree).
+        const ready = errand ? task : await withProject(org, task);
+        const cwd = projectDir(home, ready.project, opts.projectRoots) ?? choreDir(home, ready.identifier, opts.projectRoots);
+        const started = await start(org, ready, agent, cwd, model, intake && agent === "claude-code");
         report.started.push(started);
         // 「今すぐ」 is still on it only at its first start (used up below).
-        if (task.labels.includes(FROM_SECRETARY_LABEL) && task.labels.includes(NOW_LABEL)) await sayWhereDevIs(org, task, started);
+        if ((errand || task.labels.includes(FROM_SECRETARY_LABEL)) && task.labels.includes(NOW_LABEL)) await sayWhereItRuns(org, task, started);
         // The mark is used up: a later send-back does not jump the line again.
         if (task.labels.includes(NOW_LABEL)) await store.updateTask(task.id, { labels: task.labels.filter((l) => l !== NOW_LABEL) }, RUNNER);
         counts.set(agent, (counts.get(agent) ?? 0) + 1);

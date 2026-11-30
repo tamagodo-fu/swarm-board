@@ -258,9 +258,11 @@ async function write(run: () => Promise<unknown>, done?: string | (() => string)
   return true;
 }
 
+const SENDING = "承認しました。agent が送ってから完了にします";
+
 const GO_DONE: Record<string, (c: boolean, t: Task) => string> = {
   ask: () => "答えました。続きを進めます",
-  rev: (c, t) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : "承認しました。完了"),
+  rev: (c, t) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : t.output?.send ? SENDING : "承認しました。完了"),
   def: (c) => (c ? "コメントを残して進めました(Todo へ)" : "定義を承認しました(Todo へ)"),
 };
 
@@ -269,7 +271,7 @@ export async function act(t: Task, action: HumanAction, comment = "", option?: n
   const c = comment.trim();
   if (action === "go" && k === "ask" && openAsk(t)?.kind === "question" && option === undefined && !c) return toast("選択肢を選ぶか、コメントで答えてください");
   const msg =
-    action === "archive" ? "アーカイブしました" : action === "done" ? "完了済みにしました" : action === "reject" ? "棄却しました。次の手は agent が考えます" : GO_DONE[k ?? "def"]!(!!c, t);
+    action === "archive" ? "アーカイブしました" : action === "done" ? (k === "rev" && t.output?.send ? SENDING : "完了済みにしました") : action === "reject" ? "棄却しました。次の手は agent が考えます" : GO_DONE[k ?? "def"]!(!!c, t);
   const ok = await write(() => api.act(t.id, action, { comment: c || undefined, option }), `${msg} · z で元に戻す`);
   const result = msg.replace(/。.*$/, "");
   if (!ok) return;
@@ -286,7 +288,7 @@ function moveDone(t: Task, to: StateName): string {
       : from === "Triage" && t.definition ? "定義を承認 → Todo に入りました。空き枠ができ次第 runner が起動します"
       : "Todo に入りました。空き枠ができ次第 runner が起動します",
     Backlog: "Backlog に置きました(今は動かさない)",
-    Done: from === "In Review" && t.output ? "output を承認しました" : "完了にしました",
+    Done: from === "In Review" && t.output ? (t.output.send ? SENDING : "output を承認しました") : "完了にしました",
     "In Progress": from === "In Review" ? "差し戻しました → agent が直します" : "In Progress に置きました。agent は起こしません(起こすには Todo へ)",
     "In Review": "In Review に置きました",
     Canceled: "アーカイブしました",

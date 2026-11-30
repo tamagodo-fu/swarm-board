@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSecretary } from "../src/index.ts";
-import { DEF, world, type World } from "./support.ts";
+import { DEF, valuesOf, world, type World } from "./support.ts";
 
 function secretaryFor(w: World, extra: Partial<Parameters<typeof createSecretary>[0]> = {}) {
   return createSecretary({
@@ -184,29 +184,35 @@ describe("secretary", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("switches to codex when claude cannot be used", async () => {
-    const w = await world();
-    const { a, b } = await twoWaiting(w);
-    w.fakes.reply("claude", "-p", { exitCode: 1 });
-    w.fakes.reply("codex", "exec", { stdout: JSON.stringify({ order: [b.identifier, a.identifier], say: "" }) });
-
-    const out = await secretaryFor(w, { fallback: { provider: "codex", model: "gpt-5.5" } }).run({ kind: "event" });
-
-    expect(out.order).toEqual([b.identifier, a.identifier]);
-    const [codex] = w.fakes.calls("codex");
-    expect(codex!.args.slice(0, 1)).toEqual(["exec"]);
-    expect(codex!.args).toEqual(expect.arrayContaining(["-m", "gpt-5.5", "--sandbox", "read-only"]));
-  });
-
-  it("can be set to codex for the org", async () => {
+  // codex can be limited in what it reads, not in which commands it runs, so the secretary never starts it.
+  it("runs claude, held to the same folders and sb commands, when the org is set to codex", async () => {
     const w = await world();
     await twoWaiting(w);
-    w.fakes.reply("codex", "exec", { stdout: JSON.stringify({ order: [], say: "" }) });
+    secretaryReplies(w, { order: [], say: "" });
 
-    await secretaryFor(w, { provider: "codex" }).run({ kind: "event" });
+    await secretaryFor(w, { provider: "codex", model: "gpt-5.5" }).run({ kind: "event" });
 
-    expect(w.fakes.calls("claude")).toEqual([]);
-    expect(w.fakes.calls("codex")).toHaveLength(1);
+    expect(w.fakes.calls("codex")).toEqual([]);
+    const [call] = w.fakes.calls("claude");
+    expect(call!.args).toEqual(expect.arrayContaining(["--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--model", "claude-fable-5-2"]));
+    expect(call!.args).not.toContain("gpt-5.5");
+    const bash = call!.args.filter((a) => a.startsWith("Bash("));
+    expect(bash.length).toBeGreaterThan(0);
+    expect(bash.every((a) => a.startsWith("Bash(sb "))).toBe(true);
+    const state = `${w.fakes.root}/state`;
+    expect(call!.args.filter((_, i) => call!.args[i - 1] === "--add-dir").filter((d) => d.startsWith(`${state}-chat-files`))).toEqual([`${state}-chat-files/${w.org.id}`]);
+    expect(call!.args).toContain(`Read(/${state}/board.db)`);
+  });
+
+  it("asks Opus, not codex, when claude cannot answer and the fallback is set to codex", async () => {
+    const w = await world();
+    await twoWaiting(w);
+    w.fakes.reply("claude", "-p", { exitCode: 1 });
+
+    await expect(secretaryFor(w, { fallback: { provider: "codex", model: "gpt-5.5" } }).run({ kind: "event" })).rejects.toThrow();
+
+    expect(w.fakes.calls("codex")).toEqual([]);
+    expect(w.fakes.calls("claude").map((c) => valuesOf(c.args, "--model")[0])).toEqual(["claude-fable-5-2", "opus"]);
   });
 
   it("runs on ledger events only when what waits on you changed", async () => {

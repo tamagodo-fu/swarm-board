@@ -22,17 +22,19 @@ function transcriptPath(projectsDir: string, sessionId: string): string | null {
 }
 
 /** The text of the agent's last message that has any (tool calls and thinking are skipped). */
-export function lastAgentText(projectsDir: string, sessionId: string | null): string | null {
+export function lastAgentText(projectsDir: string, sessionId: string | null, since?: string): string | null {
   const path = sessionId && transcriptPath(projectsDir, sessionId);
   if (!path) return null;
   const lines = readFileSync(path, "utf8").split("\n").reverse();
   for (const line of lines) {
-    let entry: { type?: string; message?: { content?: unknown } };
+    let entry: { type?: string; timestamp?: string; message?: { content?: unknown } };
     try {
       entry = JSON.parse(line);
     } catch {
       continue; // a line being written, or not JSON
     }
+    // A resumed session also holds the earlier runs' words: those are not this run's.
+    if (since && entry.timestamp && Date.parse(entry.timestamp) < Date.parse(since)) return null;
     if (entry.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
     const text = (entry.message.content as Array<{ type?: string; text?: string }>)
       .filter((c) => c.type === "text" && c.text?.trim())
@@ -62,7 +64,7 @@ export async function recordRunOutputs(store: Store, orgId: string, opts: { clau
     for (const run of ended.filter((r) => !done.has(shortRun(r.id)))) {
       const end = howItEnded(run, events);
       if (end === "submitted") continue;
-      const text = lastAgentText(opts.claudeProjectsDir, run.sessionId);
+      const text = lastAgentText(opts.claudeProjectsDir, run.sessionId, run.startedAt);
       if (!text) continue;
       await store.comment(task.id, runOutputComment(run.id, end, text), { kind: "agent", name: run.agent });
       recorded.push(task.identifier);

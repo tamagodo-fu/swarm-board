@@ -50,6 +50,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { moveChatFiles } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
@@ -95,6 +96,7 @@ async function main() {
   const stateDir = env.SWARM_BOARD_STATE_DIR || join(homedir(), ".local/state/swarm-board");
   const orgsDir = env.SWARM_BOARD_ORGS_DIR;
   const interval = Number(env.SWARM_BOARD_RUNNER_INTERVAL_MS || 15_000);
+  moveChatFiles(stateDir);
   const store = await openStoreFromEnv(env);
   const keys = values.org?.length ? values.org : (await store.listOrgs()).map((o) => o.key);
 
@@ -134,7 +136,7 @@ async function main() {
 
   if (values.rescore || values.reshape) {
     for (const key of keys) {
-      const triage = createTriage({ store, org: key, env, stateDir, ...orgConfig(orgsDir, key).triage, onAlert: (m) => log(`[${key}] ALERT ${m}`) });
+      const triage = createTriage({ store, org: key, env, stateDir, ...orgConfig(orgsDir, key).triage, projectRoots: orgConfig(orgsDir, key).projectRoots, onAlert: (m) => log(`[${key}] ALERT ${m}`) });
       if (values.rescore) log(`[${key}] rescore: ${JSON.stringify(await triage.rescore())}`);
       else {
         const judged = await triage.reshape({ dryRun: values["dry-run"], limit: values.limit ? Number(values.limit) : undefined, only: values.only?.split(",").map((x) => x.trim()).filter(Boolean) });
@@ -190,6 +192,7 @@ async function main() {
       env,
       stateDir,
       triage: cfg.triage,
+      projectRoots: cfg.projectRoots,
       autoClose: jobs.autoClose,
       slackIntake: jobs.slackIntake,
       intakes: jobs.intakes,

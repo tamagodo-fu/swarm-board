@@ -4,7 +4,17 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+- **Chief of Staff は、タスクの番号を言わなくても、会話の文脈で 1 件に決まるタスクを差し戻し・承認・移動します。** 決まらない時だけ聞き返します。番号の指定が無かった操作は、タスクのコメントにそう残ります。すでに実行中のタスクへの「今すぐ進めて」は、失敗にせず実行中と答えます。Inbox と Slack からも、後回しと、agent の質問への回答(許可は含みません)を頼めます。runner・server・Slack bot の再起動と、Chief of Staff の tab の開き直しの後に効きます。
+- **Chief of Staff ができない操作は、worker の pane に任せます。** ファイルを開く、localhost で表示するといった頼みは、本人にコマンドを渡さず、`代行` のラベルのタスクにして Claude Code の worker が実行します。worker は同時実行の上限を超えていても起き、結果は Inbox のレビューに届きます。Chief of Staff の tab のシェル制限は変えていません。runner(と Slack bot・server)の再起動と、Chief of Staff の tab の開き直しの後に効きます。
+- **Chief of Staff が Slack を検索して読めます。** `tools.json` の `slackIntake.enabled: true` の Org だけです。Claude Code の claude.ai の Slack コネクタを使い、チャンネル・DM・グループ DM と貼られたリンクを読みます。投稿・下書き・予約・リアクションの道具は渡しません。ほかのコネクタと MCP サーバーは読み込みません(gbrain は今までどおり)。反映には server と runner の再起動と、Chief of Staff の tab の開き直しが要ります。
+- **承認したら、送信まで済ませます。** agent は納品前レビューに「承認すると送る中身」(`sb submit --send`)を付けられます。そのタスクは、承認か「完了」で Done にせず agent を起こし直し、agent が送って届いたことを確かめてから Done にします(`sb submit --sent`)。止める・移すと、送る許可は取り消されます。
+- 定義の下書きの規則を直し、相手に届くことで終わるタスクを「未送信の下書き」で終わらせないようにしました。Org 独自の `orgs/<key>/judgment/definition.md` がある場合は、雛形の同じ規則を足してください。
+- コメントを付けて Done から In Progress へ戻したタスクは差し戻しになり、Todo を経由せずに agent が起きます。以前は「手で置いた」扱いになり、起動しませんでした。
 - **後回しにしたタスクは、Inbox と起動順の最後尾に回します。** 3 時間たつと元の順位に戻る動きはやめました。後回しにした順に後ろへ並び、本人がそのタスクを判断・移動・編集・コメントすると解けます。Slack の DM には、解けるまで出しません。`sb tasks snooze` の `--until` と MCP の `tasks_snooze` の `until` は無くしました。
+- swarm-board を直すタスクの agent は、提出の前に反映の許可を聞き、許可を得たら main へのマージ(要る時は再起動)まで済ませて確かめてから提出します。runner の再起動後に起動する pane から効きます。
+- **repo の本体を直すタスクは、agent が自分で worktree を作ります。** runner が worktree を作らない project で、他の作業と重なりそうな部分を直す時です。repo を文脈に読んで資料を作るだけなら、元の checkout で動きます。判断は `swarm-board-work` の規則で agent がします。
+- **project が無いタスクも起動します。** どのリポジトリにも属さないタスクは、`<projectRoots の最初>/swarm-board-work/<識別子>` の空フォルダで動きます。project に名前があってフォルダが無いタスクは、これまでどおり起動しません。
+- **project の無いタスクには、内容から project を付けます。** triage が下書きの時に、runner が起動の直前に判定します(規則は `agents/judgment/project.md`)。後から付ける操作として `sb tasks project`(agent は空の時だけ)と、Chief of Staff に頼む操作 `sb secretary project` を足しました。
 
 ## 0.2.3(2026-11-29)
 
