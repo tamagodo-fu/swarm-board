@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ClaimResult, EventType, Org, TaskEvent, Task } from "@swarm-board/core";
-import { ERRAND_LABEL, PROPOSAL_LABEL } from "@swarm-board/cli";
+import { ERRAND_LABEL, orgSkillExtra, PROPOSAL_LABEL } from "@swarm-board/cli";
 import { DEFAULT_SLACK_PREFIX } from "@swarm-board/guard";
 import { DECISIONS_LABEL } from "./decisions-proposal.ts";
 import type { Person } from "./intake-sources.ts";
@@ -215,7 +215,11 @@ export function agentPrompt(input: {
       `In this org you may send Slack messages inside the company yourself, without asking each time (Slack Connect channels, with people outside the company, still need the human's permission). Open every message (scheduled ones and drafts too) with the line ${input.slackPrefix || DEFAULT_SLACK_PREFIX}, then a blank line, then the message; without it the hook denies the send. Where each message went is recorded in the task's history, and replies come back to this task.`,
     );
   }
-  if (input.agentGuide) lines.push(`How to work with the board (claim, heartbeat, ask, submit): ${input.agentGuide}`);
+  if (input.agentGuide) {
+    lines.push(`How to work with the board (claim, heartbeat, ask, submit): ${input.agentGuide}`);
+    const extra = orgSkillExtra(input.orgsDir, input.org.key, "swarm-board-work");
+    if (extra) lines.push(`This org's additions to the guide (they win where the two differ): ${extra.file}`);
+  }
   const orgDir = input.orgsDir ? join(input.orgsDir, input.org.key.toLowerCase()) : null;
   for (const [what, file] of [
     ["Instructions for this org", "instructions.md"],
@@ -228,7 +232,7 @@ export function agentPrompt(input: {
   if (task.labels.includes(PROPOSAL_LABEL)) lines.push(...JUDGMENT_PROPOSAL);
   // A judgement-rules proposal only runs sb judgment apply: it changes no code.
   else if (task.project === input.systemProject) lines.push(...systemDev(Boolean(input.worktree)));
-  lines.push(...kindProcedures(task.labels, input.slackUserId, input.internalDomains, input.person));
+  lines.push(...kindProcedures(task.labels, input.slackUserId, input.internalDomains, input.person, { orgsDir: input.orgsDir, key: input.org.key }));
   const project = task.project ? ` --project ${task.project}` : "";
   lines.push(
     `At each judgement call (before sending anything outside, when choosing between options, when unsure, and always before sb ask), first run: sb rules search "<words>"${project} — and follow the decision rules and past decisions it finds. Name the rule you followed in the --note of sb submit.`,

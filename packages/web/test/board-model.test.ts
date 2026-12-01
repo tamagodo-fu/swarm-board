@@ -7,32 +7,50 @@ const NOW = new Date("2026-11-26T12:00:00Z").getTime();
 const daysAgo = (d: number) => new Date(NOW - d * 86400000).toISOString();
 let n = 0;
 const task = (state: StateName, x: Partial<Task> = {}): Task =>
-  ({ id: `t${++n}`, identifier: `EX-${n}`, title: `task ${n}`, state: { name: state }, landing: false, stateChangedAt: daysAgo(0), ...x }) as unknown as Task;
+  ({ id: `t${++n}`, identifier: `EX-${n}`, title: `task ${n}`, state: { name: state }, landing: false, stateChangedAt: daysAgo(0), updatedAt: daysAgo(0), ...x }) as unknown as Task;
 
 describe("board lanes", () => {
   it("shows six lanes, On Hold last (next to Archived); Canceled is only a count", () => {
-    const b = boardLanes([task("Triage"), task("Canceled"), task("Canceled"), task("In Review")], NOW, false);
+    const b = boardLanes([task("Triage"), task("Canceled"), task("Canceled"), task("In Review")]);
 
     expect(b.lanes.map((l) => l.title)).toEqual(["Draft", "Todo", "In Progress", "In Review", "Done", "On Hold"]);
     expect(b.canceled).toBe(2);
     expect(b.lanes.flatMap((l) => l.tasks).length).toBe(2);
   });
 
-  it("Done shows the last 7 days; the older ones are counted until you ask for them", () => {
-    const recent = task("Done", { stateChangedAt: daysAgo(6) });
-    const old = task("Done", { stateChangedAt: daysAgo(8) });
+  /** `n` tasks in `state`, updated 1..n days ago, given oldest first. */
+  const aged = (state: StateName, n: number) => Array.from({ length: n }, (_, i) => task(state, { updatedAt: daysAgo(n - i) }));
+  const laneOf = (b: ReturnType<typeof boardLanes>, col: string) => b.lanes.find((l) => l.col === col)!;
 
-    const short = boardLanes([recent, old], NOW, false);
-    expect(short.lanes.find((l) => l.col === "done")!.tasks).toEqual([recent]);
-    expect(short.olderDone).toBe(1);
+  it.each([["Done", "done"], ["Backlog", "backlog"]] as const)("%s shows the 10 last updated, newest first, until you ask for all", (state, col) => {
+    const tasks = aged(state, 12);
+    const newestFirst = [...tasks].reverse();
 
-    const all = boardLanes([recent, old], NOW, true);
-    expect(all.lanes.find((l) => l.col === "done")!.tasks).toEqual([recent, old]);
+    const short = laneOf(boardLanes(tasks), col);
+    expect(short.tasks).toEqual(newestFirst.slice(0, 10));
+    expect(short.total).toBe(12);
+
+    expect(laneOf(boardLanes(tasks, new Set([col])), col).tasks).toEqual(newestFirst);
+  });
+
+  it("an old Done task is shown while the lane has room", () => {
+    const old = task("Done", { updatedAt: daysAgo(90), stateChangedAt: daysAgo(90) });
+    expect(laneOf(boardLanes([old]), "done").tasks).toEqual([old]);
+  });
+
+  it("the lanes waiting for work show every task, in the order given", () => {
+    const tasks = aged("Todo", 12);
+    expect(laneOf(boardLanes(tasks), "todo").tasks).toEqual(tasks);
+  });
+
+  it("a card being sent is shown even when it is older than the 10", () => {
+    const sending = task("In Review", { landing: true, updatedAt: daysAgo(30) } as Partial<Task>);
+    expect(laneOf(boardLanes([...aged("Done", 11), sending]), "done").tasks).toContain(sending);
   });
 
   it("a card being sent (landing) sits in Done", () => {
     const sending = task("In Review", { landing: true } as Partial<Task>);
-    expect(boardLanes([sending], NOW, false).lanes.find((l) => l.col === "done")!.tasks).toEqual([sending]);
+    expect(boardLanes([sending]).lanes.find((l) => l.col === "done")!.tasks).toEqual([sending]);
   });
 });
 
@@ -42,7 +60,16 @@ describe("list groups", () => {
     const c = task("Canceled");
     const b = task("Triage");
 
-    expect(listGroups([a, c, b], NOW, false).map((g) => [g.title, g.tasks])).toEqual([["Draft", [b]], ["Todo", [a]], ["Archived", [c]]]);
+    expect(listGroups([a, c, b]).map((g) => [g.title, g.tasks])).toEqual([["Draft", [b]], ["Todo", [a]], ["Archived", [c]]]);
+  });
+
+  it("Archived rows are also cut to the 10 last updated", () => {
+    const tasks = Array.from({ length: 11 }, (_, i) => task("Canceled", { updatedAt: daysAgo(11 - i) }));
+
+    const [group] = listGroups(tasks);
+    expect(group!.tasks).toEqual([...tasks].reverse().slice(0, 10));
+    expect(group!.total).toBe(11);
+    expect(listGroups(tasks, new Set(["archive"]))[0]!.tasks).toHaveLength(11);
   });
 });
 

@@ -65,6 +65,8 @@ export const S = {
   chatFrom: null as { seq: number; at: string } | null,
   /** Inbox: the one-at-a-time card sits after the conversation lines up to this time (null: above them all). */
   flowAt: null as string | null,
+  /** Inbox: the task you picked from the list: the keys act on its card until the flow comes back. */
+  picked: null as string | null,
   /** The task open in the board's peek panel. */
   cur: null as string | null,
   boardProj: "",
@@ -174,6 +176,9 @@ export const fail = (e: unknown) => toast(e instanceof ApiError ? (MESSAGES[e.co
 
 export const taskById = (id: string) => S.tasks.find((t) => t.id === id);
 export const currentItem = (): InboxItem | undefined => S.inbox[0];
+/** What the keys decide in the Inbox, and the only card that shows them: the one you picked from the list
+ * while it waits on you, else the head of the flow; nothing while a weekly report is on screen. */
+export const keyedItem = (): InboxItem | undefined => (shownReport() ? undefined : (S.inbox.find((i) => i.task.id === S.picked) ?? currentItem()));
 /** The weekly report on screen in the Inbox: the one you picked, or the newest once no task waits on you. */
 export function shownReport(): DraftWeek | undefined {
   const weeks = draftWeeks(S.drafts);
@@ -214,6 +219,8 @@ export async function refresh(): Promise<void> {
   // you asked for the flow again (here, in Slack or in the Chief of Staff's tab): its card, then your line and the answer
   const back = S.seenSeq === null ? null : resumedAt(conversation, S.seenSeq);
   if (back) S.flowAt = back;
+  // the flow asked for, or a task you cut in with, takes the keys back from a picked card
+  if (back || cutIn.length) S.picked = null;
   S.seenSeq = conversation.at(-1)?.seq ?? 0;
   Object.assign(S, { orgs, tasks, inbox: toHead(cutIn, pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox), initiatives, drafts, projects, pulse, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
   const open = [S.cur, ...S.log.filter((e) => e.w === "card").map((e) => e.task!)].filter((x): x is string => !!x && !!taskById(x));
@@ -239,11 +246,11 @@ export async function showCard(id: string): Promise<void> {
   await loadEvents(id);
   const at = new Date().toISOString();
   const seq = S.conversation.at(-1)?.seq ?? 0;
-  set({ report: null, chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
+  set({ report: null, picked: id, chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
 }
 
 /** Brings the one-at-a-time flow to the end of the conversation (after each decision, or from its button). */
-export const resumeFlow = () => set({ flowAt: new Date().toISOString() });
+export const resumeFlow = () => set({ flowAt: new Date().toISOString(), picked: null });
 
 /** `done` is the toast; a function reads it after `run`, when the server's answer says what happened. */
 async function write(run: () => Promise<unknown>, done?: string | (() => string)): Promise<boolean> {
@@ -406,5 +413,5 @@ export async function switchOrg(id: string): Promise<void> {
 
 /** Another org on screen: nothing of the last one's stays. */
 function resetFor(o: OrgRow): void {
-  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, cur: null, target: "sec", log: [], outgoing: [], attached: [], chatFrom: null, flowAt: null, seenSeq: null });
+  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, picked: null, cur: null, target: "sec", log: [], outgoing: [], attached: [], chatFrom: null, flowAt: null, seenSeq: null });
 }

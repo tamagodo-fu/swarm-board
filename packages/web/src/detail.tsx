@@ -19,7 +19,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useState, type ReactNode } from "react";
-import { ActionBar } from "./actions.tsx";
+import { ActionBar, SubmitHint } from "./actions.tsx";
 import { Artifacts } from "./artifacts.tsx";
 import { Attachments, FileDrop, WithClip } from "./files.tsx";
 import { Clamped, FoldedMarkdown } from "./fold.tsx";
@@ -167,7 +167,7 @@ export function AskBody({ t, isLead = false }: { t: Task; isLead?: boolean }) {
     return (
       <Sec title={`${a.agent} の質問(そのまま表示)${!isLead && q.doing ? ` · ${q.doing}` : ""}`}>
         {q.header ? <Text weight="semibold">{q.header}</Text> : null}
-        <Text display="block" size={size} weight={isLead ? "semibold" : undefined}>{q.q}</Text>
+        <Text display="block" size={size} weight={isLead ? "semibold" : undefined}><LinkedText text={q.q} /></Text>
       </Sec>
     );
   }
@@ -248,7 +248,7 @@ function Instruct({ t }: { t: Task }) {
         />
       </WithClip>
       <HStack gap={1} vAlign="center">
-        <Button variant="primary" size="sm" label="指示を送る" onClick={() => void say()} tooltip="⌘↵" {...({ "data-testid": "say" } as object)} />
+        <Button variant="primary" size="sm" label="指示を送る" onClick={() => void say()} endContent={<SubmitHint />} {...({ "data-testid": "say" } as object)} />
         {t.lease ? <Button size="sm" label="止める" onClick={() => void stop(t)} /> : null}
         <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive")} endContent={<Kbd keys="x" />} />
       </HStack>

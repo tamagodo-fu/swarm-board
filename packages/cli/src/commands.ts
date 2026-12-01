@@ -8,6 +8,7 @@ import { backupCommands } from "./backup-commands.ts";
 import * as reports from "./reports.ts";
 import { initiativeCommands } from "./initiative-commands.ts";
 import * as judgment from "./judgment.ts";
+import { orgSkillExtra } from "./skills.ts";
 import { defaultStateDir } from "./artifacts.ts";
 import { resolve } from "node:path";
 import type { SubmitClaim } from "./claims.ts";
@@ -336,6 +337,17 @@ const reportCommands: Record<string, Command> = {
       const warning = a.io.env.SWARM_BOARD_ORGS_DIR ? null : "SWARM_BOARD_ORGS_DIR is not set: the org's own rules cannot be seen; these are the template's";
       const text = [...(warning ? [`warning: ${warning}`] : []), ...found.map((r) => `# ${r.name} (${r.file})\n${r.body}\n`)].join("\n");
       return { value: { rules: found, warning }, text };
+    },
+  },
+  "skills extra": {
+    usage: "<skill name> [--json]   (the org's own additions to a shipped skill, orgs/<key>/skills/<name>/SKILL.md: follow them too, they win where the two differ)",
+    run: async (a) => {
+      const name = need(a, 0, "skill name");
+      const org = await ops.resolveOrg(a.ctx);
+      const extra = orgSkillExtra(a.io.env.SWARM_BOARD_ORGS_DIR, org.key, name);
+      const warning = a.io.env.SWARM_BOARD_ORGS_DIR ? null : "SWARM_BOARD_ORGS_DIR is not set: the org's additions cannot be seen";
+      const text = [...(warning ? [`warning: ${warning}`] : []), extra ? `# ${name} の Org での追記 (${extra.file})\n${extra.body}\n` : `${name}: この Org の追記は無い\n`].join("\n");
+      return { value: { name, file: extra?.file ?? null, body: extra?.body ?? null, warning }, text };
     },
   },
   "judgment apply": {

@@ -28,7 +28,8 @@
 //                                                             command prints initiatives as JSON; Sundays 18:00 (Japan;
 //                                                             updates.hour) each one's weekly update is drafted for you
 //   autoClose   { enabled, hours, limit, model }              12:00 / 19:00 (Japan): close tasks found finished outside
-//   shapingReview { enabled, hour, model }                    Wednesdays (Japan): grade the week's triage
+//   shapingReview { enabled, hour, model }                    weekly, due Wednesdays (Japan): grade the judgement rules, and file
+//                                                             the skills and prompts improvement from what the person said
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
 //   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
 //   runner      { maxConcurrent, agents, idleMinutes, afterNudgeMinutes }
@@ -178,7 +179,7 @@ async function main() {
       secretaryTab: true,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
     });
-    const { secretary } = createDelivery({ store, org: key, env, stateDir, ...cfg.secretary, projectRoots: cfg.projectRoots });
+    const { secretary } = createDelivery({ store, org: key, env, stateDir, ...cfg.secretary, ...cfg.chiefOfStaff, projectRoots: cfg.projectRoots });
     const decisions = createDecisionLoop({
       store,
       org: key,

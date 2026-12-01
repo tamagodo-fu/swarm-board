@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inOrder, readChiefOfStaffOrder, writeChiefOfStaffOrder } from "@swarm-board/cli";
 import type { InboxItem, Org, OrgMessage, Store } from "@swarm-board/core";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
@@ -21,7 +22,7 @@ import { replyRefs } from "./secretary-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./secretary-pane.ts";
 import { cardNote, inboxView, paneBrief, secretaryPrompt } from "./secretary-prompt.ts";
 import { afterActs, applyRoute, parseRoute, type Route } from "./secretary-route.ts";
-import { actAccess, lookupAccess, rootsText, startFacts } from "./secretary-tools.ts";
+import { actAccess, lookupAccess, pipelineFacts, rootsText, startFacts } from "./secretary-tools.ts";
 import { noteUnbacked, openCall, unbackedClaims, type Act } from "./secretary-claims.ts";
 import { takeSaidInWindow } from "./window-said.ts";
 
@@ -56,6 +57,10 @@ export interface SecretaryState {
   updatedAt: string;
   /** The org conversation up to here is known to the session (lines after it came from the other windows). */
   seenSeq?: number;
+  /** The screens follow `order` (see cli/chief-of-staff-order.ts). */
+  arranged?: boolean;
+  /** Hash of the rules this session was started with. */
+  rules?: string;
 }
 
 export interface SecretaryOptions {
@@ -71,6 +76,8 @@ export interface SecretaryOptions {
   deliverToTask?: (taskId: string, text: string) => Promise<void>;
   /** tools.json `projectRoots`: the folders it may read. */
   projectRoots?: readonly string[];
+  /** The screen and the Slack DM show what waits in its order (tools.json `chiefOfStaff.arrangeInbox`). */
+  arrangeInbox?: boolean;
   /** Where the secretary's chat tab lives. */
   herdr?: Herdr;
   now?: () => Date;
@@ -109,20 +116,11 @@ export function createSecretary(opts: SecretaryOptions) {
     return o;
   }
 
-  const statePath = (o: Org) => join(opts.stateDir, "secretary", `${o.key}.json`);
-
-  function load(o: Org): SecretaryState | null {
-    try {
-      return JSON.parse(readFileSync(statePath(o), "utf8")) as SecretaryState;
-    } catch {
-      return null;
-    }
-  }
-
-  function save(o: Org, state: SecretaryState): void {
-    mkdirSync(join(opts.stateDir, "secretary"), { recursive: true });
-    writeFileSync(statePath(o), JSON.stringify(state, null, 2));
-  }
+  const load = (o: Org) => readChiefOfStaffOrder<SecretaryState>(opts.stateDir, o.key);
+  const save = (o: Org, state: SecretaryState) => writeChiefOfStaffOrder(opts.stateDir, o.key, state);
+  const rulesHash = (o: Org) => createHash("sha256").update(secretaryRules(loadOrgJudgment(env, o.key))).digest("hex");
+  /** What a new look would be taken of. Arranging, edited rules count too: they are tried at once. */
+  const seen = async (o: Org) => `${fingerprint(await store.inboxQueue(o.id))}${opts.arrangeInbox ? `:${rulesHash(o)}` : ""}`;
 
   async function ask(o: Org, prompt: string, state: SecretaryState | null, today: string, trigger: Trigger, gbrain: GbrainConfig | null, slack: boolean, callVars: Record<string, string>) {
     const picked = trigger.kind === "message" && trigger.model ? trigger.model : undefined;
@@ -154,7 +152,8 @@ export function createSecretary(opts: SecretaryOptions) {
     const initiatives = await store.listInitiatives(o.id);
     const state = load(o);
     const today = now().toISOString().slice(0, 10);
-    const continuing = state?.date === today;
+    const rules = rulesHash(o);
+    const continuing = state?.date === today && (!opts.arrangeInbox || state.rules === rules);
     // A new session (each day) starts from the recent conversation instead of yesterday's session.
     const before = Math.min(trigger.kind === "message" && trigger.seq !== undefined ? trigger.seq : Infinity, holdBack);
     // A continuing session gets what was said since its last turn in the other windows (the herdr chat).
@@ -169,15 +168,26 @@ export function createSecretary(opts: SecretaryOptions) {
     let acts: Act[] = [];
     try {
       const starts = trigger.kind === "message" ? await startFacts(store, o, opts.stateDir) : "";
-      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT).map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack);
-      reply = await ask(o, prompt, state, today, trigger, gbrain, slack, call?.vars ?? {});
+      const pipeline = opts.arrangeInbox ? await pipelineFacts(store, o, opts.stateDir, inbox, now()) : "";
+      const prompt = secretaryPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT).map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack, pipeline);
+      reply = await ask(o, prompt, continuing ? state : null, today, trigger, gbrain, slack, call?.vars ?? {});
       acts = call?.acts() ?? [];
+    } catch (err) {
+      // An order that is no longer looked after would bury what arrives: back to the ledger's order.
+      const last = load(o);
+      if (last?.arranged) save(o, { ...last, arranged: false, fingerprint: "" });
+      throw err;
     } finally {
       gbrain?.remove();
       call?.close();
     }
     const parsed = parseSecretaryReply(reply.text);
-    const order = keepCurrentFirst(initiativeWorkFirst(reconcileOrder(inbox, parsed.order), inbox, initiatives), state?.order[0]);
+    // Arranging, its order is what the person sees: no tiers over it, and an empty reply keeps the last one.
+    const proposed = opts.arrangeInbox && !(Array.isArray(parsed.order) && parsed.order.length) ? state?.order : parsed.order;
+    const reconciled = reconcileOrder(inbox, proposed);
+    // The card on screen: arranging, the head of the last order that still waits.
+    const current = opts.arrangeInbox && state ? inOrder(inbox, state.order)[0]?.task.identifier : state?.order[0];
+    const order = keepCurrentFirst(opts.arrangeInbox ? reconciled : initiativeWorkFirst(reconciled, inbox, initiatives), current);
     const { route, filed } = afterActs(parseRoute(parsed.route), acts);
     const routedTo = trigger.kind === "message" ? ((await applyRoute(store, o, route, trigger.text, opts.deliverToTask)) ?? filed) : null;
     const said = typeof parsed.say === "string" ? parsed.say.trim() : "";
@@ -197,8 +207,10 @@ export function createSecretary(opts: SecretaryOptions) {
     save(o, {
       date: today,
       sessionId: reply.sessionId,
-      fingerprint: fingerprint(await store.inboxQueue(o.id)),
+      fingerprint: await seen(o),
       order,
+      arranged: !!opts.arrangeInbox,
+      rules,
       updatedAt: now().toISOString(),
       seenSeq: Math.min(await store.latestSeq(o.id), holdBack - 1),
     });
@@ -322,7 +334,7 @@ export function createSecretary(opts: SecretaryOptions) {
     const answered = await catchUp();
     if (answered.length) return answered.at(-1)!;
     const o = await org();
-    if (load(o)?.fingerprint === fingerprint(await store.inboxQueue(o.id))) return null;
+    if (load(o)?.fingerprint === (await seen(o))) return null;
     return run({ kind: "event" }, paneState(opts.stateDir, o.key).pendingSeqs()[0]);
   }
 

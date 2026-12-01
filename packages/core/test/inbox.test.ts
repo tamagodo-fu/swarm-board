@@ -42,7 +42,7 @@ async function inReview(s: Store, orgId: string, title: string, extra: Parameter
 describe.each(backends)("inbox queue ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
 
-  it_("lists only what waits on you, one org at a time: asks, then reviews, then definitions", async () => {
+  it_("lists only what waits on you, one org at a time: asks, then definitions, then reviews", async () => {
     const clock = fakeClock();
     const s = await b.open({ now: clock.now });
     const org = await s.createOrg({ key: "EX", name: "Example" });
@@ -61,12 +61,12 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     const q = await s.inboxQueue(org.id);
     expect(q.map((i) => [i.task.title, i.kind])).toEqual([
       ["working", "ask"],
-      ["review", "review"],
       ["definition", "definition"],
+      ["review", "review"],
     ]);
     expect(q[0]!.ask?.id).toBe(ask.id);
     expect(q[0]!.since).toBe(ask.createdAt);
-    expect(q[2]!.since).toBe(def.stateChangedAt);
+    expect(q[1]!.since).toBe(def.stateChangedAt);
     expect((await s.nextInboxItem(org.id))?.task.id).toBe(w.id);
     expect(rev.state.name).toBe("In Review");
   });
@@ -96,22 +96,26 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     ]);
   });
 
-  it_("puts importance before the kind of decision: an urgent definition comes before a low-priority ask", async () => {
+  it_("puts due and Urgent first, then asks, then definitions, then reviews: an unblocking approval is not buried", async () => {
     const clock = fakeClock("2026-11-22T10:00:00.000Z");
     const s = await b.open({ now: clock.now });
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const w = await s.createTask(org.id, { title: "low ask", priority: 4, definition: DEF, initiative: GOAL, attachments: ATT, state: "Todo" });
     await s.claimTask(w.id, { agent: "codex" });
     await s.openAsk(w.id, { agent: "codex", kind: "question", payload: { question: "?" } });
-    await inReview(s, org.id, "medium review", { title: "", priority: 3 });
+    await inReview(s, org.id, "high review", { title: "", priority: 2 });
+    await s.createTask(org.id, { title: "unjudged definition", definition: DEF, attachments: ATT });
+    await s.createTask(org.id, { title: "medium definition", priority: 3, definition: DEF, attachments: ATT });
     await s.createTask(org.id, { title: "urgent definition", priority: 1, definition: DEF, attachments: ATT });
     await s.createTask(org.id, { title: "low definition due today", priority: 4, dueDate: "2026-11-22", definition: DEF, attachments: ATT });
 
     expect((await s.inboxQueue(org.id)).map((i) => i.task.title)).toEqual([
       "low definition due today",
       "urgent definition",
-      "medium review",
       "low ask",
+      "medium definition",
+      "unjudged definition",
+      "high review",
     ]);
   });
 

@@ -110,3 +110,31 @@ describe("weekly report: drafting and improving by the rules file", () => {
     expect(out).toContain("weekly-report");
   });
 });
+
+describe("weekly improvement: each set of files is judged on its own", () => {
+  it("files the files whose judgements got better, and leaves out those with nothing to check them on", async () => {
+    const w = await world();
+    const d = await drafted(w);
+    await w.store.approveInitiativeDraft(d.id, FIXED);
+    const dir = skillCopy();
+    const weekly = skillBody(readFileSync(join(dir, "weekly-report.md"), "utf8"));
+    const priority = skillBody(readFileSync(join(dir, "priority.md"), "utf8"));
+    w.fakes.reply("claude", "-p", claudeResult(JSON.stringify(SAID)));
+    w.fakes.reply("claude", "-p", { contains: RULE, ...claudeResult(JSON.stringify(FIXED)) });
+    w.fakes.reply("claude", "-p", {
+      contains: PROPOSING,
+      ...claudeResult(JSON.stringify({ summary: "s", files: { "weekly-report.md": `${weekly}\n${RULE}`, "priority.md": `${priority}\n- If unsure → 3.` } })),
+    });
+
+    const r = await improveJudgment({ store: w.store, org: "EX", env: w.fakes.env, stateDir: stateDir(w), skillDir: dir, orgDir: orgDir(w), now: () => w.clock.now });
+
+    const task = (await w.store.listTasks(w.org.id, { states: ["Triage"] })).find((t) => t.identifier === r.filed)!;
+    expect(task.description).toContain("+++ weekly-report.md");
+    expect(task.description).not.toContain("priority.md");
+    await w.store.act(task.id, "go");
+    const id = /sb judgment apply (\S+)`/.exec(task.description)![1]!;
+    await runCli(["judgment", "apply", id], { store: w.store, env: { SWARM_BOARD_STATE_DIR: stateDir(w) }, stdout: () => undefined, stderr: () => undefined, readStdin: async () => "", pollMs: 10 });
+    expect(readFileSync(join(orgDir(w), "weekly-report.md"), "utf8")).toContain(RULE);
+    expect(readFileSync(join(orgDir(w), "priority.md"), "utf8")).not.toContain("If unsure");
+  });
+});

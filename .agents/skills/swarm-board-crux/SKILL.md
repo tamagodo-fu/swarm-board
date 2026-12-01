@@ -5,7 +5,7 @@ description: 週に 1 回の crux review を行う。依頼として届かない
 
 # crux review の手順(kind=crux-review)
 
-runner が毎週月曜に立てる `kind=crux-review` のタスクでは、このファイルの本文が agent に渡る。手で頼まれた時も同じ手順で進め、結果は会話に返す(今週の `kind=crux-review` のタスクがあれば、そこに `sb submit` する)。
+runner が毎週月曜に立てる `kind=crux-review` のタスクでは、このファイルの本文が agent に渡る。手で頼まれた時も同じ手順で進め、結果は会話に返す(今週の `kind=crux-review` のタスクがあれば、そこに `sb submit` する)。手で頼まれた時は、始める前に `sb skills extra swarm-board-crux` を実行し、本文が返ったらこの手順と一緒に従う(食い違う時は追記に従う。タスクでは runner がこの手順の後に入れている)。
 
 このタスクは、週に 1 回の crux review です。依頼(メール・チャット・会議)として届く仕事は、自然に board に並びます。一方で、誰も頼んでこないが目標に効く仕事は並びません。このレビューは、その仕事を見つけて本人の前に置くためのものです。
 

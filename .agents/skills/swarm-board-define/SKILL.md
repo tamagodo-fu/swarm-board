@@ -7,6 +7,8 @@ description: swarm-board のタスクの定義(何ができたら終わりかを
 
 指定されたタスクの定義の下書きを `sb` で書く。承認は本人がするので、`sb tasks go` は実行しない。
 
+この Org の追記: 始める前に `sb skills extra swarm-board-define` を実行する。本文が返ったら、この手順と一緒に従い、食い違う時は追記に従う。
+
 ## 1. 規則を読む
 
 ```sh

@@ -99,6 +99,53 @@ describe("clicking a task in the Inbox list", () => {
     expect(await right().locator(tid("inbox-row")).count()).toBe(4);
   });
 
+  const kbds = (c: ReturnType<typeof card>) => c.locator("kbd").count();
+  const head = () => h.page.locator(tid("current"));
+  const state = async (ref: string) => (await h.store.getTask(ref))!.state.name;
+
+  /** Picks the review, which is not the head of the flow. */
+  async function pickReview() {
+    const page = await start();
+    expect(await head().textContent()).not.toContain(s.review);
+    await page.locator(tid("inbox-row"), { hasText: s.review }).click();
+    await card().filter({ hasText: s.review }).waitFor();
+    return page;
+  }
+
+  it("gives the picked card the keys and their hints, the head of the flow having none meanwhile", async () => {
+    const page = await pickReview();
+
+    await expect.poll(() => kbds(card())).toBeGreaterThan(0);
+    await head().waitFor();
+    expect(await kbds(head())).toBe(0);
+    const headRef = await head().locator(tid("ref")).textContent();
+
+    await page.keyboard.press("d");
+
+    await expect.poll(() => state(s.review)).toBe("Done");
+    // only the picked one was decided, and the keys are back on the head
+    await expect.poll(() => kbds(head())).toBeGreaterThan(0);
+    expect(await head().locator(tid("ref")).textContent()).toBe(headRef);
+  });
+
+  it("approves the picked card with ⌘↵ while the list row still has the focus", async () => {
+    const page = await pickReview();
+    await expect.poll(() => kbds(card())).toBeGreaterThan(0);
+
+    await page.keyboard.press("ControlOrMeta+Enter");
+
+    await expect.poll(() => state(s.review)).not.toBe("In Review");
+  });
+
+  it("hands the keys back to the head with 「次の判断に戻る」", async () => {
+    const page = await pickReview();
+
+    await page.getByRole("button", { name: /^次の判断に戻る/ }).click();
+
+    await expect.poll(() => kbds(head())).toBeGreaterThan(0);
+    expect(await kbds(card())).toBe(0);
+  });
+
   it("puts a short summary of a task that waits on nothing: state, who has it, the last of its history", async () => {
     const page = await start();
     await page.locator(tid("current")).getByRole("button", { name: "棄却" }).click();

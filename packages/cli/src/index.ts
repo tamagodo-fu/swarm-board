@@ -7,8 +7,10 @@ export { runOfComment, runOutputComment, shortRun, type RunEnd } from "./run-out
 export { defaultStateDir, type OutputArtifact } from "./artifacts.ts";
 export { addChatFile, addTaskFile, chatFilesDir, chatOrgDir, listChatFiles, listTaskFiles, MESSAGE_ID, moveChatFiles, readChatFile, readTaskFile, removeTaskFile, TASK_FILE_MAX_BYTES, taskFilesDir, type TaskFile } from "./task-files.ts";
 export { applyProposal, DEFAULT_JUDGMENT_DIR, LEDGER_JUDGMENTS, type LedgerJudgment, loadProposals, orgJudgmentDir, skillBody, PROPOSAL_LABEL, readOrgSkillFiles, readSkillFiles, saveProposal, skillHash, type Proposal } from "./judgment.ts";
+export { orgSkillExtra, type SkillExtra } from "./skills.ts";
 export { CALL_ENV, ERRAND_LABEL, FROM_SECRETARY_LABEL, NOW_LABEL, nowPatch } from "./secretary-acts.ts";
 export { REPO_NAME, systemProjectOf } from "./system-project.ts";
+export { arrangedInbox, inOrder, readChiefOfStaffOrder, chiefOfStaffStatePath, writeChiefOfStaffOrder, type ChiefOfStaffOrder } from "./chief-of-staff-order.ts";
 export { queuePath, readStartQueue, startLine, startStatus, writeStartQueue, type QueueRun, type QueueWait, type StartQueue, type StartStatus, type WaitReason } from "./start-queue.ts";
 export { DEFAULT_AGENTS, launchFor, NO_KEY, NO_RESUME_DIALOG, paneCommand, readRunVars, resumeOrFresh, splitSecrets, writeRunVars, type Launch, type LaunchInput } from "./launch.ts";
 export { helperPrompt, startHelper, type HelperInput, type HelperStarted, type HerdrCall } from "./helper.ts";

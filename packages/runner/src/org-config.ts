@@ -31,6 +31,8 @@ export interface OrgConfig {
   /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
   runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number };
   secretary?: Pick<SecretaryOptions, "provider" | "model" | "fallback">;
+  /** `arrangeInbox: true`: the screen and the Slack DM show what waits on you in the Chief of Staff's order. Off by default. */
+  chiefOfStaff?: Pick<SecretaryOptions, "arrangeInbox">;
   triage?: { model?: string; perTick?: number };
   /** Folders that hold your repositories: a task's project is `<folder>/<project>`. Default `["~/src"]`. */
   projectRoots?: string[];
@@ -51,7 +53,7 @@ export interface OrgConfig {
   /** The weekly crux review (Monday 08:00 Japan time): an agent diagnoses the week against the org's goals and proposes
    * at most three tasks in Triage. Off by default. `project`: the repository folder that holds the org's facts. */
   cruxReview?: { enabled?: boolean; hour?: number; project?: string };
-  /** The weekly shaping review (Wednesday 10:00 Japan time). Off by default. */
+  /** The weekly shaping review (due Wednesday 10:00 Japan time): improves the judgement rules and the agents' skills and prompts. Off by default. */
   shapingReview?: { enabled?: boolean; model?: string; hour?: number };
   /** Archive / reject comments with instructions become tasks (on by default). */
   commentOrders?: { enabled?: boolean; model?: string };

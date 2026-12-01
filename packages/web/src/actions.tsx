@@ -10,7 +10,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { WithClip } from "./files.tsx";
 import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { act, later } from "./store.ts";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
@@ -18,12 +18,20 @@ export function goLabel(t: Task, has: boolean): string {
   const k = kindOf(t);
   const a = openAsk(t);
   if (k === "ask" && a?.kind === "permission") return "許可する";
-  if (k === "ask") return "コメントで答える";
-  if (k === "rev") return has ? "コメントを渡して直させる" : "このまま完了";
+  if (k === "ask") return "答える";
+  if (k === "rev") return has ? "修正" : "完了";
   return "進める"; // the comment, if any, is kept on the task with the decision
 }
 
 const LETTERS = "ABCDEFG";
+
+// Kbd's own colours are for the page; on a filled button they are unreadable, so it takes the button's text colour.
+const ON_PRIMARY = { "--color-text-primary": "currentColor", "--color-neutral": "transparent", "--color-border-emphasized": "currentColor" } as CSSProperties;
+export const SubmitHint = () => <span style={ON_PRIMARY}><Kbd keys="mod+enter" /></span>;
+
+// The main button of the card the keys act on, by task id: the keys do what it says, typed comment included.
+const mainOf = new Map<string, () => void>();
+export const pressMain = (taskId: string): void => mainOf.get(taskId)?.();
 
 const styles = stylex.create({
   // stays at the bottom of the scrolling pane (past its padding) while any of its card is on screen
@@ -58,7 +66,7 @@ export function Options({ t, comment = "", keys = true }: { t: Task; comment?: s
 }
 
 /**
- * `keys`: show the keyboard hints (the keys act on the head of the flow only).
+ * `keys`: this card takes the keys and shows their hints (one card at a time: see `keyedItem`).
  * `isDocked`: in a long card, the comment and the buttons stick to the bottom of the screen (the options of a
  * question stay in the card: they can be as tall as the screen).
  */
@@ -71,8 +79,14 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
   // an output with a send still to do: approve and send, or approve only (the person sends). The org's setting leads.
   const toSend = kindOf(t) === "rev" && !!t.output?.send;
   const sends = t.sendsOnApproval !== false;
-  const approveLabel = (send: boolean) => (send ? "承認して送る" : "承認だけ(自分で送る)");
+  const approveLabel = (send: boolean) => (send ? "承認して送る" : "承認だけ");
   const go = (send = toSend && !has ? sends : undefined) => void act(t, "go", comment, undefined, send).then(() => setComment(""));
+  useEffect(() => {
+    if (!keys) return;
+    const press = () => go();
+    mainOf.set(t.id, press);
+    return () => void (mainOf.get(t.id) === press && mainOf.delete(t.id));
+  });
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && (!isQuestion || has)) e.preventDefault(), go();
     if (e.key === "Escape") e.currentTarget.blur();
@@ -85,8 +99,8 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
           <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
         </WithClip>
         <HStack gap={1} wrap="wrap" vAlign="center">
-          <Button variant="primary" size="sm" label={toSend && !has ? approveLabel(sends) : goLabel(t, has)} isDisabled={isQuestion && !has} onClick={() => go()} tooltip="⌘↵" {...({ "data-testid": "go" } as object)} />
-          {toSend && !has ? <Button size="sm" label={approveLabel(!sends)} onClick={() => go(!sends)} {...({ "data-testid": "go-other" } as object)} /> : null}
+          <Button variant="primary" size="sm" label={toSend && !has ? approveLabel(sends) : goLabel(t, has)} isDisabled={isQuestion && !has} onClick={() => go()} endContent={keys ? <SubmitHint /> : undefined} {...({ "data-testid": "go" } as object)} />
+          {toSend && !has ? <Button size="sm" label={approveLabel(!sends)} tooltip={sends ? "送らずに承認する(自分で送る)" : "承認して、agent に送らせる"} onClick={() => go(!sends)} {...({ "data-testid": "go-other" } as object)} /> : null}
           <Button size="sm" label={isPermission ? "許可しない" : "棄却"} tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
           <Button size="sm" label="完了済み" tooltip={toSend ? (sends ? "承認して、agent が下の送信をしてから Done にする" : "承認して Done にする(送らないので自分で送る)") : "もう終わっている(外で済んだ)ので Done にする"} onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
           <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />

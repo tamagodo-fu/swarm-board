@@ -1,9 +1,11 @@
-// The owner's Inbox in a Slack DM: one item at a time, the same item the screen shows first.
+// The owner's Inbox in a Slack DM: one item at a time, the head of the screen's Inbox. When another item
+// becomes the head, the card is closed and the new head is posted, so the DM does not fall behind the screen.
+// The secretary's reply brings a card again below it, so the conversation does not bury what waits.
 // Buttons write to the ledger through core with the server's rules (act / 後回し = snooze / undo).
 // Only the owner's clicks count; everyone else's are logged and ignored. Messages go only to the owner's DM.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStartQueue, startLine, startStatus } from "@swarm-board/cli";
+import { arrangedInbox, readStartQueue, startLine, startStatus } from "@swarm-board/cli";
 import { shownHash, SwarmBoardError, type HumanAction, type InboxItem, type Org, type ShownCard, type Store } from "@swarm-board/core";
 import type { SlackClient } from "./client.ts";
 import { commentModal, doneMessage, itemMessage, noteMessage, selfSendNote, questionOf, refusedNote } from "./view.ts";
@@ -18,7 +20,7 @@ export interface SlackInboxOptions {
   client: SlackClient;
   /** The only Slack user who may act (U… or W…). Messages go only to the DM with this user. */
   user: string;
-  /** Where the bot remembers the message on screen (survives restarts). The secretary's order is read from here too. */
+  /** Where the bot remembers the message on screen (survives restarts). */
   stateDir: string;
   /** The board's URL, for the 画面で開く link. */
   webUrl: string;
@@ -56,10 +58,16 @@ interface Msg {
   title: string;
   channel: string;
   ts: string;
+  /** When this card took the place of one still waiting (ms): a text typed just then may be about that one. */
+  replacedAt?: number;
+  /** 元に戻す or the secretary's reply brought this card over this head (its key): it stays until yet another head comes. */
+  over?: string;
 }
 
 interface State {
   shown: Msg | null;
+  /** The card the open comment modal belongs to: its comment still counts if the card is replaced meanwhile. */
+  commenting?: Msg | null;
   /** `start`: the start line it shows (followed while it is the last handled message). */
   lastDone: (Msg & { label: string; start?: string | null }) | null;
   /** The org conversation is relayed to the DM after this seq (null: not watching yet). */
@@ -70,6 +78,9 @@ interface State {
 
 /** How long after a text from Slack the secretary's lines are relayed (it also talks on every ledger change). */
 const REPLY_WINDOW_MS = 15 * 60_000;
+
+/** A text this soon after a card was replaced goes to the secretary without a card: which one it means is unclear. */
+const REPLACED_GRACE_MS = 2 * 60_000;
 
 const EMPTY: State = { shown: null, lastDone: null, secretarySeq: null };
 
@@ -150,16 +161,6 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     writeFileSync(statePath(o), JSON.stringify(s, null, 2));
   }
 
-  /** The secretary's order (runner state), if it has one. */
-  function secretaryOrder(o: Org): string[] {
-    try {
-      const s = JSON.parse(readFileSync(join(opts.stateDir, "secretary", `${o.key}.json`), "utf8")) as { order?: unknown };
-      return Array.isArray(s.order) ? s.order.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  }
-
   /** The DM with the owner. Refuses anything that is not a direct message channel. */
   async function ownerDm(): Promise<string> {
     if (dm) return dm;
@@ -170,15 +171,9 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     return id;
   }
 
-  /** Items to show, in order: the secretary's order first, then core's. Put-off items (後回し) wait in the screen. */
+  /** Items to show, in the screen's order. Put-off items (後回し) wait in the screen. */
   async function queue(o: Org): Promise<InboxItem[]> {
-    const items = (await store.inboxQueue(o.id)).filter((i) => !i.snoozed);
-    const order = secretaryOrder(o);
-    const rank = (i: InboxItem) => {
-      const r = order.indexOf(i.task.identifier);
-      return r < 0 ? order.length : r;
-    };
-    return items.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
+    return arrangedInbox(await store.inboxQueue(o.id), opts.stateDir, o.key).filter((i) => !i.snoozed);
   }
 
   async function show(o: Org, state: State, item: InboxItem): Promise<State> {
@@ -224,32 +219,59 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     return { ...state, lastDone: { ...last, start } };
   }
 
-  /** Post the secretary's new lines in the org conversation to the DM (the same lines the screen's chat shows). */
-  async function relaySecretary(o: Org, state: State): Promise<State> {
+  /** Post the secretary's new lines in the org conversation to the DM (the same lines the screen's chat shows).
+   * `talked`: null when nothing was posted, else the tasks those lines talk about, the latest line's first. */
+  async function relaySecretary(o: Org, state: State): Promise<{ state: State; talked: string[] | null }> {
     if (state.secretarySeq === null) {
       // Start watching now: earlier lines are not replayed.
       const last = (await store.listOrgMessages(o.id)).at(-1);
-      return { ...state, secretarySeq: last?.seq ?? 0 };
+      return { state: { ...state, secretarySeq: last?.seq ?? 0 }, talked: null };
     }
     const lines = await store.listOrgMessages(o.id, { afterSeq: state.secretarySeq });
-    if (!lines.length) return state;
+    if (!lines.length) return { state, talked: null };
     const listening = (state.replyUntil ?? 0) > now().getTime();
     const channel = listening ? await ownerDm() : "";
-    for (const m of listening ? lines.filter((l) => l.author === "secretary") : []) {
+    const replies = listening ? lines.filter((l) => l.author === "secretary") : [];
+    for (const m of replies) {
       await client.chat.postMessage({ ...NO_UNFURL, channel, ...noteMessage(`Chief of Staff: ${m.body}`) });
       log(`[${o.key}] secretary reply relayed (seq ${m.seq})`);
     }
-    return { ...state, secretarySeq: lines.at(-1)!.seq };
+    const talked = replies.length ? replies.toReversed().flatMap((m) => m.refs) : null;
+    return { state: { ...state, secretarySeq: lines.at(-1)!.seq }, talked };
   }
 
-  /** Show the next item unless one is already waiting on the owner. An item handled elsewhere (the screen) is closed here. */
+  /** Close the card on screen (no buttons stay on it) and post `item` as the card. */
+  async function replaceCard(o: Org, state: State, item: InboxItem, why: string): Promise<State> {
+    const s = state.shown!;
+    await client.chat.update({ channel: s.channel, ts: s.ts, ...doneMessage(s.identifier, s.title, why, null) });
+    return show(o, { ...state, shown: null }, item);
+  }
+
+  /** Keep the DM on the head of the Inbox. An item handled elsewhere (the screen) or no longer first is closed here.
+   * After the secretary's reply, the card comes again below it, as on the screen's chat: the task the reply talks
+   * about if it waits, else the one the DM was on. */
   async function syncNow(): Promise<void> {
     const o = await org();
-    let state = await followStart(o, await relaySecretary(o, load(o)));
+    const relayed = await relaySecretary(o, load(o));
+    const { talked } = relayed;
+    let state = await followStart(o, relayed.state);
     const items = await queue(o);
+    const talkedItem = talked?.map((r) => items.find((i) => i.task.identifier === r)).find((i) => i !== undefined);
     if (state.shown) {
       const shown = state.shown;
-      if (items.some((i) => itemKey(i) === shown.key)) return save(o, state);
+      if (items.some((i) => itemKey(i) === shown.key)) {
+        const head = items[0]!;
+        const stays = itemKey(head) === shown.key || itemKey(head) === shown.over;
+        if (stays && !talked) return save(o, state);
+        const next = talkedItem ?? (stays ? items.find((i) => itemKey(i) === shown.key)! : head);
+        const key = itemKey(next);
+        const why = talked ? "下に出し直しました" : "Inbox の先頭が変わったので、あとで出し直します";
+        state = await replaceCard(o, state, next, why);
+        // a card that is not the head stays until yet another head comes
+        const over = key === itemKey(head) ? undefined : itemKey(head);
+        const replacedAt = key === shown.key ? shown.replacedAt : now().getTime();
+        return save(o, { ...state, shown: { ...state.shown!, over, replacedAt } });
+      }
       const changed = items.some((i) => i.task.id === shown.taskId);
       const unsent = !changed && (await selfSend(shown));
       // Handled on the screen, or changed: the ledger's undo may now point elsewhere, so 元に戻す leaves the DM.
@@ -257,8 +279,11 @@ export function createSlackInbox(opts: SlackInboxOptions) {
       if (unsent) await client.chat.postMessage({ ...NO_UNFURL, channel: shown.channel, ...unsent });
       if (state.lastDone) state = await dropUndo(state);
     }
-    const item = items[0];
-    if (item) state = await show(o, state, item);
+    const item = talkedItem ?? items[0];
+    if (item) {
+      state = await show(o, state, item);
+      if (item !== items[0]) state = { ...state, shown: { ...state.shown!, over: itemKey(items[0]!) } };
+    }
     save(o, state);
   }
 
@@ -271,13 +296,22 @@ export function createSlackInbox(opts: SlackInboxOptions) {
 
   const ignore = (who: string, what: string) => log(`ignored ${what} from ${who} (not the owner)`);
 
-  /** Writes the action to the ledger. False when the ledger refused it (the item stays, with a note). */
-  async function apply(o: Org, state: State, op: Op, opts2: { comment?: string } = {}): Promise<boolean> {
-    const m = state.shown!;
+  /** Posts why a typed comment did not count, then the comment itself, in pieces short enough not to be cut. */
+  async function returnComment(channel: string, why: string, comment: string): Promise<void> {
+    for (const text of [why, ...(comment.match(/[\s\S]{1,2000}/g) ?? [])]) await client.chat.postMessage({ ...NO_UNFURL, channel, ...noteMessage(text) });
+  }
+
+  /** Writes the action on the card `m` to the ledger. False when the ledger refused it (the item stays, with a note).
+   * `m` is the card on screen, or one replaced while its comment was being typed. */
+  async function apply(o: Org, state: State, m: Msg, op: Op, opts2: { comment?: string } = {}): Promise<boolean> {
+    const replaced = state.shown?.key !== m.key;
+    /** A replaced card has no buttons to try again with: hand the typed words back. */
+    const back = (why: string) => returnComment(m.channel, `${m.identifier} へのコメントは反映できませんでした(${why})`, opts2.comment ?? "");
     const current = async () => (await store.inboxQueue(o.id)).find((i) => itemKey(i) === m.key);
     /** What the owner saw is no longer what waits: do nothing, and show what waits now. */
     const stale = async () => {
       log(`[${o.key}] ${m.identifier}: ${op.label} refused (changed since shown)`);
+      if (replaced) await back("内容が変わりました");
       await syncNow();
       return false;
     };
@@ -297,6 +331,10 @@ export function createSlackInbox(opts: SlackInboxOptions) {
       if (!(err instanceof SwarmBoardError)) throw err;
       if (!(await current())) return stale();
       log(`[${o.key}] ${m.identifier}: ${label} refused (${err.code})`);
+      if (replaced) {
+        await back(err.message);
+        return false;
+      }
       const msg = itemMessage(item, m.key, opts.webUrl);
       await client.chat.update({ channel: m.channel, ts: m.ts, text: msg.text, blocks: [...msg.blocks, refusedNote(label, err.message)] });
       return false;
@@ -306,7 +344,9 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     let next = await markDone(o, state, m, unsent ? `${label}(未送信なので自分で送ってください)` : label, true);
     if (unsent) await client.chat.postMessage({ ...NO_UNFURL, channel: m.channel, ...unsent });
     const head = (await queue(o))[0];
-    if (head) next = await show(o, next, head);
+    // acting on a replaced card leaves the card on screen where it is
+    if (replaced) next = { ...next, shown: state.shown };
+    else if (head) next = await show(o, next, head);
     save(o, next);
     return true;
   }
@@ -324,11 +364,14 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     log(`[${o.key}] text received: ${short(text)}`);
     const shown = state.shown;
     const item = shown ? (await store.inboxQueue(o.id)).find((i) => itemKey(i) === shown.key) : undefined;
-    const card = item && cardOf(item);
+    const unclear = !!item && !!shown!.replacedAt && now().getTime() - shown!.replacedAt < REPLACED_GRACE_MS;
+    const card = item && !unclear ? cardOf(item) : undefined;
     await store.addOrgMessage(o.id, { author: "you", body: text, card });
     log(`[${o.key}] text sent to the secretary${card ? ` (card ${card.identifier})` : ""}: ${short(text)}`);
     // The secretary cannot allow or deny: that stays the owner's button.
-    const hint = card?.kind === "permission" ? "\n許可・拒否はカードのボタンで押してください" : "";
+    const hint = unclear
+      ? "\nカードを出し直した直後なので、どのカードの話かは付けていません"
+      : card?.kind === "permission" ? "\n許可・拒否はカードのボタンで押してください" : "";
     await client.chat.postMessage({ ...NO_UNFURL, channel: await ownerDm(), ...noteMessage(`Chief of Staff に送りました: 「${text}」${hint}`) });
     save(o, { ...state, replyUntil: now().getTime() + REPLY_WINDOW_MS });
   }
@@ -356,7 +399,11 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     }
     const items = await queue(o);
     const restored = items.find((i) => i.task.id === last.taskId) ?? items[0];
-    if (restored) next = await show(o, next, restored);
+    if (restored) {
+      next = await show(o, next, restored);
+      const head = itemKey(items[0]!);
+      if (head !== next.shown!.key) next = { ...next, shown: { ...next.shown!, over: head } };
+    }
     save(o, next);
   }
 
@@ -373,12 +420,13 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     if (modal) {
       if (!a.trigger_id) return;
       await client.views.open({ trigger_id: a.trigger_id, view: commentModal(modal.title, JSON.stringify({ key: a.value, action_id: a.action_id })) });
+      save(o, { ...state, commenting: state.shown });
       return;
     }
     const opt = /^sb_opt_(\d+)$/.exec(a.action_id);
     const op: Op | undefined = opt ? { action: "go", label: `答えた`, option: Number(opt[1]) } : OPS[a.action_id];
     if (!op) return log(`unknown action ${a.action_id}`);
-    await apply(o, state, op);
+    await apply(o, state, state.shown, op);
   }
 
   async function handleSubmitNow(s: SubmitInput): Promise<void> {
@@ -386,14 +434,18 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     const o = await org();
     const state = load(o);
     const meta = JSON.parse(s.metadata) as { key?: string; action_id?: string };
-    if (state.shown?.key !== meta.key) return log("stale comment ignored");
+    const card = [state.shown, state.commenting].find((c) => c && c.key === meta.key);
+    if (!card) {
+      log("stale comment returned");
+      return returnComment(await ownerDm(), "コメントは反映できませんでした(カードが入れ替わりました)", s.comment);
+    }
     const m = WITH_COMMENT[meta.action_id ?? ""];
     if (!m) return log(`unknown comment action ${meta.action_id}`);
-    await apply(o, state, m, { comment: s.comment });
+    await apply(o, state, card, m, { comment: s.comment });
   }
 
   let seen: { seq: number; at: number } | null = null;
-  /** Polling step: sync when the ledger's seq moved, and at least once a minute (the secretary reorders without an event). */
+  /** Polling step: sync when the ledger's seq moved, and at least once a minute (a due date moves the head without an event). */
   async function tickNow(): Promise<void> {
     const seq = await store.latestSeq((await org()).id);
     const at = now().getTime();

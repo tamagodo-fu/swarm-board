@@ -30,6 +30,7 @@ export { DEFAULT_PROJECT_ROOTS } from "./workdir.ts";
 export { run } from "./exec.ts";
 export { isSplitParent } from "./shape.ts";
 export { createBundles, type Bundle, type BundleOptions } from "./bundles.ts";
+export { fileAgentImprovement, IMPROVE_LABEL } from "./agent-improve.ts";
 export { createShapingReview, type ReviewMetrics, type ReviewResult, type ShapingReviewOptions } from "./shaping-review.ts";
 export { agentPrompt, feedbackSinceSubmission, slackRepliesSinceSubmission } from "./prompt.ts";
 export { createReplyHandler, type Reply } from "./slack-replies.ts";

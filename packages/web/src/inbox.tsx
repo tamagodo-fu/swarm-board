@@ -72,7 +72,7 @@ function Queue() {
     <VStack gap={4}>
       <List density="compact" header={head("あなた待ち", S.inbox.length + reports.length)}>
         {reports.map((r) => (
-          <ListItem key={r.week} itemKey={r.week} isSelected={report?.week === r.week} onClick={() => set({ report: r.week, flowAt: new Date().toISOString() })} label={reportTitle(r.week)} description={`${r.drafts.length} 件の下書き`} {...tid("report-row")} />
+          <ListItem key={r.week} itemKey={r.week} isSelected={report?.week === r.week} onClick={() => set({ report: r.week, picked: null, flowAt: new Date().toISOString() })} label={reportTitle(r.week)} description={`${r.drafts.length} 件の下書き`} {...tid("report-row")} />
         ))}
         {S.inbox.map((i) => <Row key={`${i.task.id}-${i.kind}`} t={i.task} testid="inbox-row" isCurrent={i === cur && !report} snoozed={i.snoozed} />)}
       </List>

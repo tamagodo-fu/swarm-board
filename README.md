@@ -11,7 +11,7 @@
 ## できること
 
 - **Inbox**: agent が判断を待っているもの(定義の承認・作業中の質問・納品前レビュー)が 1 件ずつ並びます。進める・棄却・完了・アーカイブ・後回しを、ボタンかキーボードで選びます。
-- **Chief of Staff**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、Chief of Staff が DB を書き換え、判断のカードを会話に出します。Slack の DM に書いた文は、カードが出ている時もまず Chief of Staff に渡ります(出ているカードは文脈として伝えます)。Chief of Staff が自分の判断でタスクを決めることはありません。`slackIntake` を有効にした Org では、Slack の検索と読み取りもできます(投稿・下書きはしません)。
+- **Chief of Staff**: Inbox のチャットか Slack の DM で話しかけます。「この件を先に」「EX-5 承認して」と言えば、Chief of Staff が DB を書き換え、判断のカードを会話に出します。Slack の DM に書いた文は、カードが出ている時もまず Chief of Staff に渡ります(出ているカードは文脈として伝えます)。Chief of Staff の返事が DM に届くと、返事の下にカードを出し直します(返事が触れた本人待ちのタスクがあればそのカード、無ければ出ていたカード)。Chief of Staff が自分の判断でタスクを決めることはありません。`slackIntake` を有効にした Org では、Slack の検索と読み取りもできます(投稿・下書きはしません)。
 - **Board と List**: Linear に近い見た目で、全タスクを状態ごとに見られます。状態は手でどこへでも動かせます。
 - **runner**: あなたが承認したタスクを、空きを見て herdr の tab で agent に渡します。心拍が途切れた agent のタスクは自動で戻します。
 - **guard**: agent があなたの名前でメール・投稿・公開をしようとすると、送る中身と宛先を Inbox に出し、あなたが許可した中身だけを実行させます。
@@ -156,6 +156,12 @@ agent が自分の依頼を自分で承認できないように、guard は pane
 
 理由はコメントで経緯に残せます(`--comment`)。直前の操作は `z`(`sb tasks undo`)で戻せます。ただし、止めた agent の tab を runner が閉じた後は、戻しても pane は復活しません。
 
+### 本人を待つものの並び順
+
+基本の順番は、後回しを最後にして、期限が近いもの → Urgent → agent が止まっている質問・許可 → 定義の承認 → 納品前レビューです。同じ段の中は priority、待っている時間の順です。定義の承認がないと agent は始められないので、レビューより先に出します。
+
+`tools.json` の `"chiefOfStaff": { "arrangeInbox": true }` を足すと(試験的な機能。runner の再起動が要ります)、画面と Slack の DM は Chief of Staff の順番で出します。Chief of Staff は、どこで流れが詰まっているか(agent の空き、Todo の数、待っている種類ごとの件数)、期限、タスク同士の関連を見て並べます。並べ方は `agents/judgment/secretary.md`(Org の上書きは `orgs/<key>/judgment/`)の文で変えられ、直すと次の runner の確認から並べ直します。いま見ているカードは先頭のままです。Chief of Staff が答えられない時は、基本の順番に戻ります。`sb inbox next` は常に基本の順番です。
+
 Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブ、後回し、agent の質問への回答まで行います(許可・送信・削除は本人だけです)。Chief of Staff は Claude Code でだけ動きます。Codex は実行できるコマンドを絞れないため、`tools.json` の `secretary` に `codex` を指定しても claude が答えます。Chief of Staff の書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。発言にタスクの番号が無くても、直前に話していたタスクや成果物、タイトルの言い回しで 1 件に決まる時は、Chief of Staff がそのタスクを操作し、番号の指定が無かったことをタスクのコメントに残します。決まらない時だけ聞き返します。引用した発言が別のタスクの番号だけを含む操作は通りません。agent と runner が行える移動は、図のルートのままです。
 
 ## Initiatives と Pulse: タスクが何に効いているかを週に 1 回読む
@@ -184,6 +190,7 @@ flowchart TB
   log[("DB の経緯")]
   rules["判断ルール"]
   key["正解データ"]
+  guides["agent の skill と<br/>プロンプト"]
   draft["改善案<br/>(採点済み)"]
   skill["判断の skill<br/>(Org ごと)"]
   agents["agent・triage<br/>Chief of Staff"]
@@ -197,6 +204,9 @@ flowchart TB
   you -. "棄却の<br/>コメント" .-> draft
   rules -- "聞く前に検索" --> agents
   skill --> agents
+  log -- "毎週水曜の指摘" --> guides
+  guides -- "直して許可を取る" --> you
+  guides --> agents
   agents -- "判断待ちだけ" --> you
 ```
 
@@ -214,17 +224,27 @@ Chief of Staff と triage がどう判断するかは、`agents/judgment/` の�
 
 この規則を、次の手順で毎週直します。
 
-1. 過去 4 週の判断ごとに、あなたの扱いを正解とします。Chief of Staff の場合は、作ったタスクをあなたがアーカイブした、同じことを言い直した、Chief of Staff の並べ順と違う順に片付けた、といった扱いが正解の材料です。「違う」という訂正も材料になります。取り込み・自動クローズ・decisions の候補は、次を正解にします。
-   - 取り込み: 起票されたタスクをあなたがアーカイブ・取り消し・Triage で棄却したら起票しすぎ、進めたら正しい起票です。拾い漏れは採点しません。
+1. 過去 4 週の判断ごとに、あなたの扱いを正解とします。Chief of Staff の場合は、作ったタスクをあなたがアーカイブした、着手前に完了にした、同じことを言い直した、Chief of Staff の並べ順と違う順に片付けた、といった扱いが正解の材料です。「違う」という訂正も材料になります。取り込み・自動クローズ・decisions の候補は、次を正解にします。
+   - 取り込み: 起票されたタスクをあなたがアーカイブ・取り消し(Canceled へ移動)したか、着手前(Triage・Backlog)に完了にしたら起票しすぎ、進めたら正しい起票です。進めた後の完了は正しい起票のままです。棄却は起票の正解に数えません(取り込みと Chief of Staff の両方)。拾い漏れは採点しません。
    - 自動クローズ: あなたが取り消した(`z` か、Done から戻した)ら間違い、2 日以上 Done のままなら正しい判定です。
    - decisions の候補: 承認の後に agent がページを書いた候補は残したもの、外した候補とアーカイブした提案は外したものです。
    - この 3 つは、正解が合わせて 5 件以上、両側に 2 件以上たまるまで採点せず「件数不足」と出します。件数不足の規則ファイルは書き換えません。
 2. 今の規則で同じ場面を判断し直し、採点します。
 3. model が、外した場面を読んで規則を書き換え(足す・まとめる・消す)、同じ場面で採点し直します。
-4. 点が上がった案(または、同じ点でより短い案)だけを、1 件のタスクとして Inbox に出します。点が上がらなければ何も出しません。
+4. 点が上がった案(または、同じ点でより短い案)だけを、1 件のタスクとして Inbox に出します。点が上がらなければ何も出しません。合否は、triage・Chief of Staff・週次の下書き・取り込みなどのファイルのまとまりごとに決めます。1 つのまとまりが下がっても、上がったほかのまとまりは出します。採点できる場面が無いまとまりの書き換えは出しません。同じ規則でも採点は少し揺れるので、0.04 か 1 件分までの下げは許し、上げは 0.04 か 2 件分を超える時だけ数えます。
 5. あなたが go すると、`sb judgment apply` が `orgs/<key>/judgment/` に書き、次の呼び出しから効きます。棄却した時のコメントは、次の週の案に渡ります。
 
-規則が勝手に書き換わることはありません。採点の推移は `sb judgment scores` で見られます。この週次の改善は、`tools.json` の `shapingReview` で有効にします。
+規則が勝手に書き換わることはありません。採点の推移は `sb judgment scores` で見られます。この週次の改善は、`tools.json` の `shapingReview` で有効にします。水曜に Mac が眠っていた週は、次に runner が動いた時に実行します。
+
+### agent の skill とプロンプト(毎週水曜): 指摘の原因を直す
+
+作業する agent が読む skill(`.agents/skills/`)と起動のプロンプトは、場面を判断し直して採点できません。そこで同じ週次の見直しが、agent の仕事に付いたあなたの言葉(FB・差し戻し・棄却のコメント)を集め、1 件の改善タスクを Todo で立てます。
+
+1. 前の改善タスクの後に、2 件以上のタスクで指摘があれば立てます。前のタスクが開いている間は立てません。
+2. agent が指摘ごとの原因を調べ、skill・プロンプト・コードを worktree で直します。この Org だけの決まりは `orgs/<key>/instructions.md` に、差分への許可を得てから書きます。
+3. main へのマージは、あなたの許可の後です。直すものが無い週は、その根拠が提出されます。
+
+タスクの説明には、その週の判断の規則の点数と、改善案を出さなかった理由も載ります。手順は skill `.agents/skills/swarm-board-improve/` です。
 
 ### Chief of Staff への要望は、その場で直させる
 
@@ -335,7 +355,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `intake.sources` | Gmail・GitHub・Calendar・Drive・Apple Notes・Gemini のメモから起票 | `docs/intake-sources.md` |
 | `slackIntake` | Slack のメンションと DM から起票。有効な Org の Chief of Staff は、Claude Code の claude.ai の Slack コネクタで Slack を検索して読める(読み取りだけ) | `docs/intake-sources.md` |
 | `autoClose` | 1 日 2 回、誰も作業していないタスクの成果物を読み、終わったもの(URL の根拠つき)を Done にする。取り消せる | `packages/runner/src/org-config.ts` |
-| `shapingReview` | 週に 1 回、その週の数字を数えて判断の規則を採点し、点が上がる改善案だけを Triage に出す | 同上 |
+| `shapingReview` | 週に 1 回、判断の規則を採点して点が上がる改善案だけを Triage に出し、指摘があれば agent の skill とプロンプトの改善タスクを Todo に立てる | 同上 |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
 | `delivery.afterApproval`・`delivery.byKind` | 承認の後に agent が送る(`send`)か、送らずに Done にして本人が送る(`draft`)か。`byKind` は送り先の種類ごとの上書きで、種類は `slack-internal`・`slack-external`・`email-internal`・`email-external`・`github`・`other`(agent が `sb submit --send-kind` で付けます。省くと `other`)。送る中身と送り先に `internalDomains` の外のメールアドレスや Slack Connect のチャンネル ID があれば社外にも数え、チャンネル ID の無い `slack-internal` も社外に数えます。数えた種類がすべて `send` の時だけ送ります。`delivery` が無ければ `send`、`sb init` で作る Org は `draft`、読めない値は `draft` | `packages/cli/src/delivery.ts` |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
@@ -448,6 +468,8 @@ DB の形を変える版を起動すると、変える直前の DB を `board.db
 ## 同梱の skill: 導入から納品までの 7 つの手順書
 
 `.agents/skills/` に 7 つの skill があります。人が Claude Code や Codex に頼む時に使う skill が 5 つ、runner が起動した agent だけが読む skill が 2 つです。`kind=crux-review`・`kind=schedule` のようなタスクの種類の手順も skill に置き、runner がその本文を最初のプロンプトに入れます。runner と Chief of Staff の判断(triage・並べ順など)は skill ではなく、`agents/judgment/` の規則ファイルで行います。各 skill の手順とコマンドは [docs/skills.md](docs/skills.md) にまとめています。
+
+Org ごとに育てたい手順(本人の好み、社内の資料の場所、固有名詞)は、同梱の skill を書き換えずに `orgs/<key>/skills/<skill の名前>/SKILL.md` に追記として書きます。判断の規則の雛形(`agents/judgment/`)と Org の規則(`orgs/<key>/judgment/`)の関係と同じで、`orgs/` は公開の repo に入りません。追記は同梱の手順の後に読まれ、食い違う時は追記が勝ちます。Claude Code と Codex は同じ名前の skill を合成しないので、swarm-board が自分で組み合わせます。runner は起動する agent の最初のプロンプトに入れ(`swarm-board-work` は追記のパスを、`kind=…` の手順は本文を)、人が頼む skill は `sb skills extra <skill の名前>` で読みます。週次の改善(`kind=improve-agents`)も、Org だけの決まりはここに書きます。
 
 | skill | 呼ばれる時 | 使う人 | 中身 |
 |---|---|---|---|

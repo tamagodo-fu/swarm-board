@@ -3,7 +3,7 @@ import type { InboxItem, InboxKind, Task } from "../types.ts";
 import type { Ctx } from "./context.ts";
 import { queryTasks } from "./load.ts";
 
-const KIND_ORDER: Record<InboxKind, number> = { ask: 0, review: 1, definition: 2 };
+const KIND_ORDER: Record<InboxKind, number> = { ask: 0, definition: 1, review: 2 };
 const DAY = 24 * 3600_000;
 
 function toItem(t: Task): InboxItem | null {
@@ -17,7 +17,8 @@ function toItem(t: Task): InboxItem | null {
 
 /**
  * Order: put-off items (後回し) last, in the order they were put off; before them, due within 24 h or missed in the last 2 days (earliest first),
- * then priority (urgent first, none last), then agent-blocking asks > reviews > definitions, then waiting longest.
+ * then Urgent, then agent-blocking asks > definitions (no agent starts without the go) > reviews, then priority (none last),
+ * then waiting longest.
  */
 function compare(nowMs: number) {
   const soon = new Date(nowMs + DAY).toISOString().slice(0, 10);
@@ -28,8 +29,9 @@ function compare(nowMs: number) {
   return (a: InboxItem, b: InboxItem): number =>
     (a.task.putOffAt ?? "").localeCompare(b.task.putOffAt ?? "") ||
     due(a).localeCompare(due(b)) ||
-    pri(a) - pri(b) ||
+    Number(a.task.priority !== 1) - Number(b.task.priority !== 1) ||
     KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
+    pri(a) - pri(b) ||
     a.since.localeCompare(b.since) ||
     a.task.number - b.task.number;
 }

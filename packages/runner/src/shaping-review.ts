@@ -1,14 +1,19 @@
-// The weekly shaping review (worker O): every Wednesday morning (Japan time, beside time-performance-audit),
-// count how triage's judgements and each pane model did, then improve the judgement skill (judgment-loop.ts):
+// The weekly shaping review (worker O): due every Wednesday morning (Japan time); a week whose Wednesday was
+// missed (the machine slept, the review is new) is run on the first tick after. Count how triage's judgements
+// and each pane model did, then improve the judgement skill (judgment-loop.ts):
 // score it on the person's handling, and file one Triage task with a rewrite only when the rewrite scores higher.
-// Nothing here changes the skill by itself; the person's go does.
+// Then file one task to improve the agents' skills and prompts from what the person said (agent-improve.ts).
+// Nothing here changes a rule, skill or prompt by itself; the person's go does.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { initiativeKeyOf, type Initiative, type Store, type Task, type TaskEvent } from "@swarm-board/core";
+import { fileAgentImprovement } from "./agent-improve.ts";
 import type { Env } from "./exec.ts";
 import { improveJudgment, type ImproveResult } from "./judgment-loop.ts";
 import { orgJudgmentDir, templateDir } from "./judgment-skill.ts";
+import { scoreLine } from "./judgment-eval.ts";
 import { LABELS } from "./shape.ts";
+import { REPO_NAME } from "./workdir.ts";
 
 export interface ShapingReviewOptions {
   store: Store;
@@ -48,7 +53,7 @@ export interface ReviewMetrics {
 
 export interface ReviewResult {
   metrics: ReviewMetrics;
-  /** The skill proposal task filed, if any. */
+  /** The tasks filed, if any: the rules proposal and the skills and prompts improvement. */
   filed: string[];
   judgment: Pick<ImproveResult, "skipped"> & { scores: ImproveResult["current"]["scores"]; proposal: ImproveResult["current"]["scores"] | null };
 }
@@ -56,6 +61,7 @@ export interface ReviewResult {
 const JST_MS = 9 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const WEDNESDAY = 3;
+const RETRY_MS = 3600_000;
 const JUDGED = /^重要度: /;
 const LAUNCHED = /^\S+ を (\S+) で起動/;
 const DECIDED = ["approved_output", "feedback", "rejected"];
@@ -91,9 +97,18 @@ export function createShapingReview(opts: ShapingReviewOptions) {
   const hour = opts.hour ?? 10;
   const tokensOf = claudeSessionTokens(opts.env.HOME ?? "");
   const dir = join(opts.stateDir, "shaping", "reviews", opts.org);
+  // a failed review leaves no file: without a pause every runner tick would pay for the model calls again
+  let retryAt = 0;
 
-  function measure(tasks: Task[], initiatives: Initiative[], events: Map<string, TaskEvent[]>, from: string, since: string, until: string): { metrics: ReviewMetrics } {
-    const inWeek = (e: TaskEvent) => e.createdAt >= from;
+  /** The latest Wednesday (Japan time, YYYY-MM-DD) whose hour has come. */
+  function dueWednesday(at: Date): string {
+    const jst = new Date(at.getTime() + JST_MS - hour * 3600_000);
+    const back = (jst.getUTCDay() + 7 - WEDNESDAY) % 7;
+    return new Date(jst.getTime() - back * DAY_MS).toISOString().slice(0, 10);
+  }
+
+  function measure(tasks: Task[], initiatives: Initiative[], events: Map<string, TaskEvent[]>, from: string, to: string, since: string, until: string): { metrics: ReviewMetrics } {
+    const inWeek = (e: TaskEvent) => e.createdAt >= from && e.createdAt < to;
     const judged = tasks.filter((t) => events.get(t.id)!.some((e) => inWeek(e) && e.type === "comment" && e.actor.name === "triage" && JUDGED.test(e.body)));
     const reprioritized = tasks.flatMap((t) =>
       events.get(t.id)!.filter((e) => inWeek(e) && e.type === "updated" && e.actor.kind === "human" && (e.data.fields as string[] | undefined)?.includes("priority")),
@@ -126,34 +141,48 @@ export function createShapingReview(opts: ShapingReviewOptions) {
   }
 
   return {
-    /** Runs the week's review once, on Wednesday at or after the hour. Null when it is not time. */
+    /** Runs the due week's review once. Null when it is done, or a failure is waiting to be retried. */
     async tick(): Promise<ReviewResult | null> {
-      const jst = new Date(now().getTime() + JST_MS);
-      const until = jst.toISOString().slice(0, 10);
-      if (jst.getUTCDay() !== WEDNESDAY || jst.getUTCHours() < hour || existsSync(join(dir, `${until}.json`))) return null;
+      const until = dueWednesday(now());
+      if (existsSync(join(dir, `${until}.json`)) || now().getTime() < retryAt) return null;
+      retryAt = now().getTime() + RETRY_MS;
       const org = await store.getOrg(opts.org);
       if (!org) throw new Error(`org not found: ${opts.org}`);
       const since = new Date(Date.parse(`${until}T00:00:00Z`) - 7 * DAY_MS).toISOString().slice(0, 10);
       const from = new Date(Date.parse(`${since}T00:00:00Z`) - JST_MS).toISOString();
+      const to = new Date(Date.parse(`${until}T00:00:00Z`) + DAY_MS - JST_MS).toISOString();
       const tasks = (await store.listTasks(org.id, { includeCanceled: true })).filter((t) => !t.labels.includes(LABELS.review));
       const events = new Map(await Promise.all(tasks.map(async (t) => [t.id, await store.listEvents(t.id)] as const)));
-      const { metrics } = measure(tasks, await store.listInitiatives(org.id), events, from, since, until);
-      const j = await improveJudgment({
-        store,
-        org: opts.org,
-        env: opts.env,
-        stateDir: opts.stateDir,
-        skillDir: opts.skillDir ?? templateDir(opts.env),
-        orgDir: orgJudgmentDir(opts.env, org.key),
-        now,
-        evalModel: opts.evalModel,
-        proposeModel: opts.model,
-        project: opts.project,
-      });
+      const { metrics } = measure(tasks, await store.listInitiatives(org.id), events, from, to, since, until);
+      const orgDir = orgJudgmentDir(opts.env, org.key);
+      const improveAgents = (note: string) =>
+        fileAgentImprovement({ store, org: opts.org, project: opts.project ?? REPO_NAME, orgDir: orgDir && dirname(orgDir), now }, [note]);
+      let j: ImproveResult;
+      try {
+        j = await improveJudgment({
+          store,
+          org: opts.org,
+          env: opts.env,
+          stateDir: opts.stateDir,
+          skillDir: opts.skillDir ?? templateDir(opts.env),
+          orgDir,
+          now,
+          evalModel: opts.evalModel,
+          proposeModel: opts.model,
+          project: opts.project,
+        });
+      } catch (e) {
+        // the two improvements do not wait on each other; this one is retried, and the open task is not doubled
+        await improveAgents(`判断の規則の採点は失敗した(1 時間後にやり直す): ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`);
+        throw e;
+      }
+      const agents = await improveAgents(
+        `判断の規則の点数: ${scoreLine(j.current.scores)}。${j.filed ? `改善案を ${j.filed} に起票した` : `改善案は起票していない: ${j.skipped}`}`,
+      );
       const judgment = { scores: j.current.scores, proposal: j.proposal?.scores ?? null, skipped: j.skipped };
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, `${until}.json`), JSON.stringify({ metrics, judgment, filed: j.filed }, null, 2));
-      return { metrics, filed: j.filed ? [j.filed] : [], judgment };
+      writeFileSync(join(dir, `${until}.json`), JSON.stringify({ metrics, judgment, filed: [j.filed, agents] }, null, 2));
+      return { metrics, filed: [j.filed, agents].filter((x): x is string => x !== null), judgment };
     },
   };
 }

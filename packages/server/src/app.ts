@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { addChatFile, addTaskFile, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
+import { addChatFile, addTaskFile, arrangedInbox, chiefOfStaffStatePath, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
 import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE, SEND_REVOKED_NOTICE } from "@swarm-board/runner";
 import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
@@ -117,11 +117,14 @@ export function createApp(opts: AppOptions): App {
   const queueStamp = async (orgId: string) => {
     const o = opts.stateDir ? await store.getOrg(orgId) : null;
     if (!o) return "";
-    try {
-      return String(statSync(queuePath(opts.stateDir!, o.key)).mtimeMs);
-    } catch {
-      return "";
-    }
+    const mtime = (path: string) => {
+      try {
+        return String(statSync(path).mtimeMs);
+      } catch {
+        return "";
+      }
+    };
+    return `${mtime(queuePath(opts.stateDir!, o.key))}|${mtime(chiefOfStaffStatePath(opts.stateDir!, o.key))}`;
   };
   const live = new Live(store, opts.pollMs ?? 1000, queueStamp);
   /** Started, or where it waits to start (null: not a task that waits to start). */
@@ -177,7 +180,10 @@ export function createApp(opts: AppOptions): App {
     return c.json(rows);
   });
 
-  app.get("/api/orgs/:org/inbox", async (c) => c.json(await store.inboxQueue((await org(c)).id)));
+  app.get("/api/orgs/:org/inbox", async (c) => {
+    const o = await org(c);
+    return c.json(arrangedInbox(await store.inboxQueue(o.id), opts.stateDir, o.key));
+  });
 
   app.post("/api/orgs/:org/undo", async (c) => c.json(await store.undo((await org(c)).id)));
 

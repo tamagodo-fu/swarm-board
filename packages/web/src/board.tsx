@@ -18,7 +18,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { initiativesOf, tasksIn } from "@swarm-board/core/initiatives";
 import { AddForm } from "./add-form.tsx";
-import { boardLanes, LANE_TITLE, listGroups, type Lane } from "./board-model.ts";
+import { boardLanes, isCut, LANE_TITLE, listGroups, TOP, type Lane } from "./board-model.ts";
 import { BoardCard, CardBody } from "./card.tsx";
 import { Detail } from "./detail.tsx";
 import { useDrag } from "./drag.ts";
@@ -61,18 +61,26 @@ function LaneHeader({ lane, onAdd }: { lane: Lane; onAdd?: () => void }) {
       <HStack gap={2} vAlign="center">
         <StatusIcon col={lane.col} />
         <Text weight="semibold">{lane.title}</Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>{lane.tasks.length}</Text>
+        <Text type="supporting" color="secondary" hasTabularNumbers>{lane.total}</Text>
       </HStack>
       {onAdd ? <IconButton variant="ghost" size="sm" label="タスクを追加" icon={<Icon icon={PlusIcon} size="sm" />} onClick={onAdd} {...tid("add")} /> : null}
     </HStack>
   );
 }
 
+/** Which cut states show everything, and the words of the button that switches one. */
+function useExpanded() {
+  const [expanded, setExpanded] = useState<ReadonlySet<Col>>(new Set());
+  const toggle = (col: Col) => setExpanded((was) => new Set(was.has(col) ? [...was].filter((c) => c !== col) : [...was, col]));
+  const moreLabel = (l: Lane) => (expanded.has(l.col) ? `直近 ${TOP} 件だけにする` : `さらに表示(残り ${l.total - l.tasks.length} 件)`);
+  return { expanded, toggle, moreLabel };
+}
+
 function Kanban({ tasks }: { tasks: Task[] }) {
-  const [showAllDone, setShowAllDone] = useState(false);
+  const { expanded, toggle, moreLabel } = useExpanded();
   const [adding, setAdding] = useState<Col | null>(null);
   const drag = useDrag((id, col) => void drop(id, col as Col));
-  const b = boardLanes(tasks, Date.now(), showAllDone);
+  const b = boardLanes(tasks, expanded);
   const from = drag.state ? colOf(taskById(drag.state.id)!) : null;
   const carried = drag.state ? taskById(drag.state.id) : undefined;
   return (
@@ -87,8 +95,7 @@ function Kanban({ tasks }: { tasks: Task[] }) {
                 <VStack gap={1.5}>
                   {adding === lane.col ? <AddForm state={lane.col === "define" ? "Triage" : "Backlog"} onDone={() => setAdding(null)} /> : null}
                   {lane.tasks.map((t) => <BoardCard key={t.id} t={t} isCarried={drag.state?.id === t.id} onPointerDown={drag.onPointerDown} onOpen={(id) => !drag.justDragged() && void openPeek(id)} />)}
-                  {lane.col === "done" && b.olderDone ? <Button variant="ghost" size="sm" label={`さらに表示(${b.olderDone} 件、7 日より前)`} onClick={() => setShowAllDone(true)} /> : null}
-                  {lane.col === "done" && showAllDone ? <Button variant="ghost" size="sm" label="直近 7 日だけにする" onClick={() => setShowAllDone(false)} /> : null}
+                  {isCut(lane) ? <Button variant="ghost" size="sm" label={moreLabel(lane)} onClick={() => toggle(lane.col)} {...tid("more")} /> : null}
                 </VStack>
               </LayoutContent>
             }
@@ -112,9 +119,8 @@ function Kanban({ tasks }: { tasks: Task[] }) {
 }
 
 function Rows({ tasks }: { tasks: Task[] }) {
-  const [showAllDone, setShowAllDone] = useState(false);
-  const groups = listGroups(tasks, Date.now(), showAllDone);
-  const older = boardLanes(tasks, Date.now(), showAllDone).olderDone;
+  const { expanded, toggle, moreLabel } = useExpanded();
+  const groups = listGroups(tasks, expanded);
   return (
     <VStack gap={4} padding={3}>
       {groups.map((g) => (
@@ -122,7 +128,7 @@ function Rows({ tasks }: { tasks: Task[] }) {
           key={g.col}
           density="compact"
           hasDividers
-          header={<HStack gap={2} vAlign="center"><StatusIcon col={g.col} /><Text weight="semibold">{g.title}</Text><Text type="supporting" color="secondary">{g.tasks.length}</Text></HStack>}
+          header={<HStack gap={2} vAlign="center"><StatusIcon col={g.col} /><Text weight="semibold">{g.title}</Text><Text type="supporting" color="secondary">{g.total}</Text></HStack>}
           {...tid("group", { "data-col": g.col })}
         >
           {g.tasks.map((t) => (
@@ -143,7 +149,7 @@ function Rows({ tasks }: { tasks: Task[] }) {
               {...tid("row", { "data-key": t.identifier })}
             />
           ))}
-          {g.col === "done" && older ? <ListItem label={`さらに表示(${older} 件、7 日より前)`} onClick={() => setShowAllDone(true)} /> : null}
+          {isCut(g) ? <ListItem label={moreLabel(g)} onClick={() => toggle(g.col)} {...tid("more")} /> : null}
         </List>
       ))}
     </VStack>

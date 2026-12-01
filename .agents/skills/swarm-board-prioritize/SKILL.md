@@ -7,6 +7,8 @@ description: swarm-board のタスクに優先度(1 Urgent〜4 Low)を付ける�
 
 指定されたタスクの優先度を、根拠を読んでから `sb` で書く。
 
+この Org の追記: 始める前に `sb skills extra swarm-board-prioritize` を実行する。本文が返ったら、この手順と一緒に従い、食い違う時は追記に従う。
+
 ## 1. 規則を読む
 
 ```sh

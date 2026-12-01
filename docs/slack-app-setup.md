@@ -7,6 +7,7 @@
 1. https://api.slack.com/apps を開き、「Create New App」→「From a manifest」を選ぶ。
 2. あなたのワークスペースを選ぶ。
 3. 下の YAML を貼り、「Create」を押す。
+4. アイコンを付ける。「Basic Information」→「Display Information」の「App icon」に `docs/images/app-icon.png`(1024×1024)を入れて保存する。manifest ではアイコンを指定できない。
 
 ```yaml
 display_information:
@@ -82,7 +83,7 @@ set -a; . ~/.config/swarm-board/slack.env; set +a
 node packages/slack/bin/sb-slack.ts
 ```
 
-`sb-slack: connected` と出れば、Inbox の先頭の 1 件が Slack の DM に届く。止めるときは Ctrl-C を押す。
+`sb-slack: connected` と出れば、Inbox の先頭の 1 件が Slack の DM に届く。画面の Inbox の先頭が別の件に変わると、出ていたカードを閉じて新しい先頭を投稿する。止めるときは Ctrl-C を押す。
 
 常駐させるときは `agents/launchd/com.swarm-board.slack.plist` の `__NODE__`・`__SWARM_BOARD_REPO__`・`__HOME__`・`__ORG__` を埋め、plist の冒頭に書いたコマンドで launchd に登録する。ログは `~/.local/state/swarm-board/slack.log` に出る。
 
@@ -102,6 +103,6 @@ node packages/slack/bin/sb-slack.ts
 | 変数 | 既定 | 中身 |
 |---|---|---|
 | `SWARM_BOARD_DB` / `SWARM_BOARD_DATABASE_URL` | `~/.local/state/swarm-board/board.db` | DB(runner と同じ) |
-| `SWARM_BOARD_STATE_DIR` | `~/.local/state/swarm-board` | 表示中の 1 件の記録と、Chief of Staff の並びの読み取り先 |
+| `SWARM_BOARD_STATE_DIR` | `~/.local/state/swarm-board` | 表示中の 1 件の記録の置き場 |
 | `SWARM_BOARD_WEB_URL` | `http://127.0.0.1:4517` | 「画面で開く」のリンク先 |
 | `SWARM_BOARD_SLACK_INTERVAL_MS` | `3000` | DB の変化を見に行く間隔 |

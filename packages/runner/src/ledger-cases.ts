@@ -1,7 +1,8 @@
 // The answer keys of intake, auto close and the decisions proposal: what the person did on the board says what
 // the judgement should have been (`keep`: file it / close it / propose it).
-// - intake: a task an intake filed that the person archived, canceled or rejected in Triage was too much; one the
-//   person went ahead with (go, approve, done, moved to Todo / In Progress) was right.
+// - intake: a task an intake filed that the person archived (or canceled), or marked done before any go (finished
+//   outside the board), was too much; one the person went ahead with (go, approve, moved to Todo / In Progress,
+//   done after that) was right. A reject says nothing about the filing.
 // - auto close: a close the person took back (undo, or moved out of Done) was wrong; one left Done was right.
 // - decisions proposal: the candidates written after the person's go were right; the others, and every candidate
 //   of an archived proposal, were not. The runner logs what each proposal saw so it can be judged again.
@@ -41,26 +42,25 @@ const RESULT = /候補\s*(\d+)\s*[:\uFF1A]\s*(書いた|外した)/g;
 
 const human = (e: TaskEvent) => e.actor.kind === "human";
 /** The events the person did not take back. */
-function standing(events: TaskEvent[]): TaskEvent[] {
+export function standing(events: TaskEvent[]): TaskEvent[] {
   const undone = new Set(events.flatMap((e) => (e.type === "undo" && e.undoesEventId ? [e.undoesEventId] : [])));
   return events.filter((e) => !undone.has(e.id));
 }
 const words = (events: TaskEvent[]) => events.filter((e) => human(e) && e.type !== "undo" && e.body.trim()).map((e) => `${e.type}: ${e.body.trim()}`);
 
-/** The task's state before a human action (core keeps the row for undo). */
-function stateBefore(e: TaskEvent): string | null {
-  const rows = (e.data.undo as { before?: Array<[string, Record<string, unknown>]> } | undefined)?.before;
-  const state = rows?.find(([table]) => table === "tasks")?.[1]?.state_name;
-  return typeof state === "string" ? state : null;
-}
+/** Marked done while nothing had started on it: it was finished outside the board. */
+export const doneElsewhere = (e: TaskEvent) => e.type === "completed_by_human" && (e.data.from === "Triage" || e.data.from === "Backlog");
 
-/** What one human event says about the filing; null: nothing. */
-function filingVerdict(e: TaskEvent): boolean | null {
-  if (e.type === "archived") return false;
-  if (e.type === "rejected") return stateBefore(e) === "Triage" ? false : null;
-  if (["approved_definition", "approved_output", "completed_by_human"].includes(e.type)) return true;
-  if (e.type === "state_changed" && (e.data.to === "Todo" || e.data.to === "In Progress")) return true;
-  return null;
+/** What the person's events (oldest first) say about the filing, the latest word counting; undefined: nothing. */
+function filingVerdict(events: TaskEvent[]): boolean | undefined {
+  return events.reduce<boolean | undefined>((said, e) => {
+    if (e.type === "archived") return false;
+    // After a go, done is how that work ended, wherever the task was moved to since.
+    if (e.type === "completed_by_human") return said === true || !doneElsewhere(e);
+    if (e.type === "approved_definition" || e.type === "approved_output") return true;
+    if (e.type === "state_changed" && (e.data.to === "Todo" || e.data.to === "In Progress")) return true;
+    return said;
+  }, undefined);
 }
 
 async function allTasks(store: Store, orgId: string) {
@@ -75,7 +75,7 @@ export async function intakeCases(store: Store, orgId: string, since: string, un
     if (!created || created.actor.kind !== "system" || !INTAKE_ACTOR.test(created.actor.name)) return [];
     if (task.createdAt < since || task.createdAt >= until) return [];
     const mine = standing(events);
-    const keep = mine.filter(human).map(filingVerdict).filter((v) => v !== null).at(-1);
+    const keep = filingVerdict(mine.filter(human));
     if (keep === undefined) return [];
     const input = { source: SOURCE.exec(task.description)?.[1] ?? "", title: task.title, quote: QUOTE.exec(task.description)?.[1] ?? "" };
     return [{ id: task.identifier, keep, input, notes: words(mine) }];

@@ -74,27 +74,30 @@ describe("Inbox", () => {
     await current().waitFor();
     await page.keyboard.press("a"); // the ask is a question: answer it with "a"
     await expect.poll(async () => (await h.store.getTask(s.ask))!.asks[0]!.status).toBe("answered");
-    await expect.poll(currentRef).toContain(s.review);
-
-    await page.keyboard.press("Enter"); // approve the review output
-    await expect.poll(() => stateOf(s.review)).not.toBe("In Review");
     await expect.poll(currentRef).toContain(s.def1);
 
     await page.keyboard.press("Enter"); // approve the definition
     await expect.poll(() => stateOf(s.def1)).toBe("Todo");
     await expect.poll(currentRef).toContain(s.def2);
+
+    await page.keyboard.press("Enter"); // approve the next definition
+    await expect.poll(() => stateOf(s.def2)).toBe("Todo");
+    await expect.poll(currentRef).toContain(s.review);
     expect(await page.locator(tid("done-line")).count()).toBe(3);
 
     await page.keyboard.press("z");
-    await expect.poll(() => stateOf(s.def1)).toBe("Triage");
-    await expect.poll(currentRef).toContain(s.def1);
+    await expect.poll(() => stateOf(s.def2)).toBe("Triage");
+    await expect.poll(currentRef).toContain(s.def2);
   });
 
   it("the go button approves the current item (with its comment)", async () => {
     const page = await start();
     await current().waitFor();
-    await page.keyboard.press("l"); // the ask goes to the end; the review output is next
-    await expect.poll(currentRef).toContain(s.review);
+    // the ask and the two definitions go to the end; the review output is next
+    for (const next of [s.def1, s.def2, s.review]) {
+      await page.keyboard.press("l");
+      await expect.poll(currentRef).toContain(next);
+    }
 
     await current().getByRole("textbox", { name: "コメント" }).fill("表を 3 列にして");
     await current().locator(tid("go")).click();
@@ -122,7 +125,7 @@ describe("Inbox", () => {
     await current().waitFor();
     await page.keyboard.press("d");
     await expect.poll(() => stateOf(s.ask)).toBe("Done");
-    await expect.poll(currentRef).toContain(s.review);
+    await expect.poll(currentRef).toContain(s.def1);
   });
 
   it("sends the compose box to the secretary (POST /api/messages)", async () => {
@@ -317,7 +320,7 @@ describe("Board", () => {
     await expect.poll(() => detail.textContent()).toContain("法務の A さんから");
   });
 
-  it("Canceled is folded to a count, and Done shows the last 7 days", async () => {
+  it("Canceled is folded to a count in the Board", async () => {
     const page = await start();
     await h.store.act((await h.store.getTask(s.def2))!.id, "archive");
     await go("board");
@@ -325,6 +328,20 @@ describe("Board", () => {
     await expect.poll(() => page.locator(tid("canceled-count")).textContent()).toContain("1");
     expect(await card(s.def2).count()).toBe(0);
     await expect.poll(() => lane("done").locator(tid("card")).count()).toBe(2);
+  });
+
+  it("a long On Hold lane shows 10 and the full count, and opens the rest on request", async () => {
+    const page = await start();
+    for (let i = 0; i < 12; i++) await h.store.createTask(s.orgId, { title: `寝かせたタスク ${i}`, state: "Backlog" });
+    const total = (await h.store.listTasks(s.orgId)).filter((t) => t.state.name === "Backlog").length;
+    await go("board");
+    const cards = lane("backlog").locator(tid("card"));
+
+    await expect.poll(() => cards.count()).toBe(10);
+    await lane("backlog").locator(tid("more")).click();
+    await expect.poll(() => cards.count()).toBe(total);
+    await lane("backlog").locator(tid("more")).click();
+    await expect.poll(() => cards.count()).toBe(10);
   });
 
   it("List shows the same tasks as rows grouped by state, and opens the same peek", async () => {

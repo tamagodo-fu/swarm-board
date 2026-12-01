@@ -40,7 +40,43 @@ describe("the secretary's answer key: route", () => {
     expect(c.input.text).toBe("経費の申請を出しておいて");
   });
 
-  it("a new task the person rejected with a comment was wrong, and the comment is kept", async () => {
+  /** The secretary files a task from a message; the person then handles it. */
+  async function filedBySay(w: World) {
+    await says(w, "来週の予定ってどうなってる?", { say: "起票しました", route: { kind: "new_task", title: "来週の予定" } });
+    const [t] = await w.store.listTasks(w.org.id);
+    await w.store.updateTask(t!.id, READY);
+    return t!;
+  }
+
+  it("a new task the person archived, or marked done before any go, was wrong", async () => {
+    for (const action of ["archive", "done"] as const) {
+      const w = await world();
+      const t = await filedBySay(w);
+      await w.store.act(t.id, action);
+
+      expect((await routeCase(w)).gold.route, action).toMatchObject({ not: "new_task" });
+    }
+  });
+
+  it("a new task marked done after the go was right", async () => {
+    const w = await world();
+    const t = await filedBySay(w);
+    await w.store.move(t.id, "In Progress");
+    await w.store.act(t.id, "done");
+
+    expect((await routeCase(w)).gold.route).toMatchObject({ value: "new_task" });
+  });
+
+  it("an action the person took back says nothing", async () => {
+    const w = await world();
+    const t = await filedBySay(w);
+    await w.store.act(t.id, "done");
+    await w.store.undo(w.org.id);
+
+    expect((await routeCase(w)).gold.route).toBeUndefined();
+  });
+
+  it("a reject says nothing about the filing, its comment is kept, and what the person does next counts", async () => {
     const w = await world();
     await says(w, "来週の予定ってどうなってる?", { say: "起票しました", route: { kind: "new_task", title: "来週の予定" } });
     const [t] = await w.store.listTasks(w.org.id);
@@ -49,8 +85,14 @@ describe("the secretary's answer key: route", () => {
 
     const c = await routeCase(w);
 
-    expect(c.gold.route).toMatchObject({ not: "new_task" });
+    expect(c.gold.route).toBeUndefined();
     expect(c.notes).toEqual(["rejected: 質問しただけ。答えて"]);
+
+    await w.store.act(t!.id, "archive");
+
+    const after = await routeCase(w);
+    expect(after.gold.route).toMatchObject({ not: "new_task" });
+    expect(after.notes).toEqual(["rejected: 質問しただけ。答えて"]);
   });
 
   it("the read is the same without the log: the reply names the task", async () => {

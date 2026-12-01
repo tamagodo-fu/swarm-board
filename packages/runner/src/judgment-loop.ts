@@ -9,7 +9,7 @@ import type { Store } from "@swarm-board/core";
 import { LEDGER_JUDGMENTS, loadProposals, PROPOSAL_LABEL, readOrgSkillFiles, saveProposal, skillHash, type Proposal } from "@swarm-board/cli";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
-import { JUDGMENTS } from "./judgment-cases.ts";
+import { JUDGMENTS, type Judgment } from "./judgment-cases.ts";
 import { claudeAsk, evaluateOrg, saveEval, scoreLine, type CaseSet, type EvalResult } from "./judgment-eval.ts";
 import { MAX_CHARS, oversized, SECRETARY_PART, skillBody, skillFromFiles, TRIAGE_PARTS, WEEKLY_PART } from "./judgment-skill.ts";
 import { REPO_NAME } from "./workdir.ts";
@@ -19,6 +19,13 @@ import type { WeeklyCase } from "./weekly-cases.ts";
 /** The files a proposal may change: triage's, the secretary's, the weekly report's, and those of the ledger
  * judgements that were scored (a rewrite of an unscored one could not be checked). */
 const PARTS = [...TRIAGE_PARTS, SECRETARY_PART, WEEKLY_PART];
+/** The files that feed the same judgements: kept or dropped together, apart from the other sets. */
+const GROUPS: Array<{ parts: readonly string[]; judgments: readonly Judgment[] }> = [
+  { parts: TRIAGE_PARTS, judgments: ["routing", "definition", "priority", "initiative", "size", "model", "effort"] },
+  { parts: [SECRETARY_PART], judgments: ["secretary-route", "secretary-order"] },
+  { parts: [WEEKLY_PART], judgments: ["weekly-report"] },
+  ...LEDGER_JUDGMENTS.map((j) => ({ parts: [j], judgments: [j] })),
+];
 const partsFor = (current: EvalResult) => [...PARTS, ...LEDGER_JUDGMENTS.filter((j) => current.scores[j].score !== null)];
 import { parseJsonReply } from "./llm.ts";
 
@@ -193,12 +200,33 @@ function candidate(files: Record<string, string>, parts: readonly string[], repl
   return { changed, summary: typeof r.summary === "string" ? clip(r.summary.split("\n")[0]!, 200) : "" };
 }
 
-/** Higher on some judgement and lower on none, or the same everywhere with fewer characters. */
-export function better(cur: EvalResult, next: EvalResult, shorter: boolean): boolean {
-  const scored = JUDGMENTS.filter((j) => cur.scores[j].score !== null);
+/** How far a score moves when the same rules judge the same cases again (measured: up to about 0.04, or one case). */
+const WAVER = 0.04;
+
+/** Higher on some judgement by more than the waver (two cases) and lower on none by more than it (one case), or
+ * not lower and with fewer characters. */
+export function better(cur: EvalResult, next: EvalResult, shorter: boolean, among: readonly Judgment[] = JUDGMENTS): boolean {
+  const scored = among.filter((j) => cur.scores[j].score !== null);
   if (!scored.length) return false;
-  if (scored.some((j) => next.scores[j].score! < cur.scores[j].score!)) return false;
-  return scored.some((j) => next.scores[j].score! > cur.scores[j].score!) || shorter;
+  const rise = (j: Judgment) => next.scores[j].score! - cur.scores[j].score!;
+  const cases = (j: Judgment, k: number) => Math.max(WAVER, k / cur.scores[j].n);
+  // scores are rounded to 3 places; with a few cases, half of the scale is enough of a rise
+  if (scored.some((j) => -rise(j) > cases(j, 1) + 0.001)) return false;
+  return scored.some((j) => rise(j) >= Math.min(0.5, cases(j, 2))) || shorter;
+}
+
+/** The changed files of the sets that pass on their own judgements, with those judgements: one set's drop does
+ * not throw away another's gain. */
+function keep(files: Record<string, string>, changed: Record<string, string>, cur: EvalResult, next: EvalResult) {
+  const kept = GROUPS.flatMap((g) => {
+    const own = g.parts.map((p) => `${p}.md`).filter((name) => changed[name] !== undefined);
+    const shorter = own.reduce((n, name) => n + skillBody(changed[name]!).length - skillBody(files[name]!).length, 0) < 0;
+    return own.length && better(cur, next, shorter, g.judgments) ? [{ names: own, judgments: g.judgments }] : [];
+  });
+  return {
+    changed: Object.fromEntries(kept.flatMap((k) => k.names).map((name) => [name, changed[name]!])),
+    judgments: kept.flatMap((k) => k.judgments),
+  };
 }
 
 /** A line-by-line diff (unified style) of one file, for the person to read. */
@@ -219,10 +247,10 @@ export function lineDiff(name: string, a: string, b: string): string {
   return out.join("\n");
 }
 
-const scoreTable = (cur: EvalResult, next: EvalResult) => [
+const scoreTable = (cur: EvalResult, next: EvalResult, among: readonly Judgment[]) => [
   "| 判断 | 今の skill | 改善案 | 件数 |",
   "|---|---|---|---|",
-  ...JUDGMENTS.filter((j) => cur.scores[j].score !== null).map((j) => `| ${j} | ${cur.scores[j].score!.toFixed(2)} | ${next.scores[j].score!.toFixed(2)} | ${cur.scores[j].n} |`),
+  ...among.filter((j) => cur.scores[j].score !== null).map((j) => `| ${j} | ${cur.scores[j].score!.toFixed(2)} | ${next.scores[j].score!.toFixed(2)} | ${cur.scores[j].n} |`),
 ];
 
 export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult> {
@@ -243,27 +271,31 @@ export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult>
   const propose = (prompt: string) => claudeOnce(prompt, { env: o.env, cwd: join(o.stateDir, "judgment", "work"), tools: [], allowedTools: [], noMcp: true, model: o.proposeModel ?? "sonnet" });
   const c = candidate(files, partsFor(current), await propose(proposePrompt(files, cases, current, rejected)));
   if (typeof c === "string") return done(c);
-  const nextFiles = { ...files, ...c.changed };
-  const { result: proposal } = await evaluateOrg({ store: o.store, org: o.org, skill: skillFromFiles(nextFiles), skillHash: skillHash(nextFiles), ask, model: evalModel, label: "proposal", now, cases });
+  const tried = { ...files, ...c.changed };
+  const { result: proposal } = await evaluateOrg({ store: o.store, org: o.org, skill: skillFromFiles(tried), skillHash: skillHash(tried), ask, model: evalModel, label: "proposal", now, cases });
   saveEval(o.stateDir, o.org, proposal);
-  if (!better(current, proposal, bodies(nextFiles) < bodies(files))) return done("改善案の点数が今の skill を上回らなかった", proposal);
+  const kept = keep(files, c.changed, current, proposal);
+  if (!Object.keys(kept.changed).length) return done("改善案の点数が今の skill を上回らなかった", proposal);
+  const nextFiles = { ...files, ...kept.changed };
   if (o.file === false) return done(`起票しない指定(点数は上がった: ${c.summary})`, proposal);
 
   const org = (await o.store.getOrg(o.org))!;
   const id = `${now.toISOString().slice(0, 10)}-${skillHash(nextFiles).slice(0, 8)}`;
-  const diff = Object.entries(c.changed).map(([name, text]) => lineDiff(name, files[name]!, text)).join("\n\n");
+  const dropped = Object.keys(c.changed).filter((name) => !(name in kept.changed));
+  const diff = Object.entries(kept.changed).map(([name, text]) => lineDiff(name, files[name]!, text)).join("\n\n");
   const file = join(o.stateDir, "judgment", "proposals", o.org, `${id}.json`);
   const task = await o.store.createTask(
     org.id,
     {
-      title: `判断の skill の改善案: ${c.summary || Object.keys(c.changed).join(", ")}`.slice(0, 200),
+      title: `判断の skill の改善案: ${c.summary || Object.keys(kept.changed).join(", ")}`.slice(0, 200),
       description: [
         `期間: ${current.since}〜${current.until}(${current.usage.calls} 件、採点の費用 $${(current.usage.costUsd + proposal.usage.costUsd).toFixed(2)})`,
         "",
-        ...scoreTable(current, proposal),
+        ...scoreTable(current, proposal, kept.judgments),
         "",
         `字数: ${bodies(files)} → ${bodies(nextFiles)}`,
         "",
+        ...(dropped.length ? [`点が上がらず外したファイルが ${dropped.length} 件あります(件名はこの分を含むことがあります)。`, ""] : []),
         "```diff",
         diff,
         "```",
@@ -282,6 +314,6 @@ export async function improveJudgment(o: ImproveOptions): Promise<ImproveResult>
     },
     SYSTEM,
   );
-  saveProposal(o.stateDir, { id, org: o.org, createdAt: now.toISOString(), task: task.identifier, status: "open", dir: o.orgDir!, template: o.skillDir, baseHash: base, files: c.changed, comments: [] });
+  saveProposal(o.stateDir, { id, org: o.org, createdAt: now.toISOString(), task: task.identifier, status: "open", dir: o.orgDir!, template: o.skillDir, baseHash: base, files: kept.changed, comments: [] });
   return { current, proposal, filed: task.identifier, skipped: null };
 }

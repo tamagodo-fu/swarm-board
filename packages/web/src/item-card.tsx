@@ -12,7 +12,7 @@ import { Background } from "./background.tsx";
 import { Attachments, FileDrop } from "./files.tsx";
 import { AskCard, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
 import { leadOf } from "./review-model.ts";
-import { currentItem, loadEvents, S, set } from "./store.ts";
+import { keyedItem, loadEvents, S, set } from "./store.ts";
 import { agentOf, kindOf, openAsk } from "./view.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
@@ -91,7 +91,7 @@ export function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean
           t={t}
           withLater
           isDocked
-          keys={i === currentItem()}
+          keys={i === keyedItem()}
           end={<Button variant="ghost" size="sm" label="経緯を開く" onClick={() => void openInBoard(t.id)} />}
         />
       </VStack>

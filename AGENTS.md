@@ -13,6 +13,7 @@
 | 目標に照らした週次の見直し(crux review)を頼まれた、`kind=crux-review` のタスクを進める | `.agents/skills/swarm-board-crux/` |
 | swarm-board のタスクを進める agent として起動された(`SWARM_BOARD_TASK` がある) | `.agents/skills/swarm-board-work/` |
 | `kind=schedule` のタスクを進める(本人の代理で日程調整) | `.agents/skills/swarm-board-schedule/` |
+| 人の指摘から agent の skill とプロンプトを直す、`kind=improve-agents` のタスクを進める | `.agents/skills/swarm-board-improve/` |
 | このリポジトリのコードを直す | `docs/development.md` |
 | triage と Chief of Staff の判断の規則を読む・直す | `agents/judgment/README.md` |
 | 取り込み(Gmail・GitHub・Slack など)を足す | `docs/intake-sources.md` |

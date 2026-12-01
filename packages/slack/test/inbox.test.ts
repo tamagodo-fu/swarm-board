@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { writeChiefOfStaffOrder } from "@swarm-board/cli";
 import { SwarmBoardError } from "@swarm-board/core";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -272,13 +273,21 @@ describe("元に戻す", () => {
 });
 
 describe("one at a time, like the screen", () => {
-  it("does not post a new Urgent item while one is still waiting", async () => {
-    const { inbox, slack, triage } = await setup();
+  it("re-posts as soon as another item becomes the head of the screen's Inbox", async () => {
+    const { inbox, slack, store, triage } = await setup();
     await triage("Aさんへの返信", { priority: 4 });
-    await inbox.sync();
+    await inbox.tick();
+    const old = slack.posted[0]!;
     await triage("至急の件", { priority: 1 });
+
+    await inbox.tick();
     await inbox.sync();
-    expect(slack.posted).toHaveLength(1);
+
+    expect(slack.posted).toHaveLength(2);
+    expect(slack.posted[1]!.text).toContain("EX-2");
+    expect(slack.latest(old.ts)!.text).toContain("先頭が変わった");
+    expect(actionIds(slack.latest(old.ts)!.blocks)).toEqual([]);
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
   });
 
   it("closes the message when the item was handled on the screen, then shows the next", async () => {
@@ -295,7 +304,7 @@ describe("one at a time, like the screen", () => {
     expect(slack.posted[1]!.text).toContain("EX-2");
   });
 
-  it("follows the secretary's order when it has one", async () => {
+  it("uses the screen's order, not the Chief of Staff's", async () => {
     const { inbox, slack, stateDir, triage } = await setup();
     await triage("Aさんへの返信");
     await triage("Bさんへの返信");
@@ -304,7 +313,7 @@ describe("one at a time, like the screen", () => {
 
     await inbox.sync();
 
-    expect(slack.posted[0]!.text).toContain("EX-2");
+    expect(slack.posted[0]!.text).toContain("EX-1");
   });
 
   it("ignores a button from an older message", async () => {
@@ -384,6 +393,91 @@ describe("watching the ledger", () => {
 
     expect(slack.posted).toHaveLength(2);
     expect(slack.posted[1]!.text).toContain("EX-1");
+  });
+});
+
+describe("a card replaced by a new head", () => {
+  const replaced = async () => {
+    let clock = Date.now();
+    const ctx = await setup({ now: () => new Date(clock) });
+    await ctx.triage("Aさんへの返信", { priority: 4 });
+    await ctx.inbox.sync();
+    const old = ctx.slack.posted[0]!;
+    const arrive = async () => {
+      await ctx.triage("至急の件", { priority: 1 });
+      await ctx.inbox.sync();
+    };
+    return { ...ctx, old, arrive, later: (ms: number) => (clock += ms) };
+  };
+
+  it("still takes the comment typed in a modal opened before it was replaced, and keeps the new card", async () => {
+    const { inbox, slack, store, old, arrive } = await replaced();
+    await inbox.handleAction({ user: ME, ...button(old.blocks, "sb_reject_comment"), trigger_id: "trig-1" });
+    await arrive();
+    const head = slack.posted[1]!;
+
+    await inbox.handleSubmit({ user: ME, metadata: String(slack.views[0]!.view.private_metadata), comment: "範囲を絞って" });
+
+    expect((await store.listEvents((await store.getTask("EX-1"))!.id)).some((e) => e.body.includes("範囲を絞って"))).toBe(true);
+    expect(slack.latest(old.ts)!.text).toContain("済: 理由をつけて棄却");
+    expect(slack.posted).toHaveLength(2);
+    expect(actionIds(slack.latest(head.ts)!.blocks)).toContain("sb_go");
+  });
+
+  it("gives the comment back when the item it was typed for no longer waits", async () => {
+    const { inbox, slack, store, old, arrive } = await replaced();
+    await inbox.handleAction({ user: ME, ...button(old.blocks, "sb_reject_comment"), trigger_id: "trig-1" });
+    await arrive();
+    await store.act("EX-1", "archive");
+
+    await inbox.handleSubmit({ user: ME, metadata: String(slack.views[0]!.view.private_metadata), comment: "範囲を絞って" });
+
+    const texts = slack.posted.map((p) => p.text);
+    expect(texts.some((t) => t.includes("反映できませんでした"))).toBe(true);
+    expect(texts).toContain("範囲を絞って");
+  });
+
+  it("hands back every character of a long comment, even from a modal it no longer tracks", async () => {
+    const { inbox, slack } = await replaced();
+    const comment = `${"あ".repeat(2000)}中ほど${"い".repeat(2000)}`;
+
+    await inbox.handleSubmit({ user: ME, metadata: JSON.stringify({ key: "gone", action_id: "sb_go_comment" }), comment });
+
+    const back = slack.posted.slice(1).map((p) => p.text).join("");
+    expect(back).toContain("反映できませんでした");
+    expect(back.replace(/[^あい中ほど]/g, "")).toContain(comment);
+  });
+
+  it("attaches no card to a text sent right after the replacement, and attaches it later", async () => {
+    const { inbox, store, org, arrive, later } = await replaced();
+    await arrive();
+
+    await inbox.handleMessage({ user: ME, text: "承認して", ts: "901.000" });
+    later(3 * 60_000);
+    await inbox.handleMessage({ user: ME, text: "これ承認して", ts: "902.000" });
+
+    const [first, second] = await store.listOrgMessages(org.id);
+    expect(first!.card).toBeUndefined();
+    expect(second!.card?.identifier).toBe("EX-2");
+  });
+
+  it("keeps the card 元に戻す brought back, until the head changes again", async () => {
+    const { inbox, slack, triage } = await setup();
+    await triage("Aさんへの返信", { priority: 4 });
+    await inbox.sync();
+    await inbox.handleAction({ user: ME, ...button(slack.posted[0]!.blocks, "sb_archive") });
+    await triage("Bさんへの返信", { priority: 3 });
+    await inbox.sync();
+
+    await inbox.handleAction({ user: ME, ...button(slack.latest(slack.posted[0]!.ts)!.blocks, "sb_undo") });
+    await inbox.sync();
+
+    expect(slack.posted.at(-1)!.text).toContain("EX-1");
+    const n = slack.posted.length;
+    await triage("至急の件", { priority: 1 });
+    await inbox.sync();
+    expect(slack.posted).toHaveLength(n + 1);
+    expect(slack.posted.at(-1)!.text).toContain("EX-3");
   });
 });
 
@@ -506,5 +600,18 @@ describe("the DM cannot hide or disguise what it shows", () => {
     expect(text).not.toContain("javascript:");
     expect(text).not.toContain("a|偽物");
     expect(text).toContain("<https://ok.example/a%7C偽物%3E|本物｜別>");
+  });
+});
+
+describe("the Chief of Staff arranges the Inbox", () => {
+  it("shows the head of the order it keeps", async () => {
+    const { inbox, slack, stateDir, triage } = await setup();
+    await triage("Aさんへの返信");
+    await triage("Bさんへの返信");
+    writeChiefOfStaffOrder(stateDir, "EX", { order: ["EX-2", "EX-1"], arranged: true });
+
+    await inbox.sync();
+
+    expect(JSON.stringify(slack.posted[0]!.blocks)).toContain("Bさんへの返信");
   });
 });

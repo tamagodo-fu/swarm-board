@@ -35,8 +35,8 @@ async function start(sends: boolean) {
 }
 
 describe.each([
-  [true, "承認して送る", "承認だけ(自分で送る)", "In Progress", "Done"],
-  [false, "承認だけ(自分で送る)", "承認して送る", "Done", "In Progress"],
+  [true, "承認して送る", "承認だけ", "In Progress", "Done"],
+  [false, "承認だけ", "承認して送る", "Done", "In Progress"],
 ])("the org sends on approval: %s", (sends, main, other, mainState, otherState) => {
   it("the main button follows the setting", async () => {
     await start(sends);

@@ -144,3 +144,67 @@ describe("logs", () => {
     expect(logs.some((l) => l.includes("sent to the secretary") && l.includes("EX-1"))).toBe(true);
   });
 });
+
+describe("the card comes back under the secretary's reply", () => {
+  /** A card on screen, a text from the owner, then the secretary's reply relayed. */
+  async function talk(reply: { body: string; refs?: string[] }, env: Awaited<ReturnType<typeof setup>>) {
+    const { inbox, store, org } = env;
+    await inbox.handleMessage(said("これはどうなった?"));
+    await store.addOrgMessage(org.id, { author: "secretary", ...reply });
+    await inbox.sync();
+  }
+
+  it("posts the waiting card again below the reply, and leaves no buttons on the old one", async () => {
+    const env = await setup();
+    const { inbox, slack, store, triage } = env;
+    await triage("Aさんへの返信", { initiative: "kr/1" });
+    await inbox.sync();
+    const first = slack.posted[0]!;
+
+    await talk({ body: "確認します" }, env);
+    await inbox.sync();
+
+    const card = lastPost(slack);
+    expect(slack.posted.map((p) => p.text)).toEqual([first.text, expect.stringContaining("Chief of Staff に送りました"), "Chief of Staff: 確認します", first.text]);
+    expect(actionIds(slack.latest(first.ts)!.blocks)).toEqual([]);
+    expect(slack.latest(first.ts)!.text).toContain("下に出し直しました");
+    await inbox.handleAction({ user: ME, ...button(card.blocks, "sb_go") });
+    expect((await store.getTask("EX-1"))!.state.name).toBe("Todo");
+  });
+
+  it("brings the permission the reply talks about, though it is not the head, and keeps it", async () => {
+    const env = await setup();
+    const { inbox, slack, store, org, triage } = env;
+    await triage("急ぎの定義", { priority: 1 });
+    const t = await working(store, org.id, "掃除", { priority: 3 });
+    await store.openAsk(t.id, { agent: "claude-code", kind: "permission", payload: { command: "rm build.log" } });
+    await inbox.sync();
+    const first = slack.posted[0]!;
+    expect(first.text).toContain("急ぎの定義");
+
+    await talk({ body: `${t.identifier} が許可を待っています`, refs: [t.identifier] }, env);
+    await store.comment(t.id, "台帳が動いても", { kind: "human", name: "you" });
+    await inbox.sync();
+
+    const card = lastPost(slack);
+    expect(card.text).toContain("掃除");
+    expect(actionIds(card.blocks)).toContain("sb_go");
+    expect(actionIds(slack.latest(first.ts)!.blocks)).toEqual([]);
+  });
+
+  it("takes the latest reply's task when several lines arrive at once", async () => {
+    const env = await setup();
+    const { inbox, slack, store, org, triage } = env;
+    await triage("一件目", { priority: 1 });
+    await triage("二件目", { priority: 2 });
+    await triage("三件目", { priority: 3 });
+    await inbox.sync();
+    await inbox.handleMessage(said("三件目を見せて"));
+    await store.addOrgMessage(org.id, { author: "secretary", body: "二件目の話", refs: ["EX-2"] });
+    await store.addOrgMessage(org.id, { author: "secretary", body: "三件目はこれです", refs: ["EX-3"] });
+
+    await inbox.sync();
+
+    expect(lastPost(slack).text).toMatch(/^EX-3 三件目/);
+  });
+});

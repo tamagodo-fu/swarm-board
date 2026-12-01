@@ -8,6 +8,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { InboxItem, OrgMessage, Store, Task, TaskEvent } from "@swarm-board/core";
+import { doneElsewhere, standing } from "./ledger-cases.ts";
 
 export type RouteKind = "task" | "new_task" | "none";
 
@@ -142,16 +143,18 @@ function routeSaid(m: OrgMessage, reply: OrgMessage | undefined, l: Ledger, logg
   return { kind: "none" };
 }
 
-/** A new task: the person's first decision on it says whether it was needed. */
-function newTaskGold(t: Task | undefined, l: Ledger): { gold?: SecretaryCase["gold"]["route"]; note?: string } {
-  const d = t && l.events.get(t.id)!.find((e) => human(e) && ["approved_definition", "approved_output", "completed_by_human", "rejected", "archived"].includes(e.type));
-  if (!d) return {};
-  const comment = d.body.trim();
-  const note = comment ? `${d.type}: ${comment}` : undefined;
-  if (WENT.has(d.type)) return { gold: { value: "new_task", source: "起票したタスクを本人が go した" }, note };
-  if (d.type === "archived" && DUPLICATE.test(comment)) return { gold: { value: "task", source: "起票したタスクを本人が重複としてアーカイブした" }, note };
-  if (d.type === "archived" || comment) return { gold: { not: "new_task", source: d.type === "archived" ? "起票したタスクを本人がアーカイブした" : "起票したタスクを本人がコメント付きで棄却した" }, note };
-  return {};
+/** A new task: the person's first go, archive or done on it says whether it was needed. A reject does not (its
+ * comment is kept as material). */
+function newTaskGold(t: Task | undefined, l: Ledger): { gold?: SecretaryCase["gold"]["route"]; notes: string[] } {
+  const mine = t ? standing(l.events.get(t.id)!).filter(human) : [];
+  const i = mine.findIndex((e) => ["approved_definition", "approved_output", "completed_by_human", "archived"].includes(e.type));
+  const d = mine[i];
+  const notes = mine.slice(0, i < 0 ? mine.length : i + 1).flatMap((e) => ((e === d || e.type === "rejected") && e.body.trim() ? [`${e.type}: ${e.body.trim()}`] : []));
+  if (!d) return { notes };
+  if (doneElsewhere(d)) return { gold: { not: "new_task", source: "起票したタスクを本人が着手前に完了にした" }, notes };
+  if (WENT.has(d.type)) return { gold: { value: "new_task", source: "起票したタスクを本人が go した" }, notes };
+  if (DUPLICATE.test(d.body)) return { gold: { value: "task", source: "起票したタスクを本人が重複としてアーカイブした" }, notes };
+  return { gold: { not: "new_task", source: "起票したタスクを本人がアーカイブした" }, notes };
 }
 
 /** Every message of the person in [since, until) that the secretary handled, with the answer the handling gives. */
@@ -174,7 +177,7 @@ function routeCases(orgKey: string, orgName: string, messages: OrgMessage[], l: 
     if (said.kind === "new_task") {
       const r = newTaskGold(said.task ? l.byIdentifier.get(said.task) : undefined, l);
       if (r.gold) gold.route = r.gold;
-      if (r.note) notes.push(r.note);
+      notes.push(...r.notes);
     } else if (corrected || (resaid && dice(resaid.body, m.body) >= 0.5)) {
       gold.route = { not: said.kind, source: "本人が同じ話を言い直した" };
     } else {

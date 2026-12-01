@@ -11,7 +11,7 @@ import { evaluate, scoreLine, type Ask } from "../src/judgment-eval.ts";
 import { improveJudgment } from "../src/judgment-loop.ts";
 import { DEFAULT_JUDGMENT_DIR, loadJudgment, skillBody } from "../src/judgment-skill.ts";
 import { autoCloseCases, decisionCases, intakeCases } from "../src/ledger-cases.ts";
-import { claudeResult, PROPOSING, world, type World } from "./support.ts";
+import { claudeResult, DEF, PROPOSING, world, type World } from "./support.ts";
 
 const DAY = 24 * 3600_000;
 const SINCE = "2026-11-01";
@@ -84,7 +84,7 @@ function filed(w: World, title: string, name = "slack-intake") {
 const keysOf = (cases: Array<{ id: string; keep: boolean }>) => Object.fromEntries(cases.map((c) => [c.id, c.keep]));
 
 describe("intake: the answer key", () => {
-  it("counts archived / rejected filings as too much, and the ones the person went ahead with as right", async () => {
+  it("counts archived filings and ones marked done before any go as too much, and the ones the person went ahead with as right", async () => {
     const w = await world();
     const archived = await filed(w, "他の人の依頼");
     await w.store.act(archived.id, "archive", { comment: "これは俺の担当じゃない" });
@@ -96,6 +96,19 @@ describe("intake: the answer key", () => {
     await w.store.act(went.id, "go");
     const done = await filed(w, "自分で済ませた件");
     await w.store.act(done.id, "done");
+    const shelved = await filed(w, "Backlog から完了にした件");
+    await w.store.move(shelved.id, "Backlog");
+    await w.store.move(shelved.id, "Done");
+    const wentThenDone = await filed(w, "進めてから完了にした件");
+    await w.store.act(wentThenDone.id, "go");
+    await w.store.act(wentThenDone.id, "done");
+    // Done on a review of work the board did, without a go of the person's: the filing was used.
+    const reviewed = await filed(w, "agent が済ませた件");
+    await w.store.updateTask(reviewed.id, { definition: DEF });
+    await w.store.move(reviewed.id, "Todo", { actor: { kind: "system", name: "triage" } });
+    await w.store.claimTask(reviewed.id, { agent: "claude-code" });
+    await w.store.submitForReview(reviewed.id, "claude-code", { output: { body: "done" } });
+    await w.store.act(reviewed.id, "done");
     const moved = await filed(w, "進めた件");
     await w.store.move(moved.id, "Todo");
     // Nothing decided: untouched, put off, an archive taken back, and tasks no intake filed.
@@ -112,12 +125,16 @@ describe("intake: the answer key", () => {
 
     expect(keysOf(cases)).toEqual({
       [archived.identifier]: false,
-      [rejected.identifier]: false,
       [canceled.identifier]: false,
       [went.identifier]: true,
-      [done.identifier]: true,
+      [done.identifier]: false,
+      [shelved.identifier]: false,
+      [wentThenDone.identifier]: true,
+      [reviewed.identifier]: true,
       [moved.identifier]: true,
     });
+    // A reject says nothing about the filing.
+    expect(keysOf(cases)).not.toHaveProperty(rejected.identifier);
     expect(cases.find((c) => c.id === archived.identifier)).toMatchObject({
       input: { title: "他の人の依頼", source: "Slack", quote: "他の人の依頼 をお願いします" },
       notes: ["archived: これは俺の担当じゃない"],

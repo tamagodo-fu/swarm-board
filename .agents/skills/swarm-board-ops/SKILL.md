@@ -7,6 +7,8 @@ description: 導入済みの swarm-board を日々運用する人を手伝う。
 
 導入が済んだ swarm-board を、本人と一緒に回す。DB が正本なので、状態は推測せず `sb` で読んでから答える。
 
+この Org の追記: 始める前に `sb skills extra swarm-board-ops` を実行する。本文が返ったら、この手順と一緒に従い、食い違う時は追記に従う。
+
 ## 守ること
 
 - 人の判断(定義の承認・FB・output の承認・外への送信の許可)は、本人の言葉が無い限り代わりに下さない。`sb tasks go` / `reject` / `archive` は、本人がそう言った時だけ使う。
@@ -39,7 +41,7 @@ sb tasks create --title "..." --description "..." --due 2026-12-05 --attachment 
 | 質問 | agent が決められなかったことに答える |
 | 納品前レビュー | output を見て承認するか、FB を書いて差し戻す。送る中身がある output は「承認して送る」(agent が起き直し、届いたことを確かめてから Done)か「承認だけ」(Done になり、本人が送る)を選ぶ。主ボタンと「完了」は `tools.json` の `delivery` に従う。送っている途中のコメントや「止める」で送る許可は取り消される。それ以外は承認しても何も送られない |
 
-画面の操作は ↵(進める)・r(棄却)・x(アーカイブ)。コメントを付けて進めると、そのまま agent への次の指示になる。Slack の bot を入れていれば、同じ Inbox を DM で回せる。
+画面の操作は ↵ か ⌘↵(主ボタン: 進める・完了・修正など)・r(棄却)・x(アーカイブ)・Esc(Board で開いたタスクを閉じる)。コメントを付けて進めると、そのまま agent への次の指示になる。Slack の bot を入れていれば、同じ Inbox を DM で回せる。
 
 本人に頼まれて状況を伝える時は、`sb inbox next --json` と `sb tasks list --json` を読んで、待っているものから順に短く伝える。
 
@@ -77,10 +79,13 @@ sb judgment scores                               # 判断の規則の点数と�
 
 定義の下書き・大きさ・重要度・振り分けの判断は、「判断の規則」に従う。雛形は `agents/judgment/`、Org ごとに育った規則は `orgs/<key>/judgment/`。
 
-- `shapingReview` を有効にすると、週に 1 回、規則を採点し、点が上がる改善案だけを Triage に起票する。
+- `shapingReview` を有効にすると、週に 1 回、規則を採点し、点が上がる改善案だけを Triage に起票する。指摘があれば、skill とプロンプトの改善タスク(`kind=improve-agents`)も Todo に立てる。
+- 実行したかは `~/.local/state/swarm-board/shaping/reviews/<org>/` の日付ごとのファイルと `sb judgment scores` で確かめる。
 - 本人が改善案を進めると、agent が `sb judgment apply <proposal id>` で `orgs/<key>/judgment/` に書く。雛形は書き換わらない。
 - 定義の下書きや優先度付けだけを頼まれたら、`swarm-board-define`・`swarm-board-prioritize` を使う。
 - 規則を手で直したい時は、`orgs/<key>/judgment/` の同じ名前のファイルを直す。
+
+skill も同じ考えで分ける。`.agents/skills/` は公開の手順で、この Org だけの手順(本人の好み、社内の資料の場所、固有名詞)は `orgs/<key>/skills/<skill の名前>/SKILL.md` に追記として書く。公開の手順は書き換えない。追記は公開の手順の後に読まれ、食い違う時は追記が勝つ。runner は起動する agent の最初のプロンプトに入れ、人が頼む skill は `sb skills extra <skill の名前>` で読む。`orgs/` は公開の repo に入らない。Org 全体の決まりは `orgs/<key>/instructions.md` に書く。
 
 ## 6. ログと再起動
 

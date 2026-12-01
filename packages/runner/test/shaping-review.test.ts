@@ -89,12 +89,47 @@ describe("weekly shaping review: how triage's priorities and Initiatives held up
     expect(proposing[0]!.args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--model", "sonnet"]));
   });
 
-  it("runs once a week, and only from Wednesday 10:00 Japan time", async () => {
+  it("runs once a week, due from Wednesday 10:00 Japan time", async () => {
     const w = await world();
+    w.clock.advance(64 * HOUR - 60_000);
+    expect((await review(w).tick())!.metrics.until).toBe("2026-11-18"); // never run: last week's is due
     expect(await review(w).tick()).toBeNull();
+    w.clock.advance(60_000);
+    expect((await review(w).tick())!.metrics.until).toBe("2026-11-25");
+    expect(await review(w).tick()).toBeNull();
+  });
+
+  it("catches up later in the week when it was not run on Wednesday (the machine slept, or the review is new)", async () => {
+    const w = await world();
+    models(w);
+    w.clock.advance((64 + 24 * 6) * HOUR); // the next Tuesday
+
+    const out = await review(w).tick();
+
+    expect(out!.metrics.until).toBe("2026-11-25"); // the week of the Wednesday it stands for
+    expect(await review(w).tick()).toBeNull();
+    w.clock.advance(24 * HOUR); // the next Wednesday, 10:00
+    expect((await review(w).tick())!.metrics.until).toBe("2026-12-02");
+  });
+
+  it("waits an hour before trying again after a failure", async () => {
+    const w = await world();
+    await week(w);
+    models(w);
     w.clock.advance(64 * HOUR);
-    expect(await review(w).tick()).not.toBeNull();
-    expect(await review(w).tick()).toBeNull();
+    const listTasks = w.store.listTasks.bind(w.store);
+    let failures = 1;
+    w.store.listTasks = async (...args) => {
+      if (failures-- > 0) throw new Error("database is locked");
+      return listTasks(...args);
+    };
+    const job = review(w);
+    await expect(job.tick()).rejects.toThrow("database is locked");
+
+    w.clock.advance(15_000);
+    expect(await job.tick()).toBeNull();
+    w.clock.advance(HOUR);
+    expect(await job.tick()).not.toBeNull();
   });
 
   it("is left alone by triage", async () => {

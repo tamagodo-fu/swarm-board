@@ -1,18 +1,22 @@
-// Keys work the same everywhere: on the Inbox's current item, or on the task open in the board's peek.
+// Keys work the same everywhere: on the Inbox's keyed card (picked from the list, else the head of the flow),
+// or on the task open in the board's peek.
 import { useEffect } from "react";
-import { act, currentItem, later, S, set, shownReport, taskById, undo } from "./store.ts";
+import { pressMain } from "./actions.tsx";
+import { act, keyedItem, later, S, set, taskById, undo } from "./store.ts";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
 function keyTask() {
   if (S.view === "board") return S.cur ? taskById(S.cur) : undefined;
-  // the keys decide tasks: not the one hidden behind a weekly report
-  if (S.view === "queue") return shownReport() ? undefined : currentItem()?.task;
+  if (S.view === "queue") return keyedItem()?.task;
   return undefined;
 }
 
+const isField = (el: HTMLElement) => ["TEXTAREA", "INPUT", "SELECT"].includes(el.tagName) || el.isContentEditable;
+
 function onKey(e: KeyboardEvent): void {
   const el = e.target as HTMLElement;
-  if (["TEXTAREA", "INPUT", "SELECT"].includes(el.tagName) || el.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+  // ⌘↵ is Enter under another name here; no other key takes a modifier
+  if (isField(el) || e.altKey || ((e.metaKey || e.ctrlKey) && e.key !== "Enter")) return;
   if (e.key === "?") return set({ helpOpen: !S.helpOpen });
   if (e.key === "z") return e.preventDefault(), void undo();
   const t = keyTask();
@@ -23,13 +27,30 @@ function onKey(e: KeyboardEvent): void {
   else if (e.key === "x") void act(t, "archive");
   else if (e.key === "d") void act(t, "done");
   else if (e.key === "r") void act(t, "reject");
-  else if (e.key === "Enter" && !question && el.tagName !== "BUTTON") e.preventDefault(), void act(t, "go");
+  // a plain Enter on a button presses that button; ⌘↵ is the main one even there (a picked list row keeps the focus)
+  else if (e.key === "Enter" && !question && (el.tagName !== "BUTTON" || e.metaKey || e.ctrlKey)) e.preventDefault(), pressMain(t.id);
   else if (/^[a-g]$/.test(e.key) && question && questionOf(ask!).opts[e.key.charCodeAt(0) - 97]) void act(t, "go", "", e.key.charCodeAt(0) - 97);
+}
+
+/**
+ * Esc closes the board's peek. It listens on the window, after everything on the page: a dialog, menu or tooltip
+ * on top has taken the press by then (defaultPrevented). In a field it only leaves the field, so that a
+ * half-typed comment is not lost with the card.
+ */
+function onEscape(e: KeyboardEvent): void {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+  const el = e.target as HTMLElement;
+  if (isField(el)) return el.blur();
+  if (S.view === "board" && S.cur) set({ cur: null });
 }
 
 export function useKeys(): void {
   useEffect(() => {
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onEscape);
+    };
   }, []);
 }

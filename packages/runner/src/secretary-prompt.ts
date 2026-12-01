@@ -70,19 +70,21 @@ export function inboxView(i: InboxItem, initiatives: Initiative[] = []): InboxVi
   };
 }
 
-export function secretaryPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = [], slack = false): string {
-  return secretaryPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots, slack);
+export function secretaryPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = [], slack = false, pipeline = ""): string {
+  return secretaryPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots, slack, pipeline);
 }
 
 /** The prompt from the items as shown (the evaluation judges logged or rebuilt inboxes again).
- * `starts`: the runner's start line (see secretary-tools `startFacts`), given with the human's message. */
-export function secretaryPromptOf(org: Pick<Org, "name">, views: InboxView[], trigger: Trigger, continuing: boolean, recent: OrgMessage[], gbrain: boolean, skill: JudgmentSkill, starts = "", roots?: readonly string[], slack = false): string {
+ * `starts`: the runner's start line (see secretary-tools `startFacts`), given with the human's message.
+ * `pipeline`: where work is held up (`pipelineFacts`), given when it arranges the Inbox. */
+export function secretaryPromptOf(org: Pick<Org, "name">, views: InboxView[], trigger: Trigger, continuing: boolean, recent: OrgMessage[], gbrain: boolean, skill: JudgmentSkill, starts = "", roots?: readonly string[], slack = false, pipeline = ""): string {
   const parts = continuing ? [] : [`${secretaryRules(skill)}\n${FIXED}`.replace("{org}", org.name).replace("{roots}", rootsText(roots))];
   if (recent.length) {
     const head = continuing ? "Said since your last turn, in the herdr chat (oldest first)" : "Recent conversation (oldest first)";
     parts.push(`${head}:\n${recent.map((m) => `${m.author}: ${m.body}`).join("\n")}`);
   }
   parts.push(`Waiting on the human now (${views.length}):\n${JSON.stringify(views, null, 1)}`);
+  if (pipeline) parts.push(pipeline);
   if (starts && trigger.kind === "message") parts.push(starts);
   parts.push(
     trigger.kind === "message"
