@@ -2,14 +2,14 @@ import type { OrgMessage } from "@swarm-board/core/types";
 import { describe, expect, it } from "vitest";
 import { asksToResume, cardsByLine, pushedIn } from "../src/chat-cards.ts";
 
-const msg = (seq: number, author: "you" | "secretary", body: string, refs: string[] = []): OrgMessage => ({
+const msg = (seq: number, author: "you" | "chief-of-staff", body: string, refs: string[] = []): OrgMessage => ({
   id: String(seq), orgId: "o", seq, author, body, refs, createdAt: new Date(seq * 1000).toISOString(),
 });
 
 describe("which tasks a conversation line gets a decision card for", () => {
   const line = (kind: "you" | "reply" | "report" | "card", refs: string[]) => ({ kind, refs });
 
-  it("puts each task's card under the latest secretary line that talks about it", () => {
+  it("puts each task's card under the latest Chief of Staff line that talks about it", () => {
     const lines = [line("reply", ["EX-1", "EX-2"]), line("you", []), line("reply", ["EX-1"])];
     expect(cardsByLine(lines)).toEqual([["EX-2"], [], ["EX-1"]]);
   });
@@ -25,7 +25,7 @@ describe("which tasks a conversation line gets a decision card for", () => {
 });
 
 describe("the tasks you cut in with", () => {
-  const talk = (said: string, refs: string[]) => [msg(1, "you", said), msg(2, "secretary", "下に出します", refs)];
+  const talk = (said: string, refs: string[]) => [msg(1, "you", said), msg(2, "chief-of-staff", "下に出します", refs)];
 
   it.each(["配布のやつ優先して処理したい", "EX-3 を先に見たい", "これを差し込みで", "優先度を上げて"])("takes the reply's tasks when you said %s", (said) => {
     expect(pushedIn(talk(said, ["EX-3"]), 0)).toEqual(["EX-3"]);

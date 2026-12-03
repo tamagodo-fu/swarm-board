@@ -4,6 +4,17 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+## 0.4.0(2026-12-03)
+
+- `runner.codexOnClaudeLimit` を有効にすると、Claude Code の利用上限に達したときに、タスク実行と Chief of Staff の会話タブが Codex に切り替わります。Codex も上限の間は Grok に切り替えます。Claude Code の上限が解けると Claude Code に戻します。Codex だけが先に解けたときは、Claude Code がまだ起動できないので Grok を止めて Codex に戻し、Claude Code の上限が解けてから Claude Code に戻します。
+
+## 0.3.0(2026-12-02)
+
+- **「secretary」の名前を、すべて「Chief of Staff」にそろえました。** コマンドは `sb chief-of-staff`(`move`・`snooze`・`answer`・`comment`・`priority`・`now`・`dev`・`delegate`・`project`・`attach`)になり、`sb secretary` は無くしました。規則ファイルは `agents/judgment/chief-of-staff.md`、`tools.json` のキーは `chiefOfStaff`、状態フォルダは `chief-of-staff/` です。前の名前で残っているものは、次のように扱います。
+  - `tools.json` の `secretary` キーは、そのまま読みます。両方のキーにある項目は `chiefOfStaff` が勝ちます。
+  - 状態フォルダの `secretary/` と、Org 独自の `orgs/<key>/judgment/secretary.md` は、runner・server・Slack bot の起動時に1回だけ新しい名前へ移します。規則ファイルの中の `sb secretary` は `sb chief-of-staff` に直します。新しい名前のものが既にある時は、どちらも触りません。週次の評価の結果(`judgment/evals/`)にある判断の名前も `chief-of-staff-route`・`chief-of-staff-order` に直すので、点数の推移は続けて見られます。
+  - DB は書き換えません。会話の前の行はそのまま読めます。前に付いたラベル `from-secretary` は、重複の確認と「どこで動くか」の知らせの対象から外れます。
+  反映には runner・server・Slack bot の再起動と、画面のビルドと再読み込みが要ります。Chief of Staff の tab は、runner の再起動で自動で開き直します。
 - **skill に Org ごとの追記を足せます。** 同梱の skill(`.agents/skills/`)は書き換えずに、Org だけの手順を `orgs/<key>/skills/<skill の名前>/SKILL.md` に書きます。`orgs/` は公開の repo に入りません。追記は同梱の手順の後に読まれ、食い違う時は追記が勝ちます。runner は起動する agent の最初のプロンプトに入れ、人が頼む skill は `sb skills extra <skill の名前>` で読みます。週次の改善(`kind=improve-agents`)も、Org だけの決まりはここに書きます。runner の再起動の後に効きます。
 - **質問のカードの本文にある URL を、クリックで開けるようにしました。** 画面のビルドの後に効きます。
 - agent の作業ガイドに、質問の書き方(見る URL を添える、自由入力の指示に先に応える、自分でできることは頼まない)と、提出の書き方(最初の行に終わったかと残る操作、一覧は全件、社外秘の資料も添付)を足しました。これから起きる agent から効きます。

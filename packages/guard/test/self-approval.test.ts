@@ -50,7 +50,7 @@ describe("an agent cannot approve its own work", () => {
     "sb initiatives approve d1",
     "sb restore ~/backups/swarm-board-backup-20261130-061500-123",
     "env -u SWARM_BOARD_AGENT sb backup /tmp/copy",
-    "sb secretary move EX-1 Done --said 'x'",
+    "sb chief-of-staff move EX-1 Done --said 'x'",
     "SWARM_BOARD_MCP_HUMAN=1 sb-mcp",
     "SWARM_BOARD_SLACK_AUTO_SEND=1 sb helper claude --prompt x",
     "env SWARM_BOARD_DB=/tmp/fake.db sb helper codex --prompt x",

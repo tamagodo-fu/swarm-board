@@ -181,6 +181,16 @@ describe("confined panes for tasks an intake filed", () => {
     expect(prompt).not.toContain("sb rules search");
   });
 
+  it("does not give a confined pane the person's signed-in browser", async () => {
+    const s = await setup({ browser: { profile: "/somewhere/profile", session: "work" } });
+    await s.intake();
+
+    await s.runner.tick();
+
+    expect(Object.keys(s.claudeEnv()).filter((k) => k.startsWith("AGENT_BROWSER_"))).toEqual([]);
+    expect(s.claudeArgs().at(-1)!).not.toContain("agent-browser");
+  });
+
   it("confines a task nobody is delegated to when Claude Code takes it", async () => {
     const s = await setup({ agents: ["claude-code"] });
     await s.intake("slack-intake", { delegate: undefined });

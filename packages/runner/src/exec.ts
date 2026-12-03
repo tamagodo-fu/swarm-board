@@ -6,11 +6,13 @@ export class CommandError extends Error {
   readonly bin: string;
   readonly code: number | null;
   readonly stderr: string;
-  constructor(bin: string, code: number | null, stderr: string) {
+  readonly stdout: string;
+  constructor(bin: string, code: number | null, stderr: string, stdout = "") {
     super(`${bin} exited ${code}: ${stderr.trim().slice(0, 500)}`);
     this.bin = bin;
     this.code = code;
     this.stderr = stderr;
+    this.stdout = stdout;
   }
 }
 
@@ -24,7 +26,7 @@ export function run(bin: string, args: string[], env: Env, opts: { cwd?: string;
       (err, stdout, stderr) => {
         if (err) {
           const code = typeof err.code === "number" ? err.code : null;
-          reject(new CommandError(bin, code, stderr || err.message));
+          reject(new CommandError(bin, code, stderr || err.message, stdout));
         } else resolve(stdout);
       },
     );

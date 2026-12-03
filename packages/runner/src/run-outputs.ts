@@ -27,7 +27,7 @@ export function lastAgentText(projectsDir: string, sessionId: string | null, sin
   if (!path) return null;
   const lines = readFileSync(path, "utf8").split("\n").reverse();
   for (const line of lines) {
-    let entry: { type?: string; timestamp?: string; message?: { content?: unknown } };
+    let entry: { type?: string; timestamp?: string; isApiErrorMessage?: boolean; message?: { content?: unknown } };
     try {
       entry = JSON.parse(line);
     } catch {
@@ -35,7 +35,7 @@ export function lastAgentText(projectsDir: string, sessionId: string | null, sin
     }
     // A resumed session also holds the earlier runs' words: those are not this run's.
     if (since && entry.timestamp && Date.parse(entry.timestamp) < Date.parse(since)) return null;
-    if (entry.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
+    if (entry.type !== "assistant" || entry.isApiErrorMessage || !Array.isArray(entry.message?.content)) continue;
     const text = (entry.message.content as Array<{ type?: string; text?: string }>)
       .filter((c) => c.type === "text" && c.text?.trim())
       .map((c) => c.text!)

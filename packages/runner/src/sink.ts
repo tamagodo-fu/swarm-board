@@ -4,10 +4,10 @@ import type { Task } from "@swarm-board/core";
 import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
-import { createSecretary, type SecretaryOptions } from "./secretary.ts";
+import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
 
 export type MessageTarget =
-  | { kind: "secretary" }
+  | { kind: "chief-of-staff" }
   | { kind: "task"; taskId: string; identifier: string; agent: string | null };
 
 export interface OutgoingMessage {
@@ -23,11 +23,11 @@ export interface OutgoingMessage {
 /** What became of a message. The server may show `notice` as a toast. */
 export interface SinkResult {
   /** "ask": the answer to the ask the agent waits on (nothing typed into its pane). */
-  delivered: "secretary" | "pane" | "ask" | "ledger" | "stopped";
+  delivered: "chief-of-staff" | "pane" | "ask" | "ledger" | "stopped";
   notice?: string;
 }
 
-export interface SinkOptions extends Omit<SecretaryOptions, "org" | "deliverToTask"> {
+export interface SinkOptions extends Omit<ChiefOfStaffOptions, "org" | "deliverToTask"> {
   env: Env;
   herdr?: Herdr;
 }
@@ -42,7 +42,7 @@ function latestPane(task: Task, runningOnly: boolean): string | null {
 export function createMessageSink(opts: SinkOptions) {
   const { store } = opts;
   const herdr = opts.herdr ?? createHerdr(opts.env);
-  const secretaries = new Map<string, ReturnType<typeof createSecretary>>();
+  const secretaries = new Map<string, ReturnType<typeof createChiefOfStaff>>();
 
   async function orgTask(orgId: string, taskId: string): Promise<Task> {
     const task = await store.getTask(taskId);
@@ -50,10 +50,10 @@ export function createMessageSink(opts: SinkOptions) {
     return task;
   }
 
-  function secretaryOf(orgId: string) {
+  function chiefOfStaffOf(orgId: string) {
     let s = secretaries.get(orgId);
     if (!s) {
-      s = createSecretary({
+      s = createChiefOfStaff({
         ...opts,
         org: orgId,
         deliverToTask: async (taskId, text) => {
@@ -68,10 +68,10 @@ export function createMessageSink(opts: SinkOptions) {
 
   return {
     async send(m: OutgoingMessage): Promise<SinkResult> {
-      if (m.to.kind === "secretary") {
-        // The server has already written the message to the org conversation; the secretary picks it up there.
-        if (m.kind === "say") await secretaryOf(m.orgId).catchUp({ model: m.model });
-        return { delivered: "secretary" };
+      if (m.to.kind === "chief-of-staff") {
+        // The server has already written the message to the org conversation; the Chief of Staff picks it up there.
+        if (m.kind === "say") await chiefOfStaffOf(m.orgId).catchUp({ model: m.model });
+        return { delivered: "chief-of-staff" };
       }
       const task = await orgTask(m.orgId, m.to.taskId);
       if (m.kind === "stop") {

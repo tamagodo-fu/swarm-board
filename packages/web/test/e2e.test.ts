@@ -128,29 +128,29 @@ describe("Inbox", () => {
     await expect.poll(currentRef).toContain(s.def1);
   });
 
-  it("sends the compose box to the secretary (POST /api/messages)", async () => {
+  it("sends the compose box to the Chief of Staff (POST /api/messages)", async () => {
     const page = await start();
     await current().waitFor();
 
     const box = page.getByRole("textbox", { name: "メッセージ" });
     await box.fill("EX-1 どうなってる?");
-    await box.press("Enter");
+    await box.press("Meta+Enter");
 
     await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).map((m) => m.body)).toEqual(["EX-1 どうなってる?"]);
     await expect.poll(() => page.locator(tid("you-line")).last().textContent()).toContain("EX-1 どうなってる?");
   });
 
-  it("shows the secretary's reply in the conversation, keeps it after a reload, and opens the task it points to", async () => {
+  it("shows the Chief of Staff's reply in the conversation, keeps it after a reload, and opens the task it points to", async () => {
     const page = await start();
     await current().waitFor();
     const box = page.getByRole("textbox", { name: "メッセージ" });
     await box.fill(`${s.def2} どうなってる?`);
-    await box.press("Enter");
+    await box.press("Meta+Enter");
     await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).length).toBe(1);
 
-    await h.store.addOrgMessage(s.orgId, { author: "secretary", body: "定義の下書きを待っています", refs: [s.def2] });
+    await h.store.addOrgMessage(s.orgId, { author: "chief-of-staff", body: "定義の下書きを待っています", refs: [s.def2] });
 
-    const reply = page.locator(tid("sec-line"), { hasText: "定義の下書きを待っています" });
+    const reply = page.locator(tid("chief-of-staff-line"), { hasText: "定義の下書きを待っています" });
     await reply.waitFor();
     await page.reload();
     await reply.waitFor();
@@ -393,17 +393,62 @@ describe("Board", () => {
     await page.getByText("止まっていた許可・質問への答えとして渡しました").first().waitFor();
   });
 
-  it("an instruction to an agent from the peek is sent to the task", async () => {
+  it("keeps a peek instruction on reload and discards it on switch, close, or a new turn", async () => {
+    const page = await start();
+    const other = await h.store.createTask(s.orgId, { title: "別のタスク", state: "Backlog" });
+    await go("board");
+    const first = page.locator(tid("card"), { hasText: "3 チームの試行" });
+    const second = page.locator(tid("card"), { hasText: other.title });
+    const detail = page.locator(tid("detail"));
+    const box = detail.getByRole("textbox", { name: "指示" });
+    await first.click();
+    await box.fill("このタスクだけの指示");
+    await page.reload();
+    await expect.poll(() => box.inputValue()).toBe("このタスクだけの指示");
+
+    await second.click();
+    await detail.getByRole("heading", { name: other.title }).waitFor();
+    expect(await box.inputValue()).toBe("");
+    await first.click();
+    await detail.getByRole("heading", { name: /3 チームの試行/ }).waitFor();
+    expect(await box.inputValue()).toBe("");
+
+    await box.fill("閉じたタスクへの指示");
+    await detail.getByRole("button", { name: "閉じる" }).click();
+    await detail.waitFor({ state: "hidden" });
+    await first.click();
+    expect(await box.inputValue()).toBe("");
+
+    await second.click();
+    await detail.getByRole("heading", { name: other.title }).waitFor();
+    await h.store.move(other.id, "Todo");
+    await lane("todo").locator(tid("card"), { hasText: other.title }).waitFor();
+    await box.fill("開始待ちのタスクへの指示");
+    await h.store.claimTask(other.id, { agent: "codex" });
+    await lane("doing").locator(tid("card"), { hasText: other.title }).waitFor();
+    expect(await box.inputValue()).toBe("");
+  });
+
+  it("retries a failed peek instruction and clears it after it is sent to the task", async () => {
     const page = await start();
     await go("board");
     const c = page.locator(tid("card"), { hasText: "3 チームの試行" }); // Backlog: does not wait on you
     const key = (await c.getAttribute("data-key"))!;
     await c.click();
     const detail = page.locator(tid("detail"));
-    await detail.getByRole("textbox", { name: "指示" }).fill("3 チームの返事を待たずに始めて");
+    const box = detail.getByRole("textbox", { name: "指示" });
+    await page.route("**/api/messages", (r) => r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "rejected", message: "指示を送れませんでした" }) }));
+    await box.fill("3 チームの返事を待たずに始めて");
+    await detail.locator(tid("say")).click();
+    await page.getByText("指示を送れませんでした").first().waitFor();
+    h.errors.splice(0, h.errors.length, ...h.errors.filter((e) => !e.includes("400")));
+    expect(await box.inputValue()).toBe("3 チームの返事を待たずに始めて");
+
+    await page.unroute("**/api/messages");
     await detail.locator(tid("say")).click();
 
     await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(key))!.id)).at(-1)!.body).toBe("3 チームの返事を待たずに始めて");
+    await expect.poll(() => box.inputValue()).toBe("");
   });
 });
 
@@ -543,11 +588,11 @@ describe("Initiatives", () => {
 });
 
 describe("weekly report and Pulse", () => {
-  const COS = { kind: "agent", name: "secretary" } as const;
+  const CHIEF_OF_STAFF = { kind: "agent", name: "chief-of-staff" } as const;
   const drafts = async () => {
-    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "onTrack", body: "事例集が進んだ" }, COS);
-    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-2", { health: "atRisk", body: "データがまだ" }, COS);
-    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR2-1", { health: "offTrack", body: "試行が止まった" }, COS);
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "onTrack", body: "事例集が進んだ" }, CHIEF_OF_STAFF);
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-2", { health: "atRisk", body: "データがまだ" }, CHIEF_OF_STAFF);
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR2-1", { health: "offTrack", body: "試行が止まった" }, CHIEF_OF_STAFF);
   };
 
   it("brings the week's drafts as one item: correct one, reject one, approve the rest together", async () => {
@@ -575,8 +620,8 @@ describe("weekly report and Pulse", () => {
 
   it("Pulse shows the week's numbers, each initiative's latest health, and the reports newest first", async () => {
     const page = await start();
-    await h.store.postInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "atRisk", body: "古い方" }, COS);
-    await h.store.postInitiativeUpdate(s.orgId, "example-company/KR1-2", { health: "onTrack", body: "新しい方" }, COS);
+    await h.store.postInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "atRisk", body: "古い方" }, CHIEF_OF_STAFF);
+    await h.store.postInitiativeUpdate(s.orgId, "example-company/KR1-2", { health: "onTrack", body: "新しい方" }, CHIEF_OF_STAFF);
     await go("pulse");
     await expect.poll(() => page.locator(tid("stat-done")).textContent()).toContain("2");
     await expect.poll(() => page.locator(tid("update")).count()).toBe(2);

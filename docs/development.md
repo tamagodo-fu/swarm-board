@@ -36,3 +36,13 @@ DB の形を変える時は、`migrations/` に次の番号の `.sql` を足し�
 ## commit
 
 `feat(runner): ...` のように、種類とパッケージを付けます。種類は feat・fix・refactor・docs・test・chore です。
+
+## リリース
+
+リリースは、版を上げる commit に `v` 付きのタグを付けて push すると、GitHub Actions(`.github/workflows/release.yml`)が GitHub の release を作ります。
+
+1. `CHANGELOG.md` の「未リリース」に、使う人が知る変更を書いておきます。
+2. `node scripts/release.ts bump <版>` を実行します。全パッケージの version・MCP の版・README のバッジを上げ、「未リリース」を新しい版の節に変えます。DB の表の形・設定・skill の名前が変わる時は minor、不具合の直しだけの時は patch です。
+3. 差分を確かめて commit し、main に入れます。
+4. `git tag v<版>` を付けて `git push origin v<版>` します。release の説明は、CHANGELOG のその版の節が使われます。
+

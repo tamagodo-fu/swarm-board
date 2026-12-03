@@ -197,7 +197,7 @@ describe("the weekly report", () => {
       const org = await s.createOrg({ key: "EX", name: "Example" });
       const i = await s.createInitiative(org.id, { name: "返信を速くする" });
       const body = ["今週は 2 件が完了しました。", "", "## 残り", ...Array.from({ length: 12 }, (_, n) => `- 残りの項目 ${n}`)].join("\n");
-      await s.draftInitiativeUpdate(org.id, i.key, { health: "onTrack", body }, { kind: "agent", name: "secretary" });
+      await s.draftInitiativeUpdate(org.id, i.key, { health: "onTrack", body }, { kind: "agent", name: "chief-of-staff" });
     });
     const report = h.page.locator(tid("report"));
     await report.waitFor();

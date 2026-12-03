@@ -1,7 +1,7 @@
 // Files the person hands over (a spreadsheet, a deck, a screenshot): on a task, for its agent to work from, kept in
 // <stateDir>/files/<task id>/, apart from the task's attachments (those are the sources a task was filed from,
 // and triage reads them as such); or with a line to the Chief of Staff, kept in
-// <stateDir>-chat-files/<org id>/<message id>/ (outside the state folder, where the secretary works, so that it can
+// <stateDir>-chat-files/<org id>/<message id>/ (outside the state folder, where the Chief of Staff works, so that it can
 // be let into its own org's folder only). Each folder's index.json keeps each file's name as it was given.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -139,7 +139,7 @@ export const listChatFiles = (stateDir: string, orgId: string, messageId: string
 export const readChatFile = (stateDir: string, orgId: string, messageId: string, name: string) =>
   MESSAGE_ID.test(messageId) ? readIn(join(chatOrgDir(stateDir, orgId), messageId), name) : null;
 
-/** The chat file at `path` (as the secretary was given it), or null for any path that is not one of this org's. */
+/** The chat file at `path` (as the Chief of Staff was given it), or null for any path that is not one of this org's. */
 export function chatFileAt(stateDir: string, orgId: string, path: string): { body: Buffer; file: TaskFile } | null {
   const [messageId, name, ...rest] = relative(chatOrgDir(stateDir, orgId), resolve(path)).split(sep);
   return messageId && name && !rest.length ? readChatFile(stateDir, orgId, messageId, name) : null;

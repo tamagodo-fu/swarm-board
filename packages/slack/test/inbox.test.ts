@@ -308,8 +308,8 @@ describe("one at a time, like the screen", () => {
     const { inbox, slack, stateDir, triage } = await setup();
     await triage("Aさんへの返信");
     await triage("Bさんへの返信");
-    mkdirSync(join(stateDir, "secretary"), { recursive: true });
-    writeFileSync(join(stateDir, "secretary", "EX.json"), JSON.stringify({ order: ["EX-2", "EX-1"] }));
+    mkdirSync(join(stateDir, "chief-of-staff"), { recursive: true });
+    writeFileSync(join(stateDir, "chief-of-staff", "EX.json"), JSON.stringify({ order: ["EX-2", "EX-1"] }));
 
     await inbox.sync();
 

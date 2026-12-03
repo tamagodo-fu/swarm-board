@@ -1,4 +1,4 @@
-// One-shot model calls for the secretary, through the claude CLI (subscription login, no API key, no SDK).
+// One-shot model calls for the Chief of Staff, through the claude CLI (subscription login, no API key, no SDK).
 // Never codex: its permission profiles can limit what it reads, but not which commands it runs (execpolicy has no
 // default deny, a PreToolUse hook that fails lets the call through; checked on 0.172.0), so it cannot be held to `access`.
 import { randomUUID } from "node:crypto";

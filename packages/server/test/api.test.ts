@@ -135,16 +135,16 @@ describe("board", () => {
 });
 
 describe("messages (compose box)", () => {
-  it("hands a message for the secretary to the sink", async () => {
+  it("hands a message for the Chief of Staff to the sink", async () => {
     await t.cleanup();
     const sent: unknown[] = [];
     t = await makeApp({ sink: { send: async (m) => void sent.push(m) } });
     await t.store.createOrg({ key: "EX", name: "Example" });
 
-    const res = await t.call("POST", "/api/messages", { org: "EX", to: "secretary", body: "EX-8 どうなってる?", model: "Fable 5.2" });
+    const res = await t.call("POST", "/api/messages", { org: "EX", to: "chief-of-staff", body: "EX-8 どうなってる?", model: "Fable 5.2" });
 
     expect(res.status).toBe(202);
-    expect(sent).toEqual([expect.objectContaining({ kind: "say", to: { kind: "secretary" }, body: "EX-8 どうなってる?", model: "Fable 5.2" })]);
+    expect(sent).toEqual([expect.objectContaining({ kind: "say", to: { kind: "chief-of-staff" }, body: "EX-8 どうなってる?", model: "Fable 5.2" })]);
   });
 
   it("sends straight to a task's agent and leaves it in the task history", async () => {
@@ -163,13 +163,27 @@ describe("messages (compose box)", () => {
     expect(events.at(-1)).toMatchObject({ type: "comment", body: "表は 3 列で", actor: { kind: "human" } });
   });
 
+  it("a message to a task On Hold puts it back to Todo so an agent picks it up; other states stay", async () => {
+    const ex = await t.store.createOrg({ key: "EX", name: "Example" });
+    const held = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF, state: "Backlog" });
+    const todo = await t.store.createTask(ex.id, { title: "B", attachments: SRC, definition: DEF, state: "Todo" });
+
+    await t.call("POST", "/api/messages", { org: "EX", to: held.identifier, body: "続けて" });
+    await t.call("POST", "/api/messages", { org: "EX", to: todo.identifier, body: "続けて" });
+
+    expect((await t.store.getTask(held.id))!.state.name).toBe("Todo");
+    const events = (await t.call("GET", `/api/tasks/${held.id}`)).body.events;
+    expect(events.map((e: { body: string }) => e.body)).toContain("続けて");
+    expect((await t.store.getTask(todo.id))!.state.name).toBe("Todo");
+  });
+
   it("rejects an empty message and a task from another org", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     const per = await t.store.createOrg({ key: "PER", name: "Personal" });
     const p = await t.store.createTask(per.id, { title: "P", attachments: SRC });
     void ex;
 
-    expect((await t.call("POST", "/api/messages", { org: "EX", to: "secretary", body: "  " })).status).toBe(400);
+    expect((await t.call("POST", "/api/messages", { org: "EX", to: "chief-of-staff", body: "  " })).status).toBe(400);
     expect((await t.call("POST", "/api/messages", { org: "EX", to: p.id, body: "x" })).status).toBe(400);
   });
 
@@ -220,19 +234,19 @@ describe("messages (compose box)", () => {
   });
 });
 
-describe("conversation with the secretary", () => {
-  it("keeps what you said to the secretary and the secretary's reply, with the tasks it points to", async () => {
+describe("conversation with the Chief of Staff", () => {
+  it("keeps what you said to the Chief of Staff and the Chief of Staff's reply, with the tasks it points to", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     await t.store.createTask(ex.id, { title: "A", attachments: SRC });
-    await t.call("POST", "/api/messages", { org: "EX", to: "secretary", body: "EX-1 どうなってる?" });
+    await t.call("POST", "/api/messages", { org: "EX", to: "chief-of-staff", body: "EX-1 どうなってる?" });
 
-    const reply = await t.call("POST", "/api/orgs/EX/conversation", { author: "secretary", body: "EX-1 は定義の下書き中です", refs: ["EX-1"] });
+    const reply = await t.call("POST", "/api/orgs/EX/conversation", { author: "chief-of-staff", body: "EX-1 は定義の下書き中です", refs: ["EX-1"] });
 
     expect(reply.status).toBe(201);
     const res = await t.call("GET", "/api/orgs/EX/conversation");
     expect(res.body.map((m: { author: string; body: string; refs: string[] }) => [m.author, m.body, m.refs])).toEqual([
       ["you", "EX-1 どうなってる?", []],
-      ["secretary", "EX-1 は定義の下書き中です", ["EX-1"]],
+      ["chief-of-staff", "EX-1 は定義の下書き中です", ["EX-1"]],
     ]);
     const after = await t.call("GET", `/api/orgs/EX/conversation?afterSeq=${res.body[0].seq}`);
     expect(after.body.map((m: { body: string }) => m.body)).toEqual(["EX-1 は定義の下書き中です"]);
@@ -250,10 +264,10 @@ describe("conversation with the secretary", () => {
     await t.store.createOrg({ key: "EX", name: "Example" });
     const post = (b: unknown) => t.call("POST", "/api/orgs/EX/conversation", b);
 
-    expect((await post({ author: "secretary", body: " " })).status).toBe(400);
+    expect((await post({ author: "chief-of-staff", body: " " })).status).toBe(400);
     expect((await post({ author: "boss", body: "hi" })).status).toBe(400);
-    expect((await post({ author: "secretary", body: "see", refs: ["EX-9"] })).status).toBe(400);
-    expect((await post({ author: "secretary", body: "see", refs: "EX-1" })).status).toBe(400);
+    expect((await post({ author: "chief-of-staff", body: "see", refs: ["EX-9"] })).status).toBe(400);
+    expect((await post({ author: "chief-of-staff", body: "see", refs: "EX-1" })).status).toBe(400);
     expect((await t.call("GET", "/api/orgs/EX/conversation?afterSeq=x")).status).toBe(400);
   });
 });
@@ -278,7 +292,7 @@ describe("pulse", () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     const i = await t.store.createInitiative(ex.id, { name: "A" });
     await t.store.postInitiativeUpdate(ex.id, i.key, { health: "onTrack", body: "first" }, { kind: "human", name: "you" });
-    await t.store.draftInitiativeUpdate(ex.id, i.key, { health: "atRisk", body: "not approved" }, { kind: "agent", name: "secretary" });
+    await t.store.draftInitiativeUpdate(ex.id, i.key, { health: "atRisk", body: "not approved" }, { kind: "agent", name: "chief-of-staff" });
     const mk = async (title: string) => {
       const x = await t.store.createTask(ex.id, { title, attachments: SRC, definition: DEF, state: "Todo" });
       await t.store.claimTask(x.id, { agent: "codex" });
@@ -321,7 +335,7 @@ describe("live changes (SSE)", () => {
     await t.store.createTask(ex.id, { title: "from the CLI", attachments: SRC });
     expect(await readUntil("event: change")).toContain("event: change");
 
-    await t.store.addOrgMessage(ex.id, { author: "secretary", body: "返事です" });
+    await t.store.addOrgMessage(ex.id, { author: "chief-of-staff", body: "返事です" });
     expect(await readUntil("event: change")).toContain("event: change");
 
     await t.store.importInitiatives(ex.id, INITIATIVES);

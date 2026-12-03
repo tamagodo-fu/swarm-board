@@ -12,8 +12,9 @@ import { orgSkillExtra } from "./skills.ts";
 import { defaultStateDir } from "./artifacts.ts";
 import { resolve } from "node:path";
 import type { SubmitClaim } from "./claims.ts";
-import { secretaryCommands, CALL_ENV } from "./secretary-acts.ts";
+import { chiefOfStaffCommands, CALL_ENV } from "./chief-of-staff-acts.ts";
 import { execFile } from "node:child_process";
+import { askAboutTask } from "./task-question.ts";
 import { HELPER_KINDS, startHelper, type HelperKind, type HerdrCall } from "./helper.ts";
 
 /** The herdr command, its reply parsed. */
@@ -374,7 +375,7 @@ export const COMMANDS: Record<string, Command> = {
   ...agentCommands,
   ...catalogCommands,
   ...initiativeCommands,
-  ...secretaryCommands,
+  ...chiefOfStaffCommands,
   ...reportCommands,
   ...backupCommands,
   "tasks list": {
@@ -477,6 +478,15 @@ export const COMMANDS: Record<string, Command> = {
     run: async (a) => {
       const r = await ops.undo(a.ctx);
       return { value: r, text: `undid ${r.undone.type}${r.task ? ` on ${r.task.identifier} (now ${r.task.state.name})` : ""}\n` };
+    },
+  },
+  "tasks ask": {
+    human: true,
+    usage: '<EX-8> "question" [--json]   (a task In Review: a copy of the agent\'s conversation answers; the task does not move)',
+    run: async (a) => {
+      const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      const r = await askAboutTask({ store: a.ctx.store, task: t, question: need(a, 1, "question"), stateDir: defaultStateDir(a.io.env), env: a.io.env });
+      return { value: r, text: `${r.answer}\n` };
     },
   },
   "tasks model": {

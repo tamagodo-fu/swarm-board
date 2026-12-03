@@ -51,23 +51,23 @@ describe("messages from the input box (POST /api/messages)", () => {
     expect(w.fakes.calls("herdr")).toEqual([]);
   });
 
-  it("hands a message for the secretary to the secretary, which can pass it on to an agent", async () => {
+  it("hands a message for the Chief of Staff to the Chief of Staff, which can pass it on to an agent", async () => {
     const w = await world();
     const t = await running(w);
     w.fakes.reply("claude", "-p", {
       stdout: JSON.stringify({
         type: "result",
-        session_id: "sec-1",
+        session_id: "chief-of-staff-1",
         result: JSON.stringify({ order: [], say: `${t.identifier} に渡しました`, route: { kind: "task", task: t.identifier } }),
       }),
     });
 
-    const out = await deliveryFor(w).send({ to: { kind: "secretary" }, text: "legal is Sato now" });
+    const out = await deliveryFor(w).send({ to: { kind: "chief-of-staff" }, text: "legal is Sato now" });
 
-    expect(out).toMatchObject({ delivered: "secretary", task: t.identifier, say: `${t.identifier} に渡しました` });
+    expect(out).toMatchObject({ delivered: "chief-of-staff", task: t.identifier, say: `${t.identifier} に渡しました` });
     expect((await w.store.listOrgMessages(w.org.id)).map((m) => [m.author, m.body])).toEqual([
       ["you", "legal is Sato now"],
-      ["secretary", `${t.identifier} に渡しました`],
+      ["chief-of-staff", `${t.identifier} に渡しました`],
     ]);
     const prompt = w.fakes.calls("herdr").find((c) => c.args[1] === "prompt");
     expect(prompt!.args).toEqual(["agent", "prompt", "w9:p1", "legal is Sato now"]);
@@ -77,7 +77,7 @@ describe("messages from the input box (POST /api/messages)", () => {
     const w = await world();
     const t = await running(w);
     w.fakes.reply("claude", "-p", {
-      stdout: JSON.stringify({ type: "result", session_id: "sec-1", result: JSON.stringify({ order: [], say: "了解" }) }),
+      stdout: JSON.stringify({ type: "result", session_id: "chief-of-staff-1", result: JSON.stringify({ order: [], say: "了解" }) }),
     });
     const sink = createMessageSink({ store: w.store, env: w.fakes.env, stateDir: `${w.fakes.root}/state` });
     const base = { id: "m1", orgId: w.org.id, createdAt: w.clock.now.toISOString() };
@@ -87,7 +87,7 @@ describe("messages from the input box (POST /api/messages)", () => {
     await sink.send({ ...base, kind: "say", to: toTask, body: "use the 11/12 thread", model: null });
     // The server writes the human's line to the conversation before handing it to the sink.
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "status?" });
-    await sink.send({ ...base, kind: "say", to: { kind: "secretary" }, body: "status?", model: "opus" });
+    await sink.send({ ...base, kind: "say", to: { kind: "chief-of-staff" }, body: "status?", model: "opus" });
     await sink.send({ ...base, kind: "stop", to: toTask, body: "", model: null });
 
     const herdr = w.fakes.calls("herdr").map((c) => c.args);
@@ -95,11 +95,11 @@ describe("messages from the input box (POST /api/messages)", () => {
     expect(herdr).toContainEqual(["agent", "send-keys", "w9:p1", "esc"]);
     // The server already wrote the human's message to the task history.
     expect((await w.store.listEvents(t.id)).filter((e) => e.type === "comment")).toHaveLength(commentsBefore);
-    const secretary = () => w.fakes.calls("claude").filter((c) => c.args[0] === "-p");
-    const [asked] = secretary();
+    const chiefOfStaff = () => w.fakes.calls("claude").filter((c) => c.args[0] === "-p");
+    const [asked] = chiefOfStaff();
     expect(asked!.args).toEqual(expect.arrayContaining(["--model", "opus"]));
     expect(asked!.args.at(-1)).toContain("The human says:\nstatus?");
-    expect(secretary()).toHaveLength(1);
+    expect(chiefOfStaff()).toHaveLength(1);
   });
 
   // EX-122: the agent sat on a permission prompt (guard's PreToolUse); text typed into its pane was never read.

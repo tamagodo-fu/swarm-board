@@ -3,7 +3,7 @@ import { initiativesOf, progressOf, tasksIn } from "../src/initiatives.ts";
 import { backends, fakeClock } from "./support/backends.ts";
 
 const HUMAN = { kind: "human", name: "you" } as const;
-const COS = { kind: "agent", name: "secretary" } as const;
+const CHIEF_OF_STAFF = { kind: "agent", name: "chief-of-staff" } as const;
 
 describe.each(backends)("initiatives ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
@@ -68,23 +68,23 @@ describe.each(backends)("initiatives ($name)", (b) => {
   it_("keeps every week's draft until the person approves, edits or rejects each one", async () => {
     const { s, org, clock } = await setup();
     const a = await s.createInitiative(org, { name: "A" });
-    const week1 = await s.draftInitiativeUpdate(org, a.key, { health: "onTrack", body: "week 1" }, COS);
+    const week1 = await s.draftInitiativeUpdate(org, a.key, { health: "onTrack", body: "week 1" }, CHIEF_OF_STAFF);
     clock.advance(7 * 86400_000);
-    const week2 = await s.draftInitiativeUpdate(org, a.key, { health: "atRisk", body: "week 2" }, COS);
+    const week2 = await s.draftInitiativeUpdate(org, a.key, { health: "atRisk", body: "week 2" }, CHIEF_OF_STAFF);
     expect((await s.listInitiativeDrafts(org)).map((d) => d.body)).toEqual(["week 1", "week 2"]);
     expect(await s.listInitiativeUpdates(org, a.key)).toEqual([]);
     expect((await s.getInitiative(org, a.key))!.health).toBeNull();
 
     clock.advance(60_000);
     const posted = await s.approveInitiativeDraft(week2.id, { health: "offTrack", body: "fixed by you" });
-    expect(posted).toMatchObject({ state: "posted", health: "offTrack", body: "fixed by you", author: COS, postedAt: clock.iso() });
+    expect(posted).toMatchObject({ state: "posted", health: "offTrack", body: "fixed by you", author: CHIEF_OF_STAFF, postedAt: clock.iso() });
     // approving an older week afterwards adds to the history without taking over the latest health
     await s.approveInitiativeDraft(week1.id);
     expect((await s.listInitiativeUpdates(org, a.key)).map((u) => u.body)).toEqual(["fixed by you", "week 1"]);
     expect((await s.getInitiative(org, a.key))!.health).toBe("offTrack");
     expect(await s.listInitiativeDrafts(org)).toEqual([]);
 
-    const next = await s.draftInitiativeUpdate(org, a.key, { health: "onTrack", body: "nope" }, COS);
+    const next = await s.draftInitiativeUpdate(org, a.key, { health: "onTrack", body: "nope" }, CHIEF_OF_STAFF);
     await s.rejectInitiativeDraft(next.id, " too vague ");
     expect(await s.getInitiativeUpdate(next.id)).toMatchObject({ state: "rejected", comment: "too vague" });
     expect(await s.getInitiativeUpdate(week2.id)).toMatchObject({ state: "posted", comment: null });
@@ -130,7 +130,7 @@ describe.each(backends)("initiatives ($name)", (b) => {
     const { s, org } = await setup();
     await s.importInitiatives(org, [{ key: "team/KR1", name: "KR1" }]);
     await expect(s.updateInitiative(org, "team/KR1", { name: "x" })).rejects.toMatchObject({ code: "validation" });
-    const d = await s.draftInitiativeUpdate(org, "team/KR1", { health: "atRisk", body: "from the board" }, COS);
+    const d = await s.draftInitiativeUpdate(org, "team/KR1", { health: "atRisk", body: "from the board" }, CHIEF_OF_STAFF);
     await s.approveInitiativeDraft(d.id);
     expect((await s.getInitiative(org, "team/KR1"))!).toMatchObject({ status: null, health: null, latestUpdate: { health: "atRisk", body: "from the board" } });
   });

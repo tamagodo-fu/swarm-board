@@ -1,4 +1,4 @@
-// Org-wide reads and writes that are not about one task: the change counter and the secretary's conversation.
+// Org-wide reads and writes that are not about one task: the change counter and the Chief of Staff's conversation.
 // The conversation is kept as events with no task (type "org_message"), so it shares the org's event numbers.
 import type { Row } from "../db/sql.ts";
 import { fail } from "../errors.ts";
@@ -7,8 +7,8 @@ import { appendEvent, type Ctx, fromJson, YOU } from "./context.ts";
 
 type R = Row & Record<string, any>;
 
-const SECRETARY: Actor = { kind: "agent", name: "secretary" };
-const actorOf = (a: OrgMessageAuthor): Actor => (a === "you" ? YOU : SECRETARY);
+const CHIEF_OF_STAFF: Actor = { kind: "agent", name: "chief-of-staff" };
+const actorOf = (a: OrgMessageAuthor): Actor => (a === "you" ? YOU : CHIEF_OF_STAFF);
 
 const toMessage = (r: R): OrgMessage => {
   const data = fromJson<{ refs?: string[]; card?: ShownCard }>(r.data, {});
@@ -16,7 +16,7 @@ const toMessage = (r: R): OrgMessage => {
     id: r.id,
     orgId: r.org_id,
     seq: Number(r.seq),
-    author: r.actor_kind === "human" ? "you" : "secretary",
+    author: r.actor_kind === "human" ? "you" : "chief-of-staff",
     body: r.body,
     refs: data.refs ?? [],
     ...(data.card ? { card: data.card } : {}),
@@ -33,7 +33,7 @@ export function orgApi(ctx: Ctx) {
     },
 
     async addOrgMessage(orgId: string, i: OrgMessageInput): Promise<OrgMessage> {
-      if (i.author !== "you" && i.author !== "secretary") fail("validation", "author must be you or secretary");
+      if (i.author !== "you" && i.author !== "chief-of-staff") fail("validation", "author must be you or chief-of-staff");
       if (!i.body?.trim()) fail("validation", "the message is empty");
       return db.transaction(async (tx) => {
         const refs = i.refs ?? [];

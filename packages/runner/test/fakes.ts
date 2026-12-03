@@ -143,7 +143,7 @@ const bin = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const dir = path.dirname(process.argv[1]);
 const env = {};
-for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_ORG", "SWARM_BOARD_SECRETARY_CALL", "ANTHROPIC_API_KEY", "MCP_CONNECTION_NONBLOCKING"]) env[k] = process.env[k];
+for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_ORG", "SWARM_BOARD_CHIEF_OF_STAFF_CALL", "ANTHROPIC_API_KEY", "MCP_CONNECTION_NONBLOCKING"]) env[k] = process.env[k];
 const call = { bin, args, env };
 const mcpAt = args.indexOf("--mcp-config");
 if (mcpAt >= 0) {
@@ -181,7 +181,7 @@ if (!hit && bin === "herdr") {
     const w = JSON.parse(fs.readFileSync(path.join(dir, "herdr-world.json"), "utf8"));
     const tab = w.tabs.find((t) => t.tab_id === tabOfPane(args[2]));
     if (!tab) { process.stderr.write(JSON.stringify({ error: { code: "pane_not_found" } })); process.exit(1); }
-    // A pane keeps a never-ending command (the secretary's tail -F) running on its own; the fake only records it.
+    // A pane keeps a never-ending command (the Chief of Staff's tail -F) running on its own; the fake only records it.
     if (!/^tail /.test(args[3] || "")) require("node:child_process").spawnSync("/bin/sh", ["-c", args.slice(3).join(" ")], { env: { ...process.env, ...tab.env }, stdio: "ignore" });
     process.exit(0);
   }
@@ -190,7 +190,7 @@ if (!hit && bin === "herdr") {
   (out.error ? process.stderr : process.stdout).write(JSON.stringify(out));
   process.exit(out.error ? 1 : 0);
 }
-// A reply may first run a command, as the model's tool call would (e.g. the secretary's sb).
+// A reply may first run a command, as the model's tool call would (e.g. the Chief of Staff's sb).
 if (hit && hit.run) require("node:child_process").spawnSync("/bin/sh", ["-c", hit.run], { env: process.env, stdio: "ignore" });
 if (hit && hit.stdout) process.stdout.write(hit.stdout);
 process.exit(hit && hit.exitCode ? hit.exitCode : 0);
@@ -203,7 +203,7 @@ const DEFAULT_REPLIES: Record<string, Array<{ prefix: string; stdout?: string; e
     {
       prefix: "-p",
       // Like the real claude -p --output-format json: an array of messages ending with the result.
-      stdout: JSON.stringify([{ type: "system", subtype: "init", session_id: "sec-session-1" }, { type: "result", session_id: "sec-session-1", result: '{"order":[],"say":""}' }]),
+      stdout: JSON.stringify([{ type: "system", subtype: "init", session_id: "chief-of-staff-session-1" }, { type: "result", session_id: "chief-of-staff-session-1", result: '{"order":[],"say":""}' }]),
     },
   ],
   codex: [],

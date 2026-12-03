@@ -1,6 +1,6 @@
 // Inbox (table-inbox): the conversation on the left, the list of what waits on you on the right.
 // A task picked in the list puts its card into the conversation.
-// The secretary shows one item at a time (the current one), with the conversation and the compose box under it.
+// The Chief of Staff shows one item at a time (the current one), with the conversation and the compose box under it.
 // Once you decide something, or ask for the flow again, the current item moves to the end of the conversation.
 import type { InboxItem, Task } from "@swarm-board/core/types";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -137,7 +137,7 @@ const RECENT = 4;
 
 type FeedLine = Omit<ChatLine, "kind"> & { kind: ChatLine["kind"] | "done" | "card"; seq?: number; task?: string; haste?: boolean };
 
-const SESSION_KIND: Record<LogEntry["w"], FeedLine["kind"]> = { you: "you", sec: "reply", done: "done", card: "card" };
+const SESSION_KIND: Record<LogEntry["w"], FeedLine["kind"]> = { you: "you", "chief-of-staff": "reply", done: "done", card: "card" };
 
 /**
  * The saved conversation and this session's lines in the order they happened, split where the chat starts:
@@ -181,10 +181,10 @@ function Note({ children, testid }: { children: ReactNode; testid: string }) {
 }
 
 const STATUS = { sending: "sending", failed: "error" } as const;
-/** Your bubbles stand apart from the secretary's (gray), as in a messenger. */
+/** Your bubbles stand apart from the Chief of Staff's (gray), as in a messenger. */
 const MINE = { background: "#0a7cff", color: "#ffffff" } as const;
 
-/** Yours and the secretary's replies are bubbles; a report of a ledger change is a notice in between. */
+/** Yours and the Chief of Staff's replies are bubbles; a report of a ledger change is a notice in between. */
 function Line({ e, now }: { e: FeedLine; now: string }) {
   if (e.kind === "card") return null; // the card under it says it all
   if (e.kind === "you")
@@ -194,7 +194,7 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
         {e.files?.length ? <LineFiles message={e.message} files={e.files} /> : null}
         <ChatMessageMetadata timestamp={stampJst(e.at)} status={e.sending ? STATUS[e.sending] : undefined} />
         {e.sending === "failed" ? <Note testid="send-failed">送れませんでした。もう一度送ってください</Note> : null}
-        {timedOut(e as ChatLine, now) ? <Note testid="sec-failed">Chief of Staff から 5 分たっても返事がありません。返事を書けなかったようです。もう一度送ってください</Note> : null}
+        {timedOut(e as ChatLine, now) ? <Note testid="chief-of-staff-failed">Chief of Staff から 5 分たっても返事がありません。返事を書けなかったようです。もう一度送ってください</Note> : null}
       </ChatMessage>
     );
   if (e.kind === "done")
@@ -215,7 +215,7 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
       </ChatSystemMessage>
     );
   return (
-    <ChatMessage sender="assistant" name="Chief of Staff" {...tid("sec-line")}>
+    <ChatMessage sender="assistant" name="Chief of Staff" {...tid("chief-of-staff-line")}>
       <ChatMessageBubble>
         <VStack gap={1}>
           {e.refs.length ? <Refs refs={e.refs} /> : null}
@@ -229,7 +229,7 @@ function Line({ e, now }: { e: FeedLine; now: string }) {
 
 function Waiting() {
   return (
-    <ChatMessage sender="assistant" name="Chief of Staff" {...tid("sec-waiting")}>
+    <ChatMessage sender="assistant" name="Chief of Staff" {...tid("chief-of-staff-waiting")}>
       <ChatMessageBubble variant="ghost">
         <HStack gap={2} vAlign="center">
           <Spinner size="sm" />
@@ -311,12 +311,12 @@ function Conversation() {
           </VStack>
         </LayoutContent>
       }
-      footer={<LayoutFooter hasDivider><Compose /></LayoutFooter>}
+      footer={<LayoutFooter hasDivider><Compose key={S.inboxTurn} scope={S.inboxTurn} /></LayoutFooter>}
     />
   );
 }
 
-/** The chat is the Inbox: the secretary brings one item at a time into the conversation, you answer and move on. */
+/** The chat is the Inbox: the Chief of Staff brings one item at a time into the conversation, you answer and move on. */
 export function InboxView() {
   const pane = useResizable({ defaultSize: 400, minSize: 320 });
   return (

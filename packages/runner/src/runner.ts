@@ -3,13 +3,13 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
-import { ERRAND_LABEL, FROM_SECRETARY_LABEL, listTaskFiles, writeRunVars, resumeOrFresh, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import { ERRAND_LABEL, FROM_CHIEF_OF_STAFF_LABEL, listTaskFiles, writeRunVars, resumeOrFresh, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
 import { writeClaudeSettings } from "./hooks-settings.ts";
 import { relayLateAnswers } from "./late-answers.ts";
-import { heldUntil } from "./model-limits.ts";
+import { claudeWorkersHeld, heldUntil } from "./model-limits.ts";
 import { choosePaneModel, launchedLine, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
 import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from "./pane-watch.ts";
 import { paneCommand, splitSecrets } from "./pane-secrets.ts";
@@ -21,8 +21,8 @@ import { handoverLines } from "./handover-prompt.ts";
 import { recordFallbacks, recordSession, resumableSession } from "./resume.ts";
 import { resumePrompt } from "./resume-prompt.ts";
 import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission, sendWithdrawn } from "./prompt.ts";
-import { ensureSecretaryTab } from "./secretary-window.ts";
-import { closeEarlierTabs, closeFinishedTabs, forgetTab, rememberTab, tabOfRun } from "./tabs.ts";
+import { ensureChiefOfStaffTab } from "./chief-of-staff-window.ts";
+import { closeEarlierTabs, closeFinishedTabs, forgetTab, hasTab, rememberTab, tabOfRun } from "./tabs.ts";
 import { createProjectChooser } from "./project-choice.ts";
 import { choreDir, DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdir.ts";
 import { ensureWorktree, removeDoneWorktrees } from "./worktree.ts";
@@ -30,8 +30,8 @@ import type { OrgConfig } from "./org-config.ts";
 import { confinedLaunch, fromIntake, removeClosedPanes } from "./sandbox.ts";
 
 export interface RunnerOptions {
-  /** Keep the secretary's chat tab in the swarm-board workspace (the resident runner turns it on). */
-  secretaryTab?: boolean;
+  /** Keep the Chief of Staff's chat tab in the swarm-board workspace (the resident runner turns it on). */
+  chiefOfStaffTab?: boolean;
   store: Store;
   /** Org id or key. */
   org: string;
@@ -63,10 +63,14 @@ export interface RunnerOptions {
   projects?: OrgConfig["projects"];
   /** tools.json `sandbox`. */
   sandbox?: OrgConfig["sandbox"];
+  /** tools.json `browser`. */
+  browser?: OrgConfig["browser"];
   /** The OS the panes run on. Default: this process's. */
   platform?: string;
   /** Default assignment order when a task has no delegate. */
   agents?: readonly string[];
+  /** While Claude Code is usage-limited, start eligible tasks on Codex, then on Grok. Return along that chain as each limit lifts. */
+  codexOnClaudeLimit?: boolean;
   /** Max tasks running at once in this org. Default 4. */
   maxConcurrent?: number;
   herdr?: Herdr;
@@ -128,6 +132,27 @@ export function ensureSbShim(stateDir: string, nodeBin = process.execPath): stri
 
 const WORKSPACE = "swarm-board";
 
+/** agent-browser's variables for a pane that may drive the person's signed-in browser. Page text comes fenced, as data.
+ * With `playwrightProfile`, playwright-cli's too: its snapshots and recordings go to `<stateDir>/browser-output/<task>`
+ * (owner-only), not the worktree it runs in. */
+function browserOf(cfg: OrgConfig["browser"], home: string, stateDir: string, task: Task): { session: string; playwright: boolean; vars: Record<string, string> } | undefined {
+  if (!cfg?.profile) return undefined;
+  const session = cfg.session || "swarm-board";
+  const expand = (p: string) => p.replace(/^~(?=\/)/, home);
+  const vars: Record<string, string> = { AGENT_BROWSER_SESSION: session, AGENT_BROWSER_PROFILE: expand(cfg.profile), AGENT_BROWSER_CONTENT_BOUNDARIES: "1" };
+  if (cfg.playwrightProfile) {
+    const output = join(stateDir, "browser-output");
+    mkdirSync(output, { recursive: true, mode: 0o700 });
+    chmodSync(output, 0o700);
+    Object.assign(vars, {
+      PLAYWRIGHT_CLI_SESSION: session,
+      PLAYWRIGHT_MCP_USER_DATA_DIR: expand(cfg.playwrightProfile),
+      PLAYWRIGHT_MCP_OUTPUT_DIR: join(output, task.identifier.toLowerCase()),
+    });
+  }
+  return { session, playwright: !!cfg.playwrightProfile, vars };
+}
+
 export function createRunner(opts: RunnerOptions) {
   const { store, env } = opts;
   const herdr = opts.herdr ?? createHerdr(env);
@@ -171,7 +196,7 @@ export function createRunner(opts: RunnerOptions) {
     return counts;
   }
 
-  /** What runs and what waits, for the screen, Slack and the secretary (`<stateDir>/queue/<org>.json`). */
+  /** What runs and what waits, for the screen, Slack and the Chief of Staff (`<stateDir>/queue/<org>.json`). */
   async function writeQueue(org: Org, skipped: TickReport["skipped"], line: Task[]): Promise<void> {
     const running: QueueRun[] = (await slotHolders(org.id)).map((t) => {
       const run = t.runs.find((r) => r.id === t.lease!.runId);
@@ -206,35 +231,38 @@ export function createRunner(opts: RunnerOptions) {
     return vars;
   }
 
-  /** The secretary's tab is looked after once per runner process, and again after herdr could not be reached (it
+  /** The Chief of Staff's tab is looked after once per runner process, and again after herdr could not be reached (it
    * restarted, or the Mac did): a restart finds the open chat and leaves it, and a tab the human closed comes back
    * only then. */
   // The chat is Claude Code: an org that runs only other agents (codex only, say) gets no chat tab.
-  const noSecretaryTab = !opts.secretaryTab || !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code");
-  let secretaryChecked = noSecretaryTab;
+  const noChiefOfStaffTab = !opts.chiefOfStaffTab || !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code");
+  let chiefOfStaffChecked = noChiefOfStaffTab;
 
-  async function keepSecretaryTab(org: Org, workspace?: string): Promise<void> {
-    if (noSecretaryTab) return;
+  async function keepChiefOfStaffTab(org: Org, workspace?: string): Promise<void> {
+    if (noChiefOfStaffTab) return;
     let ws = workspace;
     // Asked on every tick, so that a herdr that stopped is noticed even while the tab was already looked after.
     if (!ws) {
       try {
         ws = (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE)?.workspace;
       } catch (err) {
-        secretaryChecked = false; // herdr is not running: look again once it is back
+        chiefOfStaffChecked = false; // herdr is not running: look again once it is back
         throw err;
       }
     }
-    if (secretaryChecked || !ws) return; // !ws: made with the first task's tab
-    secretaryChecked = true;
+    if (!ws || (chiefOfStaffChecked && !opts.codexOnClaudeLimit)) return;
+    const fallback = opts.codexOnClaudeLimit ? { store, now: now(), onlyOnLimit: chiefOfStaffChecked } : undefined;
+    chiefOfStaffChecked = true;
     try {
-      await ensureSecretaryTab(herdr, { workspace: ws, org, stateDir: opts.stateDir, env, vars: orgVars(org), projectRoots: opts.projectRoots });
+      const opened = await ensureChiefOfStaffTab(herdr, { workspace: ws, org, stateDir: opts.stateDir, env, vars: orgVars(org), projectRoots: opts.projectRoots, fallback });
+      if (opened?.provider === "codex") alert("chief of staff: Claude Code reached its usage limit, switched chat to Codex");
+      if (opened?.provider === "grok") alert("chief of staff: Claude Code and Codex reached their usage limits, switched chat to Grok");
     } catch (err) {
-      alert(`could not open the secretary's tab: ${err instanceof Error ? err.message : String(err)}`);
+      alert(`could not open the Chief of Staff's tab: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  /** A tab named after the task, in the one `swarm-board` workspace (made if missing, with a tab that shows the secretary). */
+  /** A tab named after the task, in the one `swarm-board` workspace (made if missing, with a tab that shows the Chief of Staff). */
   async function openTab(task: Task, cwd: string, vars: Record<string, string>): Promise<HerdrPlace> {
     const existing = (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE);
     if (existing) return herdr.createTab({ workspace: existing.workspace, cwd, label: task.identifier, env: vars });
@@ -243,23 +271,26 @@ export function createRunner(opts: RunnerOptions) {
     return place;
   }
 
-  /** The human asked the secretary for it: say in the conversation where its agent started. */
+  /** The human asked the Chief of Staff for it: say in the conversation where its agent started. */
   async function sayWhereItRuns(org: Org, task: Task, s: Started): Promise<void> {
     const [who, done] = task.labels.includes(ERRAND_LABEL) ? ["worker", "終わる"] : ["dev", "直し終わる"];
     const body = `${task.identifier} の ${who} を起こしました(herdr の workspace ${WORKSPACE} の tab「${task.identifier}」、${s.tab})。${done}と Inbox にレビュー待ちで届きます。`;
-    await store.addOrgMessage(org.id, { author: "secretary", body, refs: [task.identifier] }).catch((err: unknown) => {
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body, refs: [task.identifier] }).catch((err: unknown) => {
       alert(`${task.identifier}: could not say where its agent started: ${err instanceof Error ? err.message : String(err)}`);
     });
   }
 
-  async function start(org: Org, task: Task, agent: string, dir: string, model: PaneModelChoice | null, confined = false): Promise<Started> {
-    const claim: ClaimResult = await store.claimTask(task.id, { agent });
+  async function start(org: Org, task: Task, agent: string, dir: string, model: PaneModelChoice | null, confined: boolean, defaultDelegate: string): Promise<Started> {
+    const claim: ClaimResult = await store.claimTask(task.id, { agent, defaultDelegate });
     let place: HerdrPlace | null = null;
     const varsFile = join(opts.stateDir, "launch", `${claim.run.id}.vars.sh`);
     try {
       const vars: Record<string, string> = { ...orgVars(org), SWARM_BOARD_TASK: task.id, SWARM_BOARD_RUN: claim.run.id, SWARM_BOARD_AGENT: agent };
       if (opts.slackAutoSend) vars.SWARM_BOARD_SLACK_AUTO_SEND = "1";
       if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
+      // Text other people wrote (an intake's) never gets the person's signed-in browser, confined or not.
+      const browser = opts.browser && !confined && !(await fromIntake(store, task)) ? browserOf(opts.browser, home, opts.stateDir, task) : undefined;
+      if (browser) Object.assign(vars, browser.vars);
       const { open, secret } = splitSecrets(vars);
       writeRunVars(opts.stateDir, claim.run.id, open, secret);
       await closeEarlierTabs(herdr, opts.stateDir, task, alert);
@@ -302,6 +333,8 @@ export function createRunner(opts: RunnerOptions) {
         slackReplies: slackRepliesSinceSubmission(events),
         confined,
         files,
+        browserSession: browser?.session,
+        playwrightCli: browser?.playwright,
       });
       const paneLaunch = (): { command: string; sessionId: string | null; freshSessionId?: string | null } => {
         const input = { claudeSettings: writeClaudeSettings(join(opts.stateDir, "claude-settings.json")), vars: open, model: model?.model, effort: model?.effort };
@@ -325,7 +358,7 @@ export function createRunner(opts: RunnerOptions) {
       mkdirSync(join(opts.stateDir, "launch"), { recursive: true });
       writeFileSync(script, `${launch.command}\n`, { mode: 0o700 });
       await herdr.runInPane(place.pane, paneCommand(script, secret, varsFile));
-      await keepSecretaryTab(org, place.workspace);
+      await keepChiefOfStaffTab(org, place.workspace);
       return { task: task.identifier, agent, ...place, sessionId: launch.sessionId };
     } catch (err) {
       rmSync(varsFile, { force: true });
@@ -349,6 +382,32 @@ export function createRunner(opts: RunnerOptions) {
     return free.note ? { ...choice, model: free.model as PaneModel, reason: `${choice.reason}。${free.note}` } : choice;
   }
 
+  /** Codex while Claude is held, else Grok. Intake stays on Claude. Null: skip for the limit. */
+  function limitStandIn(preferred: string, held: boolean, intake: boolean): "codex" | "grok" | null {
+    if (!held || preferred !== "claude-code" || intake || opts.codexOnClaudeLimit !== true) return null;
+    if (!heldUntil(opts.stateDir, "codex", now())) return "codex";
+    if (!heldUntil(opts.stateDir, "grok", now())) return "grok";
+    return null;
+  }
+
+  /** Stop a Codex or Grok pane that is only covering for Claude, once a better agent in that chain is free. */
+  async function releaseStandIns(orgId: string): Promise<void> {
+    if (opts.codexOnClaudeLimit !== true) return;
+    const claudeFree = !claudeWorkersHeld(opts.stateDir, now());
+    const codexFree = !heldUntil(opts.stateDir, "codex", now());
+    for (const task of await store.listTasks(orgId, { states: ["In Progress"] })) {
+      const agent = task.lease?.agent;
+      if (task.delegate !== "claude-code" || (agent !== "codex" && agent !== "grok")) continue;
+      const backToClaude = claudeFree;
+      const backToCodex = agent === "grok" && codexFree && !claudeFree;
+      if (!backToClaude && !backToCodex) continue;
+      const comment = backToClaude
+        ? "runner が止めて Todo に戻しました: Claude Code の利用上限が解けたので、Claude Code で起こし直します。"
+        : "runner が止めて Todo に戻しました: Codex の利用上限が解けたので、Grok を止めて Codex で起こし直します。Claude Code の上限が解けたら Claude Code に戻します。";
+      await store.stop(task.id, { comment, actor: RUNNER }).catch(() => undefined);
+    }
+  }
+
   async function tick(): Promise<TickReport> {
     const org = await resolveOrg();
     const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], relayed: [], talk: [], outputs: [], closed: [], started: [], skipped: [] };
@@ -365,6 +424,7 @@ export function createRunner(opts: RunnerOptions) {
       return [];
     });
     report.outputs = await recordRunOutputs(store, org.id, { claudeProjectsDir: join(home, ".claude", "projects"), now: now() });
+    await releaseStandIns(org.id);
     report.closed = await closeFinishedTabs(store, herdr, opts.stateDir, org.id, alert);
     removeClosedPanes(opts.stateDir);
     await removeDoneWorktrees(store, env, opts.stateDir, org.id).catch((err: unknown) => {
@@ -374,7 +434,7 @@ export function createRunner(opts: RunnerOptions) {
       alert("ANTHROPIC_API_KEY is set: agents would bill the API instead of the subscription. Not starting anything.");
       return { ...report, stopped: "anthropic_api_key" };
     }
-    await keepSecretaryTab(org);
+    await keepChiefOfStaffTab(org);
     const counts = countByAgent(await slotHolders(org.id));
     let running = [...counts.values()].reduce((a, b) => a + b, 0);
     const line = byUrgency((await store.listClaimable(org.id)).filter((t) => !isSplitParent(t)));
@@ -397,20 +457,23 @@ export function createRunner(opts: RunnerOptions) {
         report.skipped.push({ task: task.identifier, reason: "launch_failed" });
         continue;
       }
-      const agent = intake && !task.delegate ? "claude-code" : pickAgent(task, counts);
-      const model = await modelFor(task, agent);
-      if (model === "held") {
+      const preferred = intake && !task.delegate ? "claude-code" : pickAgent(task, counts);
+      const model = await modelFor(task, preferred);
+      const standIn = limitStandIn(preferred, model === "held", intake);
+      if (model === "held" && !standIn) {
         report.skipped.push({ task: task.identifier, reason: "model_limit" });
         continue;
       }
+      const agent = standIn ?? preferred;
       try {
+        if (standIn && hasTab(opts.stateDir, task.id)) throw new Error("waiting for the previous task tab to close");
         // An errand is not work on a repository: judging one would only delay it (and could bring in a worktree).
         const ready = errand ? task : await withProject(org, task);
         const cwd = projectDir(home, ready.project, opts.projectRoots) ?? choreDir(home, ready.identifier, opts.projectRoots);
-        const started = await start(org, ready, agent, cwd, model, intake && agent === "claude-code");
+        const started = await start(org, ready, agent, cwd, model === "held" ? null : model, intake && agent === "claude-code", preferred);
         report.started.push(started);
         // 「今すぐ」 is still on it only at its first start (used up below).
-        if ((errand || task.labels.includes(FROM_SECRETARY_LABEL)) && task.labels.includes(NOW_LABEL)) await sayWhereItRuns(org, task, started);
+        if ((errand || task.labels.includes(FROM_CHIEF_OF_STAFF_LABEL)) && task.labels.includes(NOW_LABEL)) await sayWhereItRuns(org, task, started);
         // The mark is used up: a later send-back does not jump the line again.
         if (task.labels.includes(NOW_LABEL)) await store.updateTask(task.id, { labels: task.labels.filter((l) => l !== NOW_LABEL) }, RUNNER);
         counts.set(agent, (counts.get(agent) ?? 0) + 1);

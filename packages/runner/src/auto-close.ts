@@ -162,7 +162,7 @@ export function createAutoClose(opts: AutoCloseOptions) {
     if (!closed.length) return;
     const lines = await Promise.all(closed.map(async (id) => `${id} ${(await store.getTask(id))?.title ?? ""}`.trim()));
     const body = `外で済んでいたので、自動で完了にした ${closed.length} 件: ${lines.join("、")}。戻すなら z(新しい順に 1 件ずつ戻ります)、確かめるなら開いて経緯の証拠を見てください。`;
-    await store.addOrgMessage(orgId, { author: "secretary", body, refs: closed });
+    await store.addOrgMessage(orgId, { author: "chief-of-staff", body, refs: closed });
   }
 
   /** Judges up to `limit` tasks now. A failing batch is alerted; the others still run. */

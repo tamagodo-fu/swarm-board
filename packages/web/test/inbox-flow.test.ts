@@ -1,5 +1,5 @@
 // The one-at-a-time flow goes on after you pick a task yourself: the next item comes to the end of the
-// conversation, and you can call it back from the screen or by asking the secretary.
+// conversation, and you can call it back from the screen or by asking the Chief of Staff.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, open, type Harness } from "./harness.ts";
 import { seed, type Seeded } from "./seed.ts";
@@ -34,6 +34,27 @@ const pickWorking = async () => {
 };
 
 describe("the one-at-a-time flow after you pick a task yourself", () => {
+  it("keeps a message while the current decision refreshes and drops it when the task or decision changes", async () => {
+    const page = await start();
+    const current = page.locator(tid("current"));
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await box.fill("この判断についての指示");
+    await page.reload();
+    await current.waitFor();
+    expect(await box.inputValue()).toBe("この判断についての指示");
+
+    const picked = await otherWaiting();
+    await page.locator(tid("inbox-row"), { hasText: picked }).click();
+    const card = page.locator(tid("chat-card"), { hasText: picked });
+    await card.waitFor();
+    expect(await box.inputValue()).toBe("");
+
+    await box.fill("選んだタスクへの指示");
+    await card.getByRole("button", { name: "完了済み" }).click();
+    await page.locator(tid("chat-result")).waitFor();
+    await expect.poll(() => box.inputValue()).toBe("");
+  });
+
   it("brings the next item under the result once you decide the one you picked", async () => {
     const page = await start();
     const picked = await otherWaiting();
@@ -56,7 +77,7 @@ describe("the one-at-a-time flow after you pick a task yourself", () => {
     expect(await page.getByRole("button", { name: /次の判断に戻る/ }).count()).toBe(0);
   });
 
-  it("comes back when you ask the secretary to resume it", async () => {
+  it("comes back when you ask the Chief of Staff to resume it", async () => {
     const page = await start();
     await pickWorking();
     const box = page.getByRole("textbox", { name: "メッセージ" });
@@ -69,7 +90,7 @@ describe("the one-at-a-time flow after you pick a task yourself", () => {
 
   it("puts a weekly report you pick under what you were looking at", async () => {
     const page = await start();
-    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "onTrack", body: "今週は 2 件が完了しました。" }, { kind: "agent", name: "secretary" });
+    await h.store.draftInitiativeUpdate(s.orgId, "example-company/KR1-1", { health: "onTrack", body: "今週は 2 件が完了しました。" }, { kind: "agent", name: "chief-of-staff" });
     const row = page.locator(tid("report-row"));
     await row.waitFor();
     const picked = await otherWaiting();
@@ -85,7 +106,7 @@ describe("the one-at-a-time flow after you pick a task yourself", () => {
     const box = page.getByRole("textbox", { name: "メッセージ" });
     await box.fill("この下書きは何?");
     await box.press("Enter");
-    await page.locator(tid("sec-waiting")).waitFor();
+    await page.locator(tid("chief-of-staff-waiting")).waitFor();
     await page.locator(tid("report")).locator(tid("draft-approve")).click();
 
     await expect.poll(() => order("you-line", "current")).toEqual(["you-line", "current"]);

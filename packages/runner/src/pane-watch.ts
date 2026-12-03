@@ -111,7 +111,7 @@ export function createPaneWatch(store: Store, herdr: Herdr, stateDir: string, op
   return { tick };
 }
 
-/** The runner's line about the stopped panes (runner.log, and the secretary's tab). */
+/** The runner's line about the stopped panes (runner.log, and the Chief of Staff's tab). */
 export const stalledAlert = (stalled: Stalled[]) => `stalled: ${stalled.length} — ${stalled.map((s) => s.detail).join(" / ")}`;
 
 /** The model a Claude Code pane can start on: `preferred`, else the other of Sonnet / Opus. Null when both are on their limit. */

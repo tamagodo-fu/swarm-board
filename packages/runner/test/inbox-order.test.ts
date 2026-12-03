@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createSecretary } from "../src/index.ts";
+import { createChiefOfStaff } from "../src/index.ts";
 import { DEF, world } from "./support.ts";
 
 describe("inbox order: Initiative work first, chore bundles last", () => {
-  it("puts tasks that move a Key Result (or are Urgent) before chores, and bundles at the end, keeping the secretary's order within each", async () => {
+  it("puts tasks that move a Key Result (or are Urgent) before chores, and bundles at the end, keeping the Chief of Staff's order within each", async () => {
     const w = await world();
     const mk = (title: string, extra = {}) => w.store.createTask(w.org.id, { title, definition: DEF, ...extra });
     const bundle = await mk("雑務の束: 共有の承認(2 件)", { labels: ["chore-bundle"] });
@@ -14,7 +14,7 @@ describe("inbox order: Initiative work first, chore bundles last", () => {
     const proposed = [bundle, chore, kr2, urgent, kr1].map((t) => t.identifier);
     w.fakes.reply("claude", "-p", { stdout: JSON.stringify({ type: "result", session_id: "s", result: JSON.stringify({ order: proposed, say: "" }) }) });
 
-    const out = await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now }).run({ kind: "event" });
+    const out = await createChiefOfStaff({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now }).run({ kind: "event" });
 
     expect(out.order).toEqual([kr2, urgent, kr1, chore, bundle].map((t) => t.identifier));
   });

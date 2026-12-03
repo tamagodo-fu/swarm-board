@@ -69,7 +69,7 @@ function Material({ i }: { i: InboxItem }) {
   return <OutputCard t={t} isBrief />;
 }
 
-/** In the one-at-a-time flow, and under the secretary's line that talks about it. */
+/** In the one-at-a-time flow, and under the Chief of Staff's line that talks about it. */
 export function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean }) {
   const t = i.task;
   const k = kindOf(t);

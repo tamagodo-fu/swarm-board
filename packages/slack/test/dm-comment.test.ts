@@ -8,7 +8,7 @@ const said = (text: string, user = ME) => ({ user, text, ts: `9${++n}.000` });
 /** The newest post. */
 const lastPost = (slack: Awaited<ReturnType<typeof setup>>["slack"]) => slack.posted.at(-1)!;
 
-describe("a text in the DM goes to the secretary", () => {
+describe("a text in the DM goes to the Chief of Staff", () => {
   it("with a card shown, hands over the words with the card as context and leaves the task alone", async () => {
     const { inbox, slack, store, org, triage } = await setup();
     await triage("Aさんへの返信");
@@ -68,8 +68,8 @@ describe("a text in the DM goes to the secretary", () => {
   });
 });
 
-describe("texts the secretary gets", () => {
-  it("goes to the secretary when nothing is shown, and says so", async () => {
+describe("texts the Chief of Staff gets", () => {
+  it("goes to the Chief of Staff when nothing is shown, and says so", async () => {
     const { inbox, slack, store, org } = await setup();
     await inbox.sync();
 
@@ -79,12 +79,12 @@ describe("texts the secretary gets", () => {
     expect(lastPost(slack).text).toContain("Chief of Staff に送りました");
   });
 
-  it("brings the secretary's reply to the DM once", async () => {
+  it("brings the Chief of Staff's reply to the DM once", async () => {
     const { inbox, slack, store, org } = await setup();
-    await store.addOrgMessage(org.id, { author: "secretary", body: "昨日の話" });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body: "昨日の話" });
     await inbox.sync();
     await inbox.handleMessage(said("今日の予定は?"));
-    await store.addOrgMessage(org.id, { author: "secretary", body: "10時に定例です" });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body: "10時に定例です" });
 
     await inbox.sync();
     await inbox.sync();
@@ -95,10 +95,10 @@ describe("texts the secretary gets", () => {
     expect(texts.some((t) => t.includes("昨日の話"))).toBe(false);
   });
 
-  it("does not relay the secretary's own reports when the owner did not write from Slack", async () => {
+  it("does not relay the Chief of Staff's own reports when the owner did not write from Slack", async () => {
     const { inbox, slack, store, org } = await setup();
     await inbox.sync();
-    await store.addOrgMessage(org.id, { author: "secretary", body: "EX-1 がレビュー待ちで届きました" });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body: "EX-1 がレビュー待ちで届きました" });
 
     await inbox.sync();
 
@@ -111,7 +111,7 @@ describe("texts the secretary gets", () => {
     await inbox.sync();
     await inbox.handleMessage(said("今日の予定は?"));
     t += 16 * 60_000;
-    await store.addOrgMessage(org.id, { author: "secretary", body: "あとで来た報告" });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body: "あとで来た報告" });
 
     await inbox.sync();
 
@@ -141,16 +141,16 @@ describe("logs", () => {
     await inbox.handleMessage(said("進めて"));
 
     expect(logs.some((l) => l.includes("text received") && l.includes("進めて"))).toBe(true);
-    expect(logs.some((l) => l.includes("sent to the secretary") && l.includes("EX-1"))).toBe(true);
+    expect(logs.some((l) => l.includes("sent to the Chief of Staff") && l.includes("EX-1"))).toBe(true);
   });
 });
 
-describe("the card comes back under the secretary's reply", () => {
-  /** A card on screen, a text from the owner, then the secretary's reply relayed. */
+describe("the card comes back under the Chief of Staff's reply", () => {
+  /** A card on screen, a text from the owner, then the Chief of Staff's reply relayed. */
   async function talk(reply: { body: string; refs?: string[] }, env: Awaited<ReturnType<typeof setup>>) {
     const { inbox, store, org } = env;
     await inbox.handleMessage(said("これはどうなった?"));
-    await store.addOrgMessage(org.id, { author: "secretary", ...reply });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", ...reply });
     await inbox.sync();
   }
 
@@ -200,8 +200,8 @@ describe("the card comes back under the secretary's reply", () => {
     await triage("三件目", { priority: 3 });
     await inbox.sync();
     await inbox.handleMessage(said("三件目を見せて"));
-    await store.addOrgMessage(org.id, { author: "secretary", body: "二件目の話", refs: ["EX-2"] });
-    await store.addOrgMessage(org.id, { author: "secretary", body: "三件目はこれです", refs: ["EX-3"] });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body: "二件目の話", refs: ["EX-2"] });
+    await store.addOrgMessage(org.id, { author: "chief-of-staff", body: "三件目はこれです", refs: ["EX-3"] });
 
     await inbox.sync();
 

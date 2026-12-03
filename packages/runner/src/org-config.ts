@@ -1,7 +1,7 @@
 // What orgs/<org>/tools.json says the runner does for an org.
 import { deliveryProblems, type DeliveryConfig } from "@swarm-board/cli";
 import { SOURCE_NAMES, type Person, type SourceName } from "./intake-sources.ts";
-import type { SecretaryOptions } from "./secretary.ts";
+import type { ChiefOfStaffOptions } from "./chief-of-staff.ts";
 import type { SourceIntakeJob } from "./source-intake.ts";
 
 export interface SlackIntakeJob {
@@ -25,14 +25,19 @@ export interface OrgConfig {
    * server's agent port (SWARM_BOARD_AGENT_PORT). `allowedDomains`: hosts its shell commands may also reach.
    * Off by default; macOS only. */
   sandbox?: { intakeTasks?: boolean; allowedDomains?: string[] };
+  /** A browser profile the person signed in to once (agent-browser, docs/browser.md): an agent's pane drives it as the
+   * person, except for a task an intake filed. `session`: the agent-browser session its panes share (default "swarm-board").
+   * `playwrightProfile`: a second profile, signed in to once with playwright-cli, for recording and watched work. */
+  browser?: { profile: string; session?: string; playwrightProfile?: string };
   /** Per project (repository folder name). `worktree: true`: each task runs in a git worktree of its own, made
    * from main as `<checkout>.wt/<identifier>`. The default is true for `systemProject` only. */
   projects?: Record<string, { worktree?: boolean }>;
   /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
-  runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number };
-  secretary?: Pick<SecretaryOptions, "provider" | "model" | "fallback">;
-  /** `arrangeInbox: true`: the screen and the Slack DM show what waits on you in the Chief of Staff's order. Off by default. */
-  chiefOfStaff?: Pick<SecretaryOptions, "arrangeInbox">;
+  runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number; codexOnClaudeLimit?: boolean };
+  /** The Chief of Staff's model. `arrangeInbox: true`: the screen and the Slack DM show what waits on you in its order. Off by default. */
+  chiefOfStaff?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback" | "arrangeInbox">;
+  /** The old name of `chiefOfStaff` (its model only), still read; `chiefOfStaff` wins where both say. */
+  secretary?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback">;
   triage?: { model?: string; perTick?: number };
   /** Folders that hold your repositories: a task's project is `<folder>/<project>`. Default `["~/src"]`. */
   projectRoots?: string[];
@@ -85,6 +90,9 @@ function intakesFor(cfg: OrgConfig["intake"], problems: string[]): SourceIntakeJ
   });
 }
 
+/** The Chief of Staff's settings, from `chiefOfStaff` and the old `secretary` key. */
+export const chiefOfStaffOf = (cfg: OrgConfig): NonNullable<OrgConfig["chiefOfStaff"]> => ({ ...cfg.secretary, ...cfg.chiefOfStaff });
+
 /** The background jobs of one org, and what is wrong with the settings. */
 export function jobsFor(cfg: OrgConfig) {
   const problems: string[] = [...deliveryProblems(cfg.delivery)];
@@ -94,8 +102,9 @@ export function jobsFor(cfg: OrgConfig) {
     if (userId) slackIntake = { ...rest, userId, ...(cfg.slack?.prefix ? { slackPrefix: cfg.slack.prefix } : {}), ...(cfg.intake?.person?.name ? { person: cfg.intake.person } : {}) };
     else problems.push("slackIntake.userId is missing in tools.json: the Slack intake does not run");
   }
-  if (cfg.secretary?.provider === "codex" || cfg.secretary?.fallback?.provider === "codex") {
-    problems.push("secretary: codex cannot be held to the Chief of Staff's limits (which commands it runs), so claude answers: remove \"codex\" from tools.json");
+  const chiefOfStaff = chiefOfStaffOf(cfg);
+  if (chiefOfStaff.provider === "codex" || chiefOfStaff.fallback?.provider === "codex") {
+    problems.push("chiefOfStaff: codex cannot be held to the Chief of Staff's limits (which commands it runs), so claude answers: remove \"codex\" from tools.json");
   }
   if ("oneonone" in cfg) problems.push("oneonone is no longer part of swarm-board and is ignored: remove it from tools.json");
   return {

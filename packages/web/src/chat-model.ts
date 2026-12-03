@@ -1,9 +1,9 @@
-// The Inbox chat with the secretary: which of its lines answer you, which are reports of ledger changes,
+// The Inbox chat with the Chief of Staff: which of its lines answer you, which are reports of ledger changes,
 // and whether a line of yours still waits for its answer. The ledger does not mark a reply as such, so a
-// secretary line is your answer when one of your lines waits (oldest first); otherwise it is a report.
+// Chief of Staff line is your answer when one of your lines waits (oldest first); otherwise it is a report.
 import type { ConversationLine } from "./api.ts";
 
-/** The runner tells nobody when the secretary fails, so the screen gives up on an answer after this long. */
+/** The runner tells nobody when the Chief of Staff fails, so the screen gives up on an answer after this long. */
 export const REPLY_TIMEOUT_MS = 5 * 60_000;
 
 /** A line typed in the compose box that the server has not saved yet. */
@@ -19,7 +19,7 @@ export interface ChatLine {
   h: string;
   at: string;
   refs: string[];
-  /** Your lines: whether the secretary answered it. */
+  /** Your lines: whether the Chief of Staff answered it. */
   answered?: boolean;
   /** Your line still on its way to the server, or refused by it. */
   sending?: "sending" | "failed";
@@ -53,5 +53,5 @@ export function waitingSince(lines: ChatLine[], now: string): string | null {
   return open?.at ?? null;
 }
 
-/** Your line the secretary did not answer in time. */
+/** Your line the Chief of Staff did not answer in time. */
 export const timedOut = (l: ChatLine, now: string) => l.kind === "you" && !l.answered && !l.sending && age(l.at, now) > REPLY_TIMEOUT_MS;

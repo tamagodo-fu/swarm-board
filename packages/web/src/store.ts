@@ -12,7 +12,7 @@ import { kindOf, openAsk, type Col } from "./view.ts";
 export type View = "queue" | "board" | "initiatives" | "pulse";
 export interface LogEntry {
   /** "card": you opened a task from the Inbox (its card goes into the conversation). */
-  w: "you" | "sec" | "done" | "card";
+  w: "you" | "chief-of-staff" | "done" | "card";
   h: string;
   /** When it happened (ISO), to place it among the saved conversation lines. */
   at: string;
@@ -53,15 +53,17 @@ export const S = {
   events: new Map<string, TaskEvent[]>(),
   /** Inbox: the decisions you made in this session, one line each. */
   log: [] as LogEntry[],
-  /** Inbox: the saved conversation with the secretary (yours and its replies). */
+  /** Inbox: the saved conversation with the Chief of Staff (yours and its replies). */
   conversation: [] as ConversationLine[],
-  /** Inbox: your lines to the secretary on their way to the server (or refused by it). */
+  /** Inbox: your lines to the Chief of Staff on their way to the server (or refused by it). */
   outgoing: [] as Outgoing[],
-  /** Inbox: files waiting to go with your next line to the secretary. */
+  /** Inbox: files waiting to go with your next line to the Chief of Staff. */
   attached: [] as File[],
+  /** Inbox: the selection and decision that own the current instruction draft. */
+  inboxTurn: null as string | null,
   /** Inbox: the last conversation line already looked at for tasks you cut in with (null: not loaded yet). */
   seenSeq: null as number | null,
-  /** Inbox: where this session's chat with the secretary starts (conversation seq / time), shown under the current item. */
+  /** Inbox: where this session's chat with the Chief of Staff starts (conversation seq / time), shown under the current item. */
   chatFrom: null as { seq: number; at: string } | null,
   /** Inbox: the one-at-a-time card sits after the conversation lines up to this time (null: above them all). */
   flowAt: null as string | null,
@@ -71,7 +73,7 @@ export const S = {
   cur: null as string | null,
   boardProj: "",
   boardLayout: "board" as "board" | "list",
-  target: "sec",
+  target: "chief-of-staff",
   model: "Fable 5.2",
   live: false,
   helpOpen: false,
@@ -102,6 +104,10 @@ export function toggleMode(): void {
 let version = 0;
 const listeners = new Set<() => void>();
 export function changed(): void {
+  if (!following) {
+    const turn = inboxTurn();
+    if (turn !== S.inboxTurn) Object.assign(S, { inboxTurn: turn, attached: [] });
+  }
   version++;
   syncUrl();
   listeners.forEach((l) => l());
@@ -183,6 +189,18 @@ export const keyedItem = (): InboxItem | undefined => (shownReport() ? undefined
 export function shownReport(): DraftWeek | undefined {
   const weeks = draftWeeks(S.drafts);
   return weeks.find((w) => w.week === S.report) ?? (S.inbox.length ? undefined : weeks[0]);
+}
+
+function inboxTurn(): string | null {
+  if (S.view !== "queue" || !S.org) return null;
+  const report = shownReport();
+  if (report) return JSON.stringify([S.org.id, "report", report.week]);
+  const item = S.picked ? S.inbox.find((i) => i.task.id === S.picked) : currentItem();
+  const task = S.picked ? taskById(S.picked) : item?.task;
+  return JSON.stringify([
+    S.org.id, S.picked, task?.id, task?.stateChangedAt, task?.lease?.runId,
+    item?.kind, item?.ask?.id, item?.since, item?.snoozed,
+  ]);
 }
 
 export async function loadOrgs(): Promise<void> {
@@ -331,10 +349,11 @@ export async function undo(): Promise<void> {
   if (ok && (S.log[i]?.w === "done" || S.log[i]?.result)) set({ log: S.log.filter((_, n) => n !== i) });
 }
 
-export async function later(t: Task, comment = ""): Promise<void> {
-  if (!(await write(() => api.later(t.id, comment.trim() || undefined)))) return;
-  logLine("sec", `「${t.title}」は後回しにして最後尾に回し、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
+export async function later(t: Task, comment = ""): Promise<boolean> {
+  if (!(await write(() => api.later(t.id, comment.trim() || undefined)))) return false;
+  logLine("chief-of-staff", `「${t.title}」は後回しにして最後尾に回し、優先度を Low に下げました。2 回目の後回しで Backlog に移します。`, { task: t.id, result: "後回しにしました" });
   resumeFlow();
+  return true;
 }
 
 /** 今すぐ進める: 「今すぐ」 and Urgent, so the runner starts it first on its next tick. */
@@ -370,32 +389,37 @@ export const approveDrafts = (ids: string[]) =>
 
 export async function send(to: string, body: string, label: string): Promise<boolean> {
   if (!S.org) return false;
-  const sec = to === "sec";
+  const toChiefOfStaff = to === "chief-of-staff";
   let notice: string | undefined;
-  return write(
-    async () => ({ notice } = await api.send(S.org!.key, sec ? "secretary" : to, body, sec ? S.model : undefined)),
-    () => notice ?? `${label} に送りました`,
-  );
+  try {
+    ({ notice } = await api.send(S.org.key, to, body, toChiefOfStaff ? S.model : undefined));
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  toast(notice ?? `${label} に送りました`);
+  await refresh().catch(fail);
+  return true;
 }
 
-/** A line to the secretary: shown at once as yours, saved by the server; the answer comes later in the conversation.
- * Its files go first, under the line's id, so that they are there when the secretary reads the line. */
-export async function sayToSecretary(body: string, files: File[] = []): Promise<void> {
-  if (!S.org) return;
+/** A line to the Chief of Staff: shown at once as yours, saved by the server; the answer comes later in the conversation.
+ * Its files go first, under the line's id, so that they are there when the Chief of Staff reads the line. */
+export async function sayToChiefOfStaff(body: string, files: File[]): Promise<boolean> {
+  if (!S.org) return false;
   const org = S.org.key;
   const line: Outgoing = { body: body || "ファイルを添付しました", at: new Date().toISOString(), failed: false, files };
   set({ outgoing: [...S.outgoing, line], chatFrom: S.chatFrom ?? { seq: S.conversation.at(-1)?.seq ?? 0, at: line.at } });
   try {
     const id = files.length ? crypto.randomUUID() : undefined;
     for (const f of files) await api.uploadChatFile(org, id!, f);
-    await api.send(org, "secretary", body, S.model, id);
+    await api.send(org, "chief-of-staff", body, S.model, id);
   } catch {
-    // the files wait in the box again, to send once more
-    if (S.org?.key !== org) return;
-    return set({ outgoing: S.outgoing.map((o) => (o === line ? { ...line, failed: true } : o)), attached: [...files, ...S.attached] });
+    if (S.org?.key === org) set({ outgoing: S.outgoing.map((o) => (o === line ? { ...line, failed: true } : o)) });
+    return false;
   }
-  await refresh();
+  await refresh().catch(fail);
   set({ outgoing: S.outgoing.filter((o) => o !== line) });
+  return true;
 }
 
 export async function createTask(input: { title: string; url: string; project: string | null; initiative: string | null; state: "Triage" | "Backlog" }): Promise<boolean> {
@@ -413,5 +437,5 @@ export async function switchOrg(id: string): Promise<void> {
 
 /** Another org on screen: nothing of the last one's stays. */
 function resetFor(o: OrgRow): void {
-  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, picked: null, cur: null, target: "sec", log: [], outgoing: [], attached: [], chatFrom: null, flowAt: null, seenSeq: null });
+  Object.assign(S, { org: o, boardProj: "", boardInit: "", initiative: null, history: [], report: null, picked: null, cur: null, target: "chief-of-staff", log: [], outgoing: [], attached: [], chatFrom: null, flowAt: null, seenSeq: null });
 }

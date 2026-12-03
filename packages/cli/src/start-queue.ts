@@ -1,5 +1,5 @@
 // The runner's start line, as it last saw it: `<stateDir>/queue/<org key>.json`, written on every tick.
-// The server, Slack and the secretary read it to say whether a task the human moved on has started, or
+// The server, Slack and the Chief of Staff read it to say whether a task the human moved on has started, or
 // where it waits and why.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

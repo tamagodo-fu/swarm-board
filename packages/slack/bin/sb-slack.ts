@@ -8,7 +8,7 @@
 //   SWARM_BOARD_STATE_DIR (default ~/.local/state/swarm-board), SWARM_BOARD_WEB_URL (default http://127.0.0.1:4517),
 //   SWARM_BOARD_SLACK_INTERVAL_MS (default 3000).
 import bolt from "@slack/bolt";
-import { markResident } from "@swarm-board/cli";
+import { markResident, moveChiefOfStaffFiles } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { createSlackInbox, readConfig, wireBolt, type SlackClient } from "../src/index.ts";
 
@@ -17,6 +17,7 @@ const log = (msg: string) => process.stderr.write(`${new Date().toISOString()} $
 async function main() {
   const cfg = readConfig(process.env);
   markResident(cfg.stateDir, "slack"); // `sb restore` refuses while this process is alive
+  moveChiefOfStaffFiles(cfg.stateDir, process.env.SWARM_BOARD_ORGS_DIR);
   const store = await openStoreFromEnv(process.env);
   const app = new bolt.App({ token: cfg.botToken, appToken: cfg.appToken, socketMode: true, logLevel: bolt.LogLevel.WARN });
   const inbox = createSlackInbox({

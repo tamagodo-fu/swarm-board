@@ -15,7 +15,7 @@ describe("initiative tools", () => {
     await call("initiatives_create", { name: "A", status: "Active", projects: ["example-hub"] });
     expect(await call("initiatives_update", { key: "IN-1", owner: "you" })).toMatchObject({ owner: "you", projects: ["example-hub"] });
     await call("initiatives_post_update", { key: "IN-1", health: "onTrack", body: "going" });
-    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "atRisk", body: "draft" }, { kind: "agent", name: "secretary" });
+    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "atRisk", body: "draft" }, { kind: "agent", name: "chief-of-staff" });
     expect(await call("initiatives_approve_draft", { key: "IN-1" })).toMatchObject({ health: "atRisk", state: "posted" });
     await call("tasks_create", { title: "x" });
     expect(await call("initiatives_assign", { task: "EX-1", key: "IN-1" })).toMatchObject({ initiative: "IN-1" });

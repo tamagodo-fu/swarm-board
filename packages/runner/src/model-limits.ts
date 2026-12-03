@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import type { TaskEvent } from "@swarm-board/core";
 
 const LIMIT_LINE = /hit your [\w\s-]{0,30}limit|usage limit reached|limit reached\s*[·∙•-]?\s*resets/i;
+/** Headless Chief of Staff and its chat tab share this hold while Claude Code is usage-limited. */
+export const CHIEF_OF_STAFF_LIMIT = "chief-of-staff-claude";
 const MODELS = new Set(["fable", "sonnet", "opus", "haiku"]);
 /** When the reset time cannot be read, try again after this. */
 const FALLBACK_MS = 60 * 60_000;
@@ -76,6 +78,10 @@ export function holdModel(stateDir: string, key: string, until: Date): void {
 export function heldUntil(stateDir: string, key: string, now: Date): Date | null {
   const until = read(stateDir)[key];
   return until && Date.parse(until) > now.getTime() ? new Date(until) : null;
+}
+
+export function claudeWorkersHeld(stateDir: string, now: Date): boolean {
+  return Boolean(heldUntil(stateDir, "sonnet", now) && heldUntil(stateDir, "opus", now));
 }
 
 /** The Claude model a run was started on, from the runner's "claude-code を sonnet で起動" line. Null: the person's default. */

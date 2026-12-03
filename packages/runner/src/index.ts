@@ -14,7 +14,7 @@ export { claudeHookSettings } from "./hooks-settings.ts";
 export { DEFAULT_AGENTS, launchFor } from "./profiles.ts";
 export { createBackground, type BackgroundOptions } from "./background.ts";
 export { createTriage, type Judged, type TriageOptions } from "./triage.ts";
-export { createSecretary, type SecretaryOptions, type SecretaryResult, type SecretaryState, type Trigger, type Route } from "./secretary.ts";
+export { createChiefOfStaff, type ChiefOfStaffOptions, type ChiefOfStaffResult, type ChiefOfStaffState, type Trigger, type Route } from "./chief-of-staff.ts";
 export { createInitiativeDrafts, type InitiativeDraftsOptions } from "./initiative-drafts.ts";
 export { createCruxReview, CRUX_LABEL, type CruxReviewOptions } from "./crux-review.ts";
 export { createInitiativeImport } from "./initiative-import.ts";
@@ -25,7 +25,7 @@ export { createMessageSink, type MessageTarget, type OutgoingMessage, type SinkO
 export { AUTO_CLOSE_TOOLS, createAutoClose, type AutoCloseOptions, type AutoCloseReport } from "./auto-close.ts";
 export { createSlackIntake, type SlackIntakeOptions, type SlackIntakeReport } from "./slack-intake.ts";
 export { createSourceIntake, type SourceIntakeJob, type SourceIntakeOptions, type SourceIntakeReport, type SourceName } from "./source-intake.ts";
-export { jobsFor, type OrgConfig } from "./org-config.ts";
+export { chiefOfStaffOf, jobsFor, type OrgConfig } from "./org-config.ts";
 export { DEFAULT_PROJECT_ROOTS } from "./workdir.ts";
 export { run } from "./exec.ts";
 export { isSplitParent } from "./shape.ts";

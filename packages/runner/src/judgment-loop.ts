@@ -11,18 +11,18 @@ import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { JUDGMENTS, type Judgment } from "./judgment-cases.ts";
 import { claudeAsk, evaluateOrg, saveEval, scoreLine, type CaseSet, type EvalResult } from "./judgment-eval.ts";
-import { MAX_CHARS, oversized, SECRETARY_PART, skillBody, skillFromFiles, TRIAGE_PARTS, WEEKLY_PART } from "./judgment-skill.ts";
+import { MAX_CHARS, oversized, CHIEF_OF_STAFF_PART, skillBody, skillFromFiles, TRIAGE_PARTS, WEEKLY_PART } from "./judgment-skill.ts";
 import { REPO_NAME } from "./workdir.ts";
-import type { SecretaryCase } from "./secretary-cases.ts";
+import type { ChiefOfStaffCase } from "./chief-of-staff-cases.ts";
 import type { WeeklyCase } from "./weekly-cases.ts";
 
-/** The files a proposal may change: triage's, the secretary's, the weekly report's, and those of the ledger
+/** The files a proposal may change: triage's, the Chief of Staff's, the weekly report's, and those of the ledger
  * judgements that were scored (a rewrite of an unscored one could not be checked). */
-const PARTS = [...TRIAGE_PARTS, SECRETARY_PART, WEEKLY_PART];
+const PARTS = [...TRIAGE_PARTS, CHIEF_OF_STAFF_PART, WEEKLY_PART];
 /** The files that feed the same judgements: kept or dropped together, apart from the other sets. */
 const GROUPS: Array<{ parts: readonly string[]; judgments: readonly Judgment[] }> = [
   { parts: TRIAGE_PARTS, judgments: ["routing", "definition", "priority", "initiative", "size", "model", "effort"] },
-  { parts: [SECRETARY_PART], judgments: ["secretary-route", "secretary-order"] },
+  { parts: [CHIEF_OF_STAFF_PART], judgments: ["chief-of-staff-route", "chief-of-staff-order"] },
   { parts: [WEEKLY_PART], judgments: ["weekly-report"] },
   ...LEDGER_JUDGMENTS.map((j) => ({ parts: [j], judgments: [j] })),
 ];
@@ -85,8 +85,8 @@ async function settle(store: Store, stateDir: string, org: string): Promise<Prop
 
 const missedAny = (r: EvalResult["cases"][number]) => Object.values(r.points).some((p) => p! < 1);
 
-/** The secretary's misses: what the person said or handled, what the skill answered, and the corrections. */
-function secretaryMisses(cases: SecretaryCase[], results: EvalResult["cases"]) {
+/** The Chief of Staff's misses: what the person said or handled, what the skill answered, and the corrections. */
+function chiefOfStaffMisses(cases: ChiefOfStaffCase[], results: EvalResult["cases"]) {
   return results
     .map((r, i) => ({ r, c: cases[i]! }))
     .filter(({ r, c }) => missedAny(r) || c.gold.say)
@@ -154,7 +154,7 @@ function proposePrompt(files: Record<string, string>, cases: CaseSet, current: E
       personSaid: c.notes,
     }));
   const parts = [
-    `You improve the rules triage follows, the secretary's, those for the weekly report of each initiative (${WEEKLY_PART}.md), and those for intake, auto close and the decisions proposal (${LEDGER_JUDGMENTS.map((j) => `${j}.md`).join(", ")}). Triage's prompt is the triage files below, joined in order; the secretary's is ${SECRETARY_PART}.md (how it orders what waits on the person, and where it routes the person's messages). They were scored on the person's real handling (1 = matched, per judgement); the misses are listed.
+    `You improve the rules triage follows, the Chief of Staff's, those for the weekly report of each initiative (${WEEKLY_PART}.md), and those for intake, auto close and the decisions proposal (${LEDGER_JUDGMENTS.map((j) => `${j}.md`).join(", ")}). Triage's prompt is the triage files below, joined in order; the Chief of Staff's is ${CHIEF_OF_STAFF_PART}.md (how it orders what waits on the person, and where it routes the person's messages). They were scored on the person's real handling (1 = matched, per judgement); the misses are listed.
 - Change only what the misses support. Remove or merge rules that do not help (also when nothing missed); adding is not the only fix.
 - Keep each file as short if-then bullets in Japanese (です・ます, one thing per sentence): rules only, no background, at most a 1-2 word example. Keep JSON keys, enum values, commands, paths and placeholders as they are.
 - Keep the numbered heading of each file, the JSON keys it names, and the placeholders {org} and {roots}. Each file's text must stay under ${MAX_CHARS} characters.
@@ -167,10 +167,10 @@ List only the files you change.`,
     `Files:\n${partsFor(current).map((p) => `=== ${p}.md\n${skillBody(files[`${p}.md`] ?? "")}`).join("\n")}`,
     `Misses:\n${JSON.stringify(missed, null, 1)}`,
   ];
-  const sec = secretaryMisses(cases.secretary, current.cases.slice(n, n + cases.secretary.length));
-  if (sec.length) parts.push(`Secretary misses (order: the order the person handled things; route: where the message should have gone; personNotes may correct the secretary's say):\n${JSON.stringify(sec, null, 1)}`);
-  const weeklyEnd = n + cases.secretary.length + cases.weekly.length;
-  const weekly = weeklyMisses(cases.weekly, current.cases.slice(n + cases.secretary.length, weeklyEnd));
+  const chiefOfStaffMissed = chiefOfStaffMisses(cases.chiefOfStaff, current.cases.slice(n, n + cases.chiefOfStaff.length));
+  if (chiefOfStaffMissed.length) parts.push(`Chief of Staff misses (order: the order the person handled things; route: where the message should have gone; personNotes may correct the Chief of Staff's say):\n${JSON.stringify(chiefOfStaffMissed, null, 1)}`);
+  const weeklyEnd = n + cases.chiefOfStaff.length + cases.weekly.length;
+  const weekly = weeklyMisses(cases.weekly, current.cases.slice(n + cases.chiefOfStaff.length, weeklyEnd));
   if (weekly.length) parts.push(`Weekly report misses (${WEEKLY_PART}.md; correct: what the person approved; rejected: a draft they threw away; personSaid: why):\n${JSON.stringify(weekly, null, 1)}`);
   const ledger = ledgerMisses(cases, current.cases.slice(weeklyEnd));
   if (ledger.length) parts.push(`Intake / auto close / decisions misses (intake.md: file this item or not; auto-close.md: close this task or not; decisions.md: propose this decision or not; correct: what the person's handling says):\n${JSON.stringify(ledger, null, 1)}`);

@@ -64,7 +64,7 @@ describe("sb approvals of a send", () => {
 
 describe("--send from the Chief of Staff's shell", () => {
   it.each([["go"], ["done"], ["move"]])("tasks %s refuses it; --no-send is fine", async (verb) => {
-    const w = await board({ SWARM_BOARD_SECRETARY_CALL: "/nonexistent" });
+    const w = await board({ SWARM_BOARD_CHIEF_OF_STAFF_CALL: "/nonexistent" });
     const t = await w.store.createTask(w.org.id, { title: "x", definition: DEF, attachments: ATT, state: "Todo" });
     await w.store.claimTask(t.id, { agent: "claude-code" });
     await w.store.submitForReview(t.id, "claude-code", { output: { body: "d", send: "post it" } });

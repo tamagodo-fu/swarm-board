@@ -208,7 +208,7 @@ export function selfSendNote(identifier: string, output: { to?: string; send?: s
   return noteMessage(`${identifier} は swarm-board からは送っていません。まだなら自分で送ってください\n${to}${output.send}`);
 }
 
-/** A plain line in the DM: a note from the bot, or the secretary's reply. */
+/** A plain line in the DM: a note from the bot, or the Chief of Staff's reply. */
 export function noteMessage(text: string): { text: string; blocks: Block[] } {
   return { text, blocks: [section(esc(cut(text).text))] };
 }

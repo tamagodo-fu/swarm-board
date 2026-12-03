@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readStartQueue, startLine, startStatus } from "@swarm-board/cli";
-import { createRunner, createSecretary, jobsFor, type OrgConfig } from "../src/index.ts";
+import { chiefOfStaffOf, createRunner, createChiefOfStaff, jobsFor, type OrgConfig } from "../src/index.ts";
 import { mkProject, world, type World } from "./support.ts";
 
 async function started(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
@@ -42,11 +42,29 @@ describe("a tools.json that still has the removed oneonone key", () => {
   });
 });
 
-describe("a tools.json that sets the secretary to codex", () => {
+describe("a tools.json that sets the Chief of Staff to codex", () => {
   it("is told that claude answers instead", () => {
+    expect(jobsFor({ chiefOfStaff: { provider: "codex" } }).problems).toEqual([expect.stringContaining("codex")]);
+    expect(jobsFor({ chiefOfStaff: { fallback: { provider: "codex" } } }).problems).toEqual([expect.stringContaining("codex")]);
+    expect(jobsFor({ chiefOfStaff: { model: "opus" } }).problems).toEqual([]);
+  });
+});
+
+describe("a tools.json written before the rename, under the old `secretary` key", () => {
+  const old = JSON.parse('{ "secretary": { "model": "sonnet", "fallback": null } }') as OrgConfig;
+
+  it("still sets the Chief of Staff's model", async () => {
+    const w = await world();
+    await createChiefOfStaff({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, now: () => w.clock.now, ...chiefOfStaffOf(old) }).run({ kind: "event" });
+
+    const [call] = w.fakes.calls("claude");
+    expect(call!.args).toEqual(expect.arrayContaining(["--model", "sonnet"]));
+    expect(call!.args).not.toContain("--fallback-model");
+  });
+
+  it("gives way to `chiefOfStaff` where both say, and is still held to claude", () => {
+    expect(chiefOfStaffOf({ secretary: { model: "sonnet", fallback: null }, chiefOfStaff: { model: "opus", arrangeInbox: true } })).toEqual({ model: "opus", fallback: null, arrangeInbox: true });
     expect(jobsFor({ secretary: { provider: "codex" } }).problems).toEqual([expect.stringContaining("codex")]);
-    expect(jobsFor({ secretary: { fallback: { provider: "codex" } } }).problems).toEqual([expect.stringContaining("codex")]);
-    expect(jobsFor({ secretary: { model: "opus" } }).problems).toEqual([]);
   });
 });
 
@@ -69,7 +87,7 @@ describe("projectRoots", () => {
     expect(w.fakes.herdr().tabs.at(-1)).toMatchObject({ cwd: dir });
   });
 
-  it("names the same folders in the secretary's judgement rules and in why a task waits", async () => {
+  it("names the same folders in the Chief of Staff's judgement rules and in why a task waits", async () => {
     const w = await world();
     const t = await w.todo();
     const { report } = await started(w, { projectRoots: ["~/work", "~/oss"] });
@@ -78,17 +96,17 @@ describe("projectRoots", () => {
     expect(startLine(startStatus((await w.store.getTask(t.id))!, queue)!)).toContain("~/work and ~/oss");
 
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "状況は?" });
-    await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
+    await createChiefOfStaff({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
     const prompt = w.fakes.calls("claude").at(-1)!.args.at(-1)!;
     expect(prompt).toContain("~/work の下のファイル");
     expect(prompt).not.toContain("{roots}");
   });
 
-  it("lets the secretary read the same folders", async () => {
+  it("lets the Chief of Staff read the same folders", async () => {
     const w = await world();
     const dir = mkProject(w.home, "work", "legal-app").replace(/\/legal-app$/, "");
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "状況は?" });
-    await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
+    await createChiefOfStaff({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, projectRoots: ["~/work"], fallback: null }).catchUp();
     const call = w.fakes.calls("claude").at(-1)!;
     expect(call.args[call.args.indexOf("--add-dir") + 1]).toBe(dir);
     expect(call.args.at(-1)).toContain("~/work の下のファイル");
@@ -128,14 +146,14 @@ describe("Slack prefix", () => {
 });
 
 describe("without a gbrain server", () => {
-  it("the secretary's acts files no task and gives claude no MCP server", async () => {
+  it("the Chief of Staff's acts files no task and gives claude no MCP server", async () => {
     const w = await world();
     const t = await w.todo();
     await w.store.addOrgMessage(w.org.id, { author: "you", body: `${t.identifier} を今すぐ進めて` });
     w.fakes.reply("claude", "-p", {
       stdout: JSON.stringify({ type: "result", session_id: "s", result: JSON.stringify({ order: [], say: "確認しました", route: { kind: "none" } }) }),
     });
-    await createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, fallback: null }).catchUp();
+    await createChiefOfStaff({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, fallback: null }).catchUp();
 
     const call = w.fakes.calls("claude").at(-1)!;
     expect(call.args).not.toContain("--mcp-config");

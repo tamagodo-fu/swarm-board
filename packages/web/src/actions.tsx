@@ -6,11 +6,12 @@ import { Button } from "@astryxdesign/core/Button";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
+import { draftKey, useDraft } from "./drafts.ts";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { WithClip } from "./files.tsx";
 import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { act, later } from "./store.ts";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
@@ -72,7 +73,7 @@ export function Options({ t, comment = "", keys = true }: { t: Task; comment?: s
  */
 export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: { t: Task; withLater: boolean; keys?: boolean; isDocked?: boolean; end?: ReactNode }) {
   const hint = (k: string) => (keys ? <Kbd keys={k} /> : undefined);
-  const [comment, setComment] = useState("");
+  const [comment, setComment] = useDraft(draftKey("comment", t.id));
   const has = !!comment.trim();
   const isQuestion = kindOf(t) === "ask" && openAsk(t)?.kind === "question";
   const isPermission = kindOf(t) === "ask" && openAsk(t)?.kind === "permission";

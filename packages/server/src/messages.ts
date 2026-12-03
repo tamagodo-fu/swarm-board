@@ -1,9 +1,9 @@
-// What the compose box (and the panel's 指示 / 止める) sends to a task's agent or the secretary.
+// What the compose box (and the panel's 指示 / 止める) sends to a task's agent or the Chief of Staff.
 // By then the words are in the ledger; the sink (the runner's createMessageSink) takes them to the pane.
 import { randomUUID } from "node:crypto";
 
 export type MessageTarget =
-  | { kind: "secretary" }
+  | { kind: "chief-of-staff" }
   | { kind: "task"; taskId: string; identifier: string; agent: string | null };
 
 export interface OutgoingMessage {
@@ -13,14 +13,14 @@ export interface OutgoingMessage {
   kind: "say" | "stop";
   to: MessageTarget;
   body: string;
-  /** Secretary's model picked in the compose box (secretary only). */
+  /** Chief of Staff's model picked in the compose box (Chief of Staff only). */
   model: string | null;
   createdAt: string;
 }
 
 /** What became of a message: typed into the pane, answered an ask, only in the ledger… */
 export interface Delivery {
-  delivered: "secretary" | "pane" | "ask" | "ledger" | "stopped";
+  delivered: "chief-of-staff" | "pane" | "ask" | "ledger" | "stopped";
   /** A line for the human (toast). */
   notice?: string;
 }

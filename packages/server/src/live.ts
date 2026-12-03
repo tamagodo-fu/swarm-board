@@ -1,5 +1,5 @@
 // Change feed for the screen. Each watched org is polled for its latest event number (`latestSeq`), which the
-// core moves on every change in the org. This catches writes from the CLI, runner, secretary and other servers.
+// core moves on every change in the org. This catches writes from the CLI, runner, Chief of Staff and other servers.
 // `extra` adds what changes outside the ledger (the runner's start line file).
 import type { Store } from "@swarm-board/core";
 

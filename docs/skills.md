@@ -2,7 +2,7 @@
 
 swarm-board には、agent 向けの手順書が 7 つ skill として入っています(`.agents/skills/`)。人が Claude Code や Codex に頼む時に使う skill が 5 つ、runner が起動した agent だけが読む skill が 2 つです。タスクの種類(`kind=crux-review`・`kind=schedule`)の手順も skill に置き、runner がその本文(front matter を除く)を最初のプロンプトに入れます。runner と Chief of Staff は skill を名前で呼びません。triage や Chief of Staff の判断は、`agents/judgment/` の規則ファイルをプロンプトに入れて行います。規則ファイルは毎週採点して Org ごとに書き換える小さな判断の単位で、手順書とは育て方が違うためです(`agents/judgment/README.md`)。
 
-Org だけの手順は、同梱の skill を書き換えずに `orgs/<key>/skills/<skill の名前>/SKILL.md` に追記として書きます。同梱の手順の後に読まれ、食い違う時は追記が勝ちます。runner は最初のプロンプトに入れ、人が頼む skill は `sb skills extra <skill の名前>` で読みます(README の「同梱の skill」)。
+Org だけの手順は、同梱の skill を書き換えずに `orgs/<key>/skills/<skill の名前>/SKILL.md` に追記として書きます。同梱の手順の後に読まれ、食い違う時は追記が勝ちます。skill の一部だけを Org の決まりにする時は、置き換える箇所を名指しして書きます(例: 「3. の空き時間を探す範囲は、平日 9:30〜19:00 にする」)。残りの手順は同梱のまま使われ、同梱の更新も届きます。runner は最初のプロンプトに入れ、人が頼む skill は `sb skills extra <skill の名前>` で読みます(README の「同梱の skill」)。
 
 | skill | 呼ばれる時 | 使う人 | 書くもの |
 |---|---|---|---|

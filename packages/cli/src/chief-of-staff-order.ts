@@ -1,4 +1,4 @@
-// The order the Chief of Staff keeps for the Inbox (runner: secretary.ts; its state file keeps that folder name), as the screen and the Slack DM read it.
+// The order the Chief of Staff keeps for the Inbox (runner: chief-of-staff.ts), as the screen and the Slack DM read it.
 // Used only when the org lets it arrange the Inbox (tools.json `chiefOfStaff.arrangeInbox`); else the ledger's order.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,7 +11,7 @@ export interface ChiefOfStaffOrder {
   arranged?: boolean;
 }
 
-export const chiefOfStaffStatePath = (stateDir: string, orgKey: string) => join(stateDir, "secretary", `${orgKey}.json`);
+export const chiefOfStaffStatePath = (stateDir: string, orgKey: string) => join(stateDir, "chief-of-staff", `${orgKey}.json`);
 
 export function readChiefOfStaffOrder<T extends ChiefOfStaffOrder>(stateDir: string, orgKey: string): T | null {
   try {

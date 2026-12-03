@@ -8,7 +8,7 @@ import { DEF, mkProject, world } from "./support.ts";
 const BIN = join(import.meta.dirname, "..", "bin", "sb-runner.ts");
 
 describe("sb-runner executable", () => {
-  it("--once starts the org's Todo tasks and wakes the secretary", async () => {
+  it("--once starts the org's Todo tasks and wakes the Chief of Staff", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
     const t = await w.todo({ delegate: "claude-code" });
@@ -20,7 +20,7 @@ describe("sb-runner executable", () => {
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
     expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier, "Chief of Staff"]);
-    // The secretary is woken once (claude -p); the task's claude runs in its pane.
+    // The Chief of Staff is woken once (claude -p); the task's claude runs in its pane.
     expect(w.fakes.calls("claude").filter((c) => c.args[0] === "-p")).toHaveLength(1);
   });
 

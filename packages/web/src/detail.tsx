@@ -14,6 +14,7 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { Selector } from "@astryxdesign/core/Selector";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { useInstructionDraft } from "./drafts.ts";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
 import { Markdown } from "@astryxdesign/core/Markdown";
@@ -25,6 +26,8 @@ import { Attachments, FileDrop, WithClip } from "./files.tsx";
 import { Clamped, FoldedMarkdown } from "./fold.tsx";
 import { PriorityIcon } from "./icons.tsx";
 import { LinkedText } from "./linked-text.tsx";
+import { OutputDiff } from "./output-diff-view.tsx";
+import { diffLines, previousOutputOf } from "./output-diff.ts";
 import { leadOf } from "./review-model.ts";
 import { StartNote } from "./start.tsx";
 import { StateMenu } from "./state-menu.tsx";
@@ -130,13 +133,18 @@ function sendHead(t: Task): string {
 
 /** `isBrief` (the Inbox's card): the first point and the destination are above it, and a long body is folded. */
 export function OutputCard({ t, isBrief = false }: { t: Task; isBrief?: boolean }) {
+  const [isFull, setFull] = useState(false);
   if (!t.output) return null;
+  const before = isBrief ? null : previousOutputOf(S.events.get(t.id) ?? [], t.output.body);
+  const changes = before === null ? null : diffLines(before, t.output.body);
+  const diff = changes?.some((l) => l.kind !== "same") && !isFull ? changes : null;
   const body = isBrief ? leadOf(t.output.body).rest : t.output.body;
   return (
     <Card variant="muted" padding={3}>
       <VStack gap={2}>
         {t.output.to && !isBrief ? <Text type="supporting" color="secondary">{t.output.to}</Text> : null}
-        {isBrief ? (body ? <FoldedMarkdown text={body} /> : null) : <Markdown density="compact" headingLevelStart={3}>{body}</Markdown>}
+        {diff ? <OutputDiff lines={diff} onFull={() => setFull(true)} /> : isBrief ? (body ? <FoldedMarkdown text={body} /> : null) : <Markdown density="compact" headingLevelStart={3}>{body}</Markdown>}
+        {changes && isFull ? <Button size="sm" variant="ghost" label="前回との差分を見る" onClick={() => setFull(false)} /> : null}
         {t.output.send && !isBrief ? <Text display="block" weight="semibold"><span style={{ whiteSpace: "pre-wrap" }}>{`${sendHead(t)}: ${t.output.send}`}</span></Text> : null}
         <Artifacts t={t} isBrief={isBrief} />
       </VStack>
@@ -228,11 +236,12 @@ function Body({ t }: { t: Task }) {
 }
 
 /** For tasks that do not wait on you: tell the agent something, stop it, archive. */
-function Instruct({ t }: { t: Task }) {
-  const [v, setV] = useState("");
-  const say = async () => {
-    if (!v.trim()) return toast("指示を書いてください");
-    if (await send(t.id, v.trim(), agentOf(t))) setV("");
+function Instruct({ t, scope }: { t: Task; scope: string }) {
+  const draft = useInstructionDraft("instruct", scope);
+  const say = () => {
+    const body = draft.value.trim();
+    if (!body) return toast("指示を書いてください");
+    return draft.submit(() => send(t.id, body, agentOf(t)));
   };
   return (
     <VStack gap={2}>
@@ -242,8 +251,8 @@ function Instruct({ t }: { t: Task }) {
           isLabelHidden
           rows={2}
           placeholder={`${agentOf(t)} に指示する(作業中でも割り込める)`}
-          value={v}
-          onChange={setV}
+          value={draft.value}
+          onChange={draft.update}
           {...({ onKeyDown: (e: KeyboardEvent) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && (e.preventDefault(), void say()) } as object)}
         />
       </WithClip>
@@ -264,10 +273,11 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
   const head = k
     ? { ask: a?.kind === "permission" ? "この依頼の背景" : "この質問の背景", rev: t.output ? "この output を外に出してよいか" : "output はありません。このまま完了にしてよいか", def: "この output の定義で進めてよいか" }[k]
     : t.landing ? "承認済み。送信中" : t.heldByHand ? "In Progress(手で置いた。agent は起こさない)" : HEAD[colOf(t)]!;
+  const instructionScope = JSON.stringify([t.id, t.stateChangedAt, t.lease?.runId]);
   const dock = k ? (
     <VStack gap={2}><ActionBar key={t.id} t={t} withLater={withLater} /></VStack>
   ) : ["doing", "todo", "backlog", "define"].includes(colOf(t)) ? (
-    <Instruct key={t.id} t={t} />
+    <Instruct key={instructionScope} t={t} scope={instructionScope} />
   ) : null;
   return (
     <FileDrop t={t} fill>

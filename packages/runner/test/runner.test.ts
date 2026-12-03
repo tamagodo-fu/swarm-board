@@ -93,14 +93,14 @@ describe("runner: starting Todo tasks", () => {
     expect(settings.hooks.PreToolUse[0].hooks[0].command).toMatch(/sb-guard\.ts'? claude$/);
   });
 
-  it("keeps every task of every project in one swarm-board workspace, one tab per task, with the secretary's tab", async () => {
+  it("keeps every task of every project in one swarm-board workspace, one tab per task, with the Chief of Staff's tab", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
     mkProject(w.home, "src", "web-app");
     const a = await w.todo();
     const b = await w.todo();
     const c = await w.todo({ project: "web-app" });
-    const runner = runnerFor(w, { secretaryTab: true });
+    const runner = runnerFor(w, { chiefOfStaffTab: true });
 
     await runner.tick();
     const d = await w.todo();
@@ -109,8 +109,8 @@ describe("runner: starting Todo tasks", () => {
     const { workspaces, tabs } = w.fakes.herdr();
     expect(workspaces.map((x) => x.label)).toEqual(["swarm-board"]);
     expect(tabs.map((x) => x.label)).toEqual([a.identifier, "Chief of Staff", b.identifier, c.identifier, d.identifier]);
-    const sec = w.fakes.calls("herdr").find((x) => x.args[0] === "pane" && x.args[1] === "run" && x.args.join(" ").includes("secretary"));
-    expect(sec).toBeTruthy();
+    const chiefOfStaffPane = w.fakes.calls("herdr").find((x) => x.args[0] === "pane" && x.args[1] === "run" && x.args.join(" ").includes("chief-of-staff"));
+    expect(chiefOfStaffPane).toBeTruthy();
     const runs = await Promise.all([a, b, c, d].map(async (x) => (await w.store.getTask(x.id))!.runs[0]!.herdrPane));
     expect(new Set(runs).size).toBe(4);
   });
@@ -495,13 +495,13 @@ describe("runner: what the agent's shell commands see", () => {
 describe("runner: a database URL (it holds a password) is never a command argument", () => {
   const URL_WITH_PASSWORD = "postgres://sb:not-a-real-password@db.example.com/board";
 
-  it.each(["SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_DB"] as const)("reaches the agents' and the secretary's environment from %s, and no argv or kept file", async (name) => {
+  it.each(["SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_DB"] as const)("reaches the agents' and the Chief of Staff's environment from %s, and no argv or kept file", async (name) => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
     await w.todo({ delegate: "codex" });
     await w.todo({ delegate: "claude-code", title: "second" });
 
-    await runnerFor(w, { env: { ...w.fakes.env, [name]: URL_WITH_PASSWORD }, secretaryTab: true }).tick();
+    await runnerFor(w, { env: { ...w.fakes.env, [name]: URL_WITH_PASSWORD }, chiefOfStaffTab: true }).tick();
 
     const calls = [...w.fakes.calls("herdr"), ...w.fakes.calls("codex"), ...w.fakes.calls("claude")];
     for (const c of calls) expect(c.args.join(" ")).not.toContain("not-a-real-password");

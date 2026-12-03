@@ -41,20 +41,20 @@ describe("sb initiatives", () => {
   it("lists drafts, and approves (with your corrections) or rejects them, the oldest of an initiative first", async () => {
     const { store, org, sb } = await board();
     await sb(["initiatives", "create", "--name", "A"]);
-    const cos = { kind: "agent", name: "secretary" } as const;
-    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "draft one" }, cos);
+    const chiefOfStaff = { kind: "agent", name: "chief-of-staff" } as const;
+    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "draft one" }, chiefOfStaff);
     expect((await sb(["initiatives", "drafts"])).stdout).toBe("IN-1\tOn track\tdraft one\n");
     expect((await sb(["initiatives", "approve", "IN-1", "--body", "corrected"])).code).toBe(0);
     expect((await store.listInitiativeUpdates(org.id, "IN-1")).map((u) => u.body)).toEqual(["corrected"]);
-    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "two" }, cos);
+    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "two" }, chiefOfStaff);
     expect((await sb(["initiatives", "reject", "IN-1"])).code).toBe(0);
     expect((await sb(["initiatives", "drafts"])).stdout).toBe("");
     expect((await sb(["initiatives", "approve", "IN-1"])).stderr).toMatch(/not_found/);
 
     await sb(["initiatives", "create", "--name", "B"]);
-    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "week 1" }, cos);
-    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "week 2" }, cos);
-    await store.draftInitiativeUpdate(org.id, "IN-2", { health: "onTrack", body: "of B" }, cos);
+    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "week 1" }, chiefOfStaff);
+    await store.draftInitiativeUpdate(org.id, "IN-1", { health: "onTrack", body: "week 2" }, chiefOfStaff);
+    await store.draftInitiativeUpdate(org.id, "IN-2", { health: "onTrack", body: "of B" }, chiefOfStaff);
     await sb(["initiatives", "reject", "IN-1"]);
     expect((await store.listInitiativeDrafts(org.id)).map((d) => d.body).sort()).toEqual(["of B", "week 2"]);
     expect((await sb(["initiatives", "approve", "--all"])).code).toBe(0);

@@ -1,11 +1,11 @@
-// Which tasks the conversation with the secretary puts a decision card under, and which you cut in with
+// Which tasks the conversation with the Chief of Staff puts a decision card under, and which you cut in with
 // (they go to the head of the one-at-a-time flow), and whether you ask for that flow again. Pure functions only.
 import type { OrgMessage } from "@swarm-board/core/types";
 
 /** Most cards under one line: a reply that lists everything stays readable. */
 const MAX_CARDS = 3;
 
-/** For each line, the tasks whose card goes under it: the latest line that talks about a task (the secretary's)
+/** For each line, the tasks whose card goes under it: the latest line that talks about a task (the Chief of Staff's)
  * or opens it (yours, from the list) and has a card to `show` for it. */
 export function cardsByLine<L extends { kind: string; refs?: string[] }>(lines: L[], shows: (ref: string, line: L) => boolean = () => true): string[][] {
   const taken = new Set<string>();

@@ -102,7 +102,7 @@ export function agentApi(ctx: Ctx) {
           released_at: null,
           release_reason: null,
         });
-        if (t.state.name === "Todo") await setState(ctx, tx, t, "In Progress", undefined, { delegate: t.delegate ?? o.agent });
+        if (t.state.name === "Todo") await setState(ctx, tx, t, "In Progress", undefined, { delegate: t.delegate ?? o.defaultDelegate ?? o.agent });
         else await updateTaskRow(ctx, tx, t, { held_by_hand: 0 });
         const actor = agentActor(o.agent);
         await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "claimed", actor, data: { runId, leaseId } });

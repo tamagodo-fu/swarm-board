@@ -1,12 +1,12 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.2.3-informational.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.4.0-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
 [はじめかた](#はじめかた) · [画面](#画面) · [育つ仕組み](#育つ仕組み-あなたの答え方が次の判断になる) · [全体の構成](#全体の構成) · [バックアップ](#バックアップ-db-と添付成果物を-1-回で退避して戻す) · [いまの制約](#いまの制約) · [変更履歴](CHANGELOG.md)
 
-![Chief of Staff に「担当者リストの件を優先して」と頼むと、優先度を上げて、その判断のカードを会話の中に出す](docs/images/secretary-chat.png)
+![Chief of Staff に「担当者リストの件を優先して」と頼むと、優先度を上げて、その判断のカードを会話の中に出す](docs/images/chief-of-staff-chat.png)
 
 ## できること
 
@@ -160,9 +160,9 @@ agent が自分の依頼を自分で承認できないように、guard は pane
 
 基本の順番は、後回しを最後にして、期限が近いもの → Urgent → agent が止まっている質問・許可 → 定義の承認 → 納品前レビューです。同じ段の中は priority、待っている時間の順です。定義の承認がないと agent は始められないので、レビューより先に出します。
 
-`tools.json` の `"chiefOfStaff": { "arrangeInbox": true }` を足すと(試験的な機能。runner の再起動が要ります)、画面と Slack の DM は Chief of Staff の順番で出します。Chief of Staff は、どこで流れが詰まっているか(agent の空き、Todo の数、待っている種類ごとの件数)、期限、タスク同士の関連を見て並べます。並べ方は `agents/judgment/secretary.md`(Org の上書きは `orgs/<key>/judgment/`)の文で変えられ、直すと次の runner の確認から並べ直します。いま見ているカードは先頭のままです。Chief of Staff が答えられない時は、基本の順番に戻ります。`sb inbox next` は常に基本の順番です。
+`tools.json` の `"chiefOfStaff": { "arrangeInbox": true }` を足すと(試験的な機能。runner の再起動が要ります)、画面と Slack の DM は Chief of Staff の順番で出します。Chief of Staff は、どこで流れが詰まっているか(agent の空き、Todo の数、待っている種類ごとの件数)、期限、タスク同士の関連を見て並べます。並べ方は `agents/judgment/chief-of-staff.md`(Org の上書きは `orgs/<key>/judgment/`)の文で変えられ、直すと次の runner の確認から並べ直します。いま見ているカードは先頭のままです。Chief of Staff が答えられない時は、基本の順番に戻ります。`sb inbox next` は常に基本の順番です。
 
-Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブ、後回し、agent の質問への回答まで行います(許可・送信・削除は本人だけです)。Chief of Staff は Claude Code でだけ動きます。Codex は実行できるコマンドを絞れないため、`tools.json` の `secretary` に `codex` を指定しても claude が答えます。Chief of Staff の書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。発言にタスクの番号が無くても、直前に話していたタスクや成果物、タイトルの言い回しで 1 件に決まる時は、Chief of Staff がそのタスクを操作し、番号の指定が無かったことをタスクのコメントに残します。決まらない時だけ聞き返します。引用した発言が別のタスクの番号だけを含む操作は通りません。agent と runner が行える移動は、図のルートのままです。
+Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブ、後回し、agent の質問への回答まで行います(許可・送信・削除は本人だけです)。Chief of Staff は Claude Code でだけ動きます。Codex は実行できるコマンドを絞れないため、`tools.json` の `chiefOfStaff` に `codex` を指定しても claude が答えます。Chief of Staff の書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。発言にタスクの番号が無くても、直前に話していたタスクや成果物、タイトルの言い回しで 1 件に決まる時は、Chief of Staff がそのタスクを操作し、番号の指定が無かったことをタスクのコメントに残します。決まらない時だけ聞き返します。引用した発言が別のタスクの番号だけを含む操作は通りません。agent と runner が行える移動は、図のルートのままです。
 
 ## Initiatives と Pulse: タスクが何に効いているかを週に 1 回読む
 
@@ -218,7 +218,7 @@ agent と triage は、あなたに質問する前に `sb rules search` で規�
 
 ### 判断の skill(毎週水曜): 判断の規則を、採点してから直す
 
-Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `secretary.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。定義と優先度は、Claude Code に「EX-12 の定義を書いて」「優先度を付けて」と頼んで単独でも使えます(skill `swarm-board-define`・`swarm-board-prioritize`)。skill は triage と同じ規則の文を読み、定義は下書きとして書くので、承認するのはあなたです。
+Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `chief-of-staff.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。定義と優先度は、Claude Code に「EX-12 の定義を書いて」「優先度を付けて」と頼んで単独でも使えます(skill `swarm-board-define`・`swarm-board-prioritize`)。skill は triage と同じ規則の文を読み、定義は下書きとして書くので、承認するのはあなたです。
 
 取り込みで起票するか(`intake.md`)、自動クローズで終わったとみなすか(`auto-close.md`)、decisions の候補に選ぶか(`decisions.md`)の規則も同じ場所にあり、同じ手順で直します。
 
@@ -364,7 +364,11 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `cruxReview` | 毎週月曜の朝、目標に照らした crux review のタスクを立てる。agent が事実で診断し、今週のタスクを Triage に 3 件まで提案する(下の「crux review」) | `.agents/skills/swarm-board-crux/` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 | `projects.<project>.worktree` | `true` の project は、runner がタスクごとに git worktree(checkout の隣の `<checkout>.wt/<識別子の小文字>`、ブランチ `wk/<同じ名前>`、`main` から)を作り、agent をそこで起こす。同じタスクの次の起動は同じ worktree を使う。Done になり変更が残っていなければ worktree を外す(ブランチは残る)。`systemProject` は既定で `true`。`true` でない project でも、agent は repo の本体を直すタスクでは `swarm-board-work` の手順で自分で worktree を作るかを判断する(agent が作った worktree は runner が消さない) | `packages/runner/src/worktree.ts` |
+| `runner.codexOnClaudeLimit` | `true` にすると、Sonnet と Opus の両方が利用上限の間は、通常のタスクを Codex に引き継ぎます。Codex も上限の間は Grok に引き継ぎます。Claude Code の上限が解けると Claude Code に戻し、Codex だけが先に解けると Grok を止めて Codex に戻します。Chief of Staff の会話タブは、その会話で上限を検知すると同じ順で切り替わります。ChatGPT にログイン済みの Codex CLI が必要です | `packages/runner/src/runner.ts` |
+| `browser.profile`・`browser.session`・`browser.playwrightProfile` | 本人が 1 回ログインした agent-browser のプロファイルを、agent の pane に渡す(取り込みが起票したタスクと、閉じ込めた pane には渡さない)。agent は社内のシングルサインオンの奥のアプリも本人としてブラウザで操作できる。`session` の既定は `swarm-board`。`playwrightProfile` を足すと、録画や本人が見ながらの作業に playwright-cli も使える | `docs/browser.md` |
 | `sandbox.intakeTasks`・`sandbox.allowedDomains` | 既定は無効。`true` にすると、取り込み(Slack・Gmail など)が起票したタスクの Claude Code の pane を閉じ込める(下の「取り込み由来のタスクを閉じ込める」)。`allowedDomains` は、その pane のシェルのコマンドが追加でつなげるホスト名 | `packages/runner/src/sandbox.ts` |
+
+タスクが Codex または Grok に切り替わると、作業フォルダとボードの履歴を引き継ぎます。隔離されたタスクは Claude Code の空きを待ちます。Chief of Staff は上限で止まった依頼の照会から再開します。Codex で応答する間はボードの照会と一部の操作を使えます。Grok で応答する間は、計画モードでシェルとファイルの変更を使わない応答です。
 
 #### 取り込み由来のタスクを閉じ込める
 

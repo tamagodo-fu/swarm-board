@@ -46,17 +46,17 @@ describe.each(backends)("latestSeq ($name)", (b) => {
 describe.each(backends)("org conversation ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
 
-  it_("keeps your messages and the secretary's replies in order, apart from any task", async () => {
+  it_("keeps your messages and the Chief of Staff's replies in order, apart from any task", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const t = await s.createTask(org.id, { title: "legal check" });
 
     const q = await s.addOrgMessage(org.id, { author: "you", body: "EX-1 どうなってる?" });
-    const a = await s.addOrgMessage(org.id, { author: "secretary", body: "EX-1 は Triage です", refs: ["EX-1"] });
+    const a = await s.addOrgMessage(org.id, { author: "chief-of-staff", body: "EX-1 は Triage です", refs: ["EX-1"] });
 
     expect(await s.listOrgMessages(org.id)).toEqual([
       { id: q.id, orgId: org.id, seq: q.seq, author: "you", body: "EX-1 どうなってる?", refs: [], createdAt: q.createdAt },
-      { id: a.id, orgId: org.id, seq: a.seq, author: "secretary", body: "EX-1 は Triage です", refs: ["EX-1"], createdAt: a.createdAt },
+      { id: a.id, orgId: org.id, seq: a.seq, author: "chief-of-staff", body: "EX-1 は Triage です", refs: ["EX-1"], createdAt: a.createdAt },
     ]);
     expect(a.seq).toBeGreaterThan(q.seq);
     expect(await s.latestSeq(org.id)).toBe(a.seq);
@@ -67,7 +67,7 @@ describe.each(backends)("org conversation ($name)", (b) => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const q = await s.addOrgMessage(org.id, { author: "you", body: "first" });
-    await s.addOrgMessage(org.id, { author: "secretary", body: "second" });
+    await s.addOrgMessage(org.id, { author: "chief-of-staff", body: "second" });
     expect((await s.listOrgMessages(org.id, { afterSeq: q.seq })).map((m) => m.body)).toEqual(["second"]);
   });
 
@@ -78,8 +78,8 @@ describe.each(backends)("org conversation ($name)", (b) => {
     await s.createTask(other.id, { title: "elsewhere" });
     await expect(s.addOrgMessage(org.id, { author: "you", body: "  " })).rejects.toMatchObject({ code: "validation" });
     await expect(s.addOrgMessage(org.id, { author: "boss" as never, body: "hi" })).rejects.toMatchObject({ code: "validation" });
-    await expect(s.addOrgMessage(org.id, { author: "secretary", body: "see", refs: ["OTH-1"] })).rejects.toMatchObject({ code: "validation" });
-    await expect(s.addOrgMessage(org.id, { author: "secretary", body: "see", refs: ["EX-9"] })).rejects.toMatchObject({ code: "validation" });
+    await expect(s.addOrgMessage(org.id, { author: "chief-of-staff", body: "see", refs: ["OTH-1"] })).rejects.toMatchObject({ code: "validation" });
+    await expect(s.addOrgMessage(org.id, { author: "chief-of-staff", body: "see", refs: ["EX-9"] })).rejects.toMatchObject({ code: "validation" });
     await expect(s.addOrgMessage("nope", { author: "you", body: "hi" })).rejects.toMatchObject({ code: "not_found" });
     expect(await s.listOrgMessages(org.id)).toEqual([]);
   });

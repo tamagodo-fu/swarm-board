@@ -1,4 +1,4 @@
-// The judgement skill: the wording of triage's and the secretary's judgements lives in
+// The judgement skill: the wording of triage's and the Chief of Staff's judgements lives in
 // one file per judgement, read again for every prompt (only the files that call needs), so an approved
 // improvement takes effect on the next call. The code keeps only the reply's shape and the safety rules.
 // agents/judgment/ is the shipped template; an org's own files, orgs/<key>/judgment/, replace it one by one.
@@ -10,7 +10,7 @@ export { DEFAULT_JUDGMENT_DIR, orgJudgmentDir, readSkillFiles, skillBody, skillH
 
 /** Triage's prompt is these files' bodies, in this order ("definition" only when a definition is drafted). */
 export const TRIAGE_PARTS = ["triage", "initiative", "size", "definition", "priority", "model-effort", "routing", "project"] as const;
-export const SECRETARY_PART = "secretary";
+export const CHIEF_OF_STAFF_PART = "chief-of-staff";
 export const WEEKLY_PART = "weekly-report";
 /** Most characters a judgement file's body may have: it goes into every call (see the report for why 1,500). */
 export const MAX_CHARS = 1500;
@@ -50,7 +50,7 @@ export function loadOrgJudgment(env: Env, orgKey: string): JudgmentSkill {
 export const triageRules = (skill: JudgmentSkill, needsDefinition: boolean) =>
   TRIAGE_PARTS.filter((p) => needsDefinition || p !== "definition").map((p) => skill.part(p)).join("\n");
 
-export const secretaryRules = (skill: JudgmentSkill) => skill.part(SECRETARY_PART);
+export const chiefOfStaffRules = (skill: JudgmentSkill) => skill.part(CHIEF_OF_STAFF_PART);
 
 /** Files whose body is over `MAX_CHARS`. */
 export const oversized = (files: Record<string, string>) =>

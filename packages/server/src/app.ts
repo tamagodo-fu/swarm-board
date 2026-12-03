@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { addChatFile, addTaskFile, arrangedInbox, chiefOfStaffStatePath, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
+import { addChatFile, askAboutTask, defaultStateDir, addTaskFile, arrangedInbox, chiefOfStaffStatePath, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
 import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE, SEND_REVOKED_NOTICE } from "@swarm-board/runner";
 import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
@@ -13,7 +13,7 @@ import { pulse } from "./pulse.ts";
 export interface AppOptions {
   store: Store;
   /** Takes messages for a task to its agent. Default: the runner's sink (herdr), when `env` and `stateDir` are given;
-   * with neither, they stay in the ledger only. The secretary reads the conversation itself (the runner wakes it). */
+   * with neither, they stay in the ledger only. The Chief of Staff reads the conversation itself (the runner wakes it). */
   sink?: MessageSink;
   /** Environment with `herdr` on PATH, for the default sink. */
   env?: Record<string, string | undefined>;
@@ -302,7 +302,7 @@ export function createApp(opts: AppOptions): App {
     });
   });
 
-  /** The org's conversation with the secretary (oldest first). `?afterSeq=n` returns only newer lines. */
+  /** The org's conversation with the Chief of Staff (oldest first). `?afterSeq=n` returns only newer lines. */
   app.get("/api/orgs/:org/conversation", async (c) => {
     const o = await org(c);
     const raw = c.req.query("afterSeq");
@@ -314,36 +314,36 @@ export function createApp(opts: AppOptions): App {
     }));
   });
 
-  /** The secretary (worker D) writes its replies here: { author: "secretary", body, refs?: ["EX-8"] }. */
+  /** The Chief of Staff (worker D) writes its replies here: { author: "chief-of-staff", body, refs?: ["EX-8"] }. */
   app.post("/api/orgs/:org/conversation", async (c) => {
     const o = await org(c);
     const b = await body(c);
-    const raw = optString(b.author, "author") ?? "secretary";
-    const author = raw === "you" || raw === "secretary" ? raw : bad("author must be you or secretary");
+    const raw = optString(b.author, "author") ?? "chief-of-staff";
+    const author = raw === "you" || raw === "chief-of-staff" ? raw : bad("author must be you or chief-of-staff");
     const refs = b.refs === undefined ? [] : Array.isArray(b.refs) && b.refs.every((r) => typeof r === "string") ? (b.refs as string[]) : bad("refs must be a list of task identifiers");
     const msg = await store.addOrgMessage(o.id, { author, body: optString(b.body, "body") ?? "", refs });
     return c.json(msg, 201);
   });
 
   /**
-   * Compose box: `to` is "secretary" or a task (id / identifier) whose agent gets it directly.
+   * Compose box: `to` is "chief-of-staff" or a task (id / identifier) whose agent gets it directly.
    * While the task's agent waits on an ask, the words are the answer to it (it would not read its pane).
    */
   app.post("/api/messages", async (c) => {
     const b = await body(c);
     const o = (await store.getOrg(optString(b.org, "org") ?? bad("org is required"))) ?? fail404(`org ${String(b.org)}`);
-    const toRaw = optString(b.to, "to") ?? "secretary";
-    /** The id the screen sent its files under, before this line (to the secretary only). */
+    const toRaw = optString(b.to, "to") ?? "chief-of-staff";
+    /** The id the screen sent its files under, before this line (to the Chief of Staff only). */
     const id = optString(b.id, "id");
-    if (id !== undefined && (!MESSAGE_ID.test(id) || toRaw !== "secretary")) bad("id must be a message id of a line to the secretary");
+    if (id !== undefined && (!MESSAGE_ID.test(id) || toRaw !== "chief-of-staff")) bad("id must be a message id of a line to the Chief of Staff");
     const words = (optString(b.body, "body") ?? "").trim();
     const text = words || (id && chatFiles(o.id, id).length ? "ファイルを添付しました" : bad("body is required"));
-    if (toRaw === "secretary") {
+    if (toRaw === "chief-of-staff") {
       await store.addOrgMessage(o.id, { id, author: "you", body: text });
-      const msg = newMessage({ orgId: o.id, kind: "say", to: { kind: "secretary" }, body: text, model: optString(b.model, "model") ?? null });
-      // A sink given by the caller hears these too; the default one leaves them to the runner's secretary.
+      const msg = newMessage({ orgId: o.id, kind: "say", to: { kind: "chief-of-staff" }, body: text, model: optString(b.model, "model") ?? null });
+      // A sink given by the caller hears these too; the default one leaves them to the runner's Chief of Staff.
       await opts.sink?.send(msg);
-      return c.json({ ...msg, delivered: "secretary" }, 202);
+      return c.json({ ...msg, delivered: "chief-of-staff" }, 202);
     }
     const t = (await store.getTask(toRaw)) ?? fail404(`task ${toRaw}`);
     if (t.orgId !== o.id) bad("the task belongs to another org");
@@ -354,10 +354,20 @@ export function createApp(opts: AppOptions): App {
     // The answer goes into the history with the ask, so no separate comment.
     if (!setting && (await answerOpenAsk(store, t, text))) return c.json({ ...msg, delivered: "ask", notice: ASK_NOTICE }, 202);
     const said = await store.comment(t.id, text, HUMAN, { keepSend: setting });
+    // An instruction to a task On Hold means it should go on: Todo is how an agent is asked to take it up.
+    if (!setting && t.state.name === "Backlog") await store.move(t.id, "Todo");
     // The agent in the pane hears at once that it may no longer send.
     const typed = said.data.revokedSend ? { ...msg, body: `${text}\n${SEND_REVOKED_NOTICE}` } : msg;
     const delivery: Delivery = setting ? { delivered: "ledger" } : await deliver(typed);
     return c.json({ ...msg, ...delivery }, 202);
+  });
+
+  /** A question about a task In Review: a copy of the agent's conversation answers it, and the task does not move. */
+  app.post("/api/tasks/:id/ask", async (c) => {
+    const t = await task(c);
+    const question = optString((await body(c)).question, "question") ?? bad("question is required");
+    const answer = await askAboutTask({ store, task: t, question, stateDir: opts.stateDir ?? defaultStateDir(opts.env ?? {}), env: opts.env ?? {} });
+    return c.json(answer);
   });
 
   /** Panel 止める: give the task back to Todo and interrupt the agent in its pane. */
@@ -396,7 +406,7 @@ export function createApp(opts: AppOptions): App {
     return c.json(rows);
   });
 
-  /** 今すぐ進める (the rule of `sb secretary now`, as the human's own act): 「今すぐ」 and Urgent, first on the next tick. */
+  /** 今すぐ進める (the rule of `sb chief-of-staff now`, as the human's own act): 「今すぐ」 and Urgent, first on the next tick. */
   app.post("/api/tasks/:id/now", async (c) => {
     const t = await task(c);
     const updated = await store.updateTask(t.id, nowPatch(t), HUMAN);
@@ -430,7 +440,7 @@ export function createApp(opts: AppOptions): App {
     });
   });
 
-  // ---- files the person attaches to a task, for its agent, or hands the secretary with a line (task-files.ts in the cli) ----
+  // ---- files the person attaches to a task, for its agent, or hands the Chief of Staff with a line (task-files.ts in the cli) ----
   const filesState = () => opts.stateDir ?? bad("this server keeps no files (no state folder)");
   /** As listed for the screen: where a file is on disk stays on the server. */
   const listed = (files: Array<TaskFile & { path: string }>) => files.map(({ path: _, ...f }) => f);

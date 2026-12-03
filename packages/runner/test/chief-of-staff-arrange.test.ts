@@ -2,13 +2,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { arrangedInbox, writeStartQueue } from "@swarm-board/cli";
-import { createSecretary } from "../src/index.ts";
+import { createChiefOfStaff } from "../src/index.ts";
 import { DEF, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 
-function chiefOfStaffFor(w: World, extra: Partial<Parameters<typeof createSecretary>[0]> = {}) {
-  return createSecretary({ store: w.store, org: "EX", env: w.fakes.env, stateDir: stateDir(w), now: () => w.clock.now, arrangeInbox: true, ...extra });
+function chiefOfStaffFor(w: World, extra: Partial<Parameters<typeof createChiefOfStaff>[0]> = {}) {
+  return createChiefOfStaff({ store: w.store, org: "EX", env: w.fakes.env, stateDir: stateDir(w), now: () => w.clock.now, arrangeInbox: true, ...extra });
 }
 
 const replies = (w: World, order: string[]) =>
@@ -63,12 +63,12 @@ describe("the Chief of Staff arranges the Inbox (arrangeInbox)", () => {
     const w = await world();
     const { a, b, c, taskA } = await three(w);
     replies(w, [a, c, b]);
-    const sec = chiefOfStaffFor(w);
-    await sec.run({ kind: "event" });
+    const chiefOfStaff = chiefOfStaffFor(w);
+    await chiefOfStaff.run({ kind: "event" });
     await w.store.act(taskA.id, "go");
     replies(w, [b, c]);
 
-    await sec.run({ kind: "event" });
+    await chiefOfStaff.run({ kind: "event" });
 
     expect(await shown(w)).toEqual([c, b]);
   });
@@ -77,11 +77,11 @@ describe("the Chief of Staff arranges the Inbox (arrangeInbox)", () => {
     const w = await world();
     const { a, b, c } = await three(w);
     replies(w, [c, b, a]);
-    const sec = chiefOfStaffFor(w);
-    await sec.run({ kind: "event" });
+    const chiefOfStaff = chiefOfStaffFor(w);
+    await chiefOfStaff.run({ kind: "event" });
     replies(w, []);
 
-    await sec.run({ kind: "event" });
+    await chiefOfStaff.run({ kind: "event" });
 
     expect(await shown(w)).toEqual([c, b, a]);
   });
@@ -91,11 +91,11 @@ describe("the Chief of Staff arranges the Inbox (arrangeInbox)", () => {
     const { a, b, c } = await three(w);
     const core = await shown(w);
     replies(w, [c, b, a]);
-    const sec = chiefOfStaffFor(w, { fallback: null });
-    await sec.run({ kind: "event" });
+    const chiefOfStaff = chiefOfStaffFor(w, { fallback: null });
+    await chiefOfStaff.run({ kind: "event" });
     w.fakes.reply("claude", "-p", { exitCode: 1, stdout: "usage limit" });
 
-    await expect(sec.run({ kind: "event" })).rejects.toThrow();
+    await expect(chiefOfStaff.run({ kind: "event" })).rejects.toThrow();
 
     expect(await shown(w)).toEqual(core);
   });
@@ -119,13 +119,13 @@ describe("the Chief of Staff arranges the Inbox (arrangeInbox)", () => {
     await three(w);
     replies(w, []);
     const orgs = join(w.fakes.root, "orgs");
-    const sec = chiefOfStaffFor(w, { env: { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: orgs } });
-    await sec.run({ kind: "event" });
-    expect(await sec.onLedgerChange()).toBeNull();
+    const chiefOfStaff = chiefOfStaffFor(w, { env: { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: orgs } });
+    await chiefOfStaff.run({ kind: "event" });
+    expect(await chiefOfStaff.onLedgerChange()).toBeNull();
 
     mkdirSync(join(orgs, "EX", "judgment"), { recursive: true });
-    writeFileSync(join(orgs, "EX", "judgment", "secretary.md"), "---\nname: secretary\ndescription: \"d\"\nused-by: \"u\"\n---\n\n新しい並べ方の規則\n");
-    await sec.onLedgerChange();
+    writeFileSync(join(orgs, "EX", "judgment", "chief-of-staff.md"), "---\nname: chief-of-staff\ndescription: \"d\"\nused-by: \"u\"\n---\n\n新しい並べ方の規則\n");
+    await chiefOfStaff.onLedgerChange();
 
     const call = w.fakes.calls("claude").at(-1)!;
     expect(call.args).not.toContain("--resume");

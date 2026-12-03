@@ -1,5 +1,5 @@
 // The Inbox shows work that moves an initiative first (worker O): those tasks and Urgent ones, then chores,
-// then the daily chore bundles. Within each tier the secretary's order stands.
+// then the daily chore bundles. Within each tier the Chief of Staff's order stands.
 import { initiativeKeyOf, type InboxItem, type Initiative, type Task } from "@swarm-board/core";
 import { LABELS } from "./shape.ts";
 

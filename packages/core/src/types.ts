@@ -441,10 +441,10 @@ export interface TaskEvent {
 
 // ---------- org conversation (Chief of Staff との会話) ----------
 
-/** Who speaks in the org conversation: you, or the secretary agent answering you. */
-export type OrgMessageAuthor = "you" | "secretary";
+/** Who speaks in the org conversation: you, or the Chief of Staff agent answering you. */
+export type OrgMessageAuthor = "you" | "chief-of-staff";
 
-/** A line in the org's conversation with the secretary. Belongs to the org, not to a task. */
+/** A line in the org's conversation with the Chief of Staff. Belongs to the org, not to a task. */
 export interface OrgMessage {
   id: string;
   orgId: string;
@@ -544,6 +544,8 @@ export interface ActOptions {
 
 export interface ClaimOptions {
   agent: string;
+  /** Preferred agent to save when the task has no delegate and this run uses a substitute. Defaults to agent. */
+  defaultDelegate?: string;
   /** Default 10 minutes. */
   ttlMs?: number;
   herdrWorkspace?: string | null;

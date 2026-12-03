@@ -8,7 +8,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { InitiativeHealth, InitiativeUpdateInput, Store } from "@swarm-board/core";
 import type { DraftData } from "./initiative-drafts.ts";
-import { dice } from "./secretary-cases.ts";
+import { dice } from "./chief-of-staff-cases.ts";
 
 /** A text this close to a rejected one is the same draft again. */
 const SAME = 0.8;

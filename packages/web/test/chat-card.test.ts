@@ -1,4 +1,4 @@
-// A task the secretary's reply talks about gets the same decision card as the one-at-a-time flow, in the
+// A task the Chief of Staff's reply talks about gets the same decision card as the one-at-a-time flow, in the
 // conversation: you decide there, and the card turns into what happened.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, open, type Harness } from "./harness.ts";
@@ -33,7 +33,7 @@ async function cutIn(say: string) {
   await box.fill(say);
   await box.press("Enter");
   await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).length).toBe(1);
-  await h.store.addOrgMessage(s.orgId, { author: "secretary", body: "判断のカードを下に出します", refs: [pushed] });
+  await h.store.addOrgMessage(s.orgId, { author: "chief-of-staff", body: "判断のカードを下に出します", refs: [pushed] });
   return page;
 }
 const card = () => h.page.locator(`${tid("chat")} ${tid("chat-card")}`);

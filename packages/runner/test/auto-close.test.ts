@@ -74,7 +74,7 @@ describe("auto close", () => {
     await closerFor(w).closer.tick();
 
     const said = (await w.store.listOrgMessages(w.org.id)).at(-1)!;
-    expect(said).toMatchObject({ author: "secretary", refs: [deck.identifier] });
+    expect(said).toMatchObject({ author: "chief-of-staff", refs: [deck.identifier] });
     expect(said.body).toContain("自動で完了にした 1 件");
     expect(said.body).toContain("z");
 

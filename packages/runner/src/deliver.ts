@@ -1,13 +1,13 @@
-// Delivers a message from the input box: to the secretary, or straight to the session working on a task.
+// Delivers a message from the input box: to the Chief of Staff, or straight to the session working on a task.
 import type { Store, Task } from "@swarm-board/core";
 import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { SEND_REVOKED_NOTICE } from "./prompt.ts";
-import { runningPane } from "./secretary-route.ts";
-import { createSecretary, type SecretaryOptions } from "./secretary.ts";
+import { runningPane } from "./chief-of-staff-route.ts";
+import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
 
-export type MessageTo = { kind: "secretary" } | { kind: "task"; task: string };
+export type MessageTo = { kind: "chief-of-staff" } | { kind: "task"; task: string };
 export interface Message {
   to: MessageTo;
   text: string;
@@ -16,9 +16,9 @@ export interface Message {
 export interface Delivered {
   /**
    * "pane": typed into the running agent; "ask": the answer to the ask the agent waits on (nothing typed);
-   * "ledger": only in the task history (no agent running); "secretary".
+   * "ledger": only in the task history (no agent running); "chief-of-staff".
    */
-  delivered: "pane" | "ask" | "ledger" | "secretary";
+  delivered: "pane" | "ask" | "ledger" | "chief-of-staff";
   /** Task the message ended up on (identifier), if any. */
   task: string | null;
   pane?: string;
@@ -26,11 +26,11 @@ export interface Delivered {
   ask?: string;
   /** Toast for the human (delivered "ask"). */
   notice?: string;
-  /** The secretary's reply in the conversation. */
+  /** The Chief of Staff's reply in the conversation. */
   say?: string;
 }
 
-export interface DeliveryOptions extends Omit<SecretaryOptions, "deliverToTask"> {
+export interface DeliveryOptions extends Omit<ChiefOfStaffOptions, "deliverToTask"> {
   env: Env;
   herdr?: Herdr;
 }
@@ -55,7 +55,7 @@ export function createDelivery(opts: DeliveryOptions) {
     return pane;
   }
 
-  const secretary = createSecretary({
+  const chiefOfStaff = createChiefOfStaff({
     ...opts,
     deliverToTask: async (taskId, text) => {
       await toAgent(await orgTask(taskId), text);
@@ -63,12 +63,12 @@ export function createDelivery(opts: DeliveryOptions) {
   });
 
   async function send(msg: Message): Promise<Delivered> {
-    if (msg.to.kind === "secretary") {
+    if (msg.to.kind === "chief-of-staff") {
       const org = await store.getOrg(opts.org);
       if (!org) throw new Error(`org not found: ${opts.org}`);
       await store.addOrgMessage(org.id, { author: "you", body: msg.text });
-      const out = (await secretary.catchUp()).at(-1);
-      return { delivered: "secretary", task: out?.routedTo ?? null, say: out?.say ?? "" };
+      const out = (await chiefOfStaff.catchUp()).at(-1);
+      return { delivered: "chief-of-staff", task: out?.routedTo ?? null, say: out?.say ?? "" };
     }
     const task = await orgTask(msg.to.task);
     // The answer goes into the task history with the ask, so no separate comment.
@@ -79,5 +79,5 @@ export function createDelivery(opts: DeliveryOptions) {
     return pane ? { delivered: "pane", task: task.identifier, pane } : { delivered: "ledger", task: task.identifier };
   }
 
-  return { send, secretary };
+  return { send, chiefOfStaff };
 }

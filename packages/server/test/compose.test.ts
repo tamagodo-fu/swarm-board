@@ -143,11 +143,11 @@ describe("止める from the screen", () => {
   });
 });
 
-describe("a message to the secretary", () => {
-  it("is kept in the conversation for the runner's secretary; the server calls nothing itself", async () => {
+describe("a message to the Chief of Staff", () => {
+  it("is kept in the conversation for the runner's Chief of Staff; the server calls nothing itself", async () => {
     const w = await working();
 
-    await t.call("POST", "/api/messages", { org: "EX", to: "secretary", body: "status?" });
+    await t.call("POST", "/api/messages", { org: "EX", to: "chief-of-staff", body: "status?" });
 
     expect((await t.store.listOrgMessages(w.org.id)).map((m) => m.body)).toEqual(["status?"]);
     expect(w.herdr.calls()).toEqual([]);

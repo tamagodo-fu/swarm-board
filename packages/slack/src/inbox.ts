@@ -1,6 +1,6 @@
 // The owner's Inbox in a Slack DM: one item at a time, the head of the screen's Inbox. When another item
 // becomes the head, the card is closed and the new head is posted, so the DM does not fall behind the screen.
-// The secretary's reply brings a card again below it, so the conversation does not bury what waits.
+// The Chief of Staff's reply brings a card again below it, so the conversation does not bury what waits.
 // Buttons write to the ledger through core with the server's rules (act / 後回し = snooze / undo).
 // Only the owner's clicks count; everyone else's are logged and ignored. Messages go only to the owner's DM.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -60,7 +60,7 @@ interface Msg {
   ts: string;
   /** When this card took the place of one still waiting (ms): a text typed just then may be about that one. */
   replacedAt?: number;
-  /** 元に戻す or the secretary's reply brought this card over this head (its key): it stays until yet another head comes. */
+  /** 元に戻す or the Chief of Staff's reply brought this card over this head (its key): it stays until yet another head comes. */
   over?: string;
 }
 
@@ -71,18 +71,18 @@ interface State {
   /** `start`: the start line it shows (followed while it is the last handled message). */
   lastDone: (Msg & { label: string; start?: string | null }) | null;
   /** The org conversation is relayed to the DM after this seq (null: not watching yet). */
-  secretarySeq: number | null;
-  /** The secretary's lines reach the DM only until this time (ms), set when the owner writes to it from Slack. */
+  chiefOfStaffSeq: number | null;
+  /** The Chief of Staff's lines reach the DM only until this time (ms), set when the owner writes to it from Slack. */
   replyUntil?: number | null;
 }
 
-/** How long after a text from Slack the secretary's lines are relayed (it also talks on every ledger change). */
+/** How long after a text from Slack the Chief of Staff's lines are relayed (it also talks on every ledger change). */
 const REPLY_WINDOW_MS = 15 * 60_000;
 
-/** A text this soon after a card was replaced goes to the secretary without a card: which one it means is unclear. */
+/** A text this soon after a card was replaced goes to the Chief of Staff without a card: which one it means is unclear. */
 const REPLACED_GRACE_MS = 2 * 60_000;
 
-const EMPTY: State = { shown: null, lastDone: null, secretarySeq: null };
+const EMPTY: State = { shown: null, lastDone: null, chiefOfStaffSeq: null };
 
 type Op = { action: HumanAction; label: string; option?: number } | { action: "later"; label: string };
 
@@ -219,25 +219,25 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     return { ...state, lastDone: { ...last, start } };
   }
 
-  /** Post the secretary's new lines in the org conversation to the DM (the same lines the screen's chat shows).
+  /** Post the Chief of Staff's new lines in the org conversation to the DM (the same lines the screen's chat shows).
    * `talked`: null when nothing was posted, else the tasks those lines talk about, the latest line's first. */
-  async function relaySecretary(o: Org, state: State): Promise<{ state: State; talked: string[] | null }> {
-    if (state.secretarySeq === null) {
+  async function relayChiefOfStaff(o: Org, state: State): Promise<{ state: State; talked: string[] | null }> {
+    if (state.chiefOfStaffSeq === null) {
       // Start watching now: earlier lines are not replayed.
       const last = (await store.listOrgMessages(o.id)).at(-1);
-      return { state: { ...state, secretarySeq: last?.seq ?? 0 }, talked: null };
+      return { state: { ...state, chiefOfStaffSeq: last?.seq ?? 0 }, talked: null };
     }
-    const lines = await store.listOrgMessages(o.id, { afterSeq: state.secretarySeq });
+    const lines = await store.listOrgMessages(o.id, { afterSeq: state.chiefOfStaffSeq });
     if (!lines.length) return { state, talked: null };
     const listening = (state.replyUntil ?? 0) > now().getTime();
     const channel = listening ? await ownerDm() : "";
-    const replies = listening ? lines.filter((l) => l.author === "secretary") : [];
+    const replies = listening ? lines.filter((l) => l.author === "chief-of-staff") : [];
     for (const m of replies) {
       await client.chat.postMessage({ ...NO_UNFURL, channel, ...noteMessage(`Chief of Staff: ${m.body}`) });
-      log(`[${o.key}] secretary reply relayed (seq ${m.seq})`);
+      log(`[${o.key}] Chief of Staff reply relayed (seq ${m.seq})`);
     }
     const talked = replies.length ? replies.toReversed().flatMap((m) => m.refs) : null;
-    return { state: { ...state, secretarySeq: lines.at(-1)!.seq }, talked };
+    return { state: { ...state, chiefOfStaffSeq: lines.at(-1)!.seq }, talked };
   }
 
   /** Close the card on screen (no buttons stay on it) and post `item` as the card. */
@@ -248,11 +248,11 @@ export function createSlackInbox(opts: SlackInboxOptions) {
   }
 
   /** Keep the DM on the head of the Inbox. An item handled elsewhere (the screen) or no longer first is closed here.
-   * After the secretary's reply, the card comes again below it, as on the screen's chat: the task the reply talks
+   * After the Chief of Staff's reply, the card comes again below it, as on the screen's chat: the task the reply talks
    * about if it waits, else the one the DM was on. */
   async function syncNow(): Promise<void> {
     const o = await org();
-    const relayed = await relaySecretary(o, load(o));
+    const relayed = await relayChiefOfStaff(o, load(o));
     const { talked } = relayed;
     let state = await followStart(o, relayed.state);
     const items = await queue(o);
@@ -353,8 +353,8 @@ export function createSlackInbox(opts: SlackInboxOptions) {
 
   const short = (s: string) => (s.length > 60 ? `${s.slice(0, 60)}…` : s).replace(/\s+/g, " ");
 
-  /** A text in the DM goes to the secretary through the org conversation, like the screen's chat (the runner's
-   * secretary picks it up). The item shown goes with it as context: the words decide what they are about. */
+  /** A text in the DM goes to the Chief of Staff through the org conversation, like the screen's chat (the runner's
+   * Chief of Staff picks it up). The item shown goes with it as context: the words decide what they are about. */
   async function handleMessageNow(m: MessageInput): Promise<void> {
     if (m.user !== opts.user) return ignore(m.user, "text");
     const text = m.text.trim();
@@ -367,8 +367,8 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     const unclear = !!item && !!shown!.replacedAt && now().getTime() - shown!.replacedAt < REPLACED_GRACE_MS;
     const card = item && !unclear ? cardOf(item) : undefined;
     await store.addOrgMessage(o.id, { author: "you", body: text, card });
-    log(`[${o.key}] text sent to the secretary${card ? ` (card ${card.identifier})` : ""}: ${short(text)}`);
-    // The secretary cannot allow or deny: that stays the owner's button.
+    log(`[${o.key}] text sent to the Chief of Staff${card ? ` (card ${card.identifier})` : ""}: ${short(text)}`);
+    // The Chief of Staff cannot allow or deny: that stays the owner's button.
     const hint = unclear
       ? "\nカードを出し直した直後なので、どのカードの話かは付けていません"
       : card?.kind === "permission" ? "\n許可・拒否はカードのボタンで押してください" : "";

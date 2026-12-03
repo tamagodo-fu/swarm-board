@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { markResident, moveChatFiles } from "@swarm-board/cli";
+import { markResident, moveChatFiles, moveChiefOfStaffFiles } from "@swarm-board/cli";
 import { ledgerFromEnv, openStoreFromEnv } from "@swarm-board/cli/open";
 import { startAgentServer } from "./agent-api.ts";
 import { startServer } from "./serve.ts";
@@ -28,6 +28,7 @@ if (agentPort && agentPort === port) throw new Error("SWARM_BOARD_AGENT_PORT mus
 
 markResident(stateDir, "server"); // `sb restore` refuses while this process is alive
 moveChatFiles(stateDir);
+moveChiefOfStaffFiles(stateDir, env.SWARM_BOARD_ORGS_DIR);
 const store = await openStoreFromEnv(env);
 const server = await startServer({ store, port, staticDir: existsSync(web) ? web : undefined, artifactsDir, stateDir, env });
 // The person's server stays up without it: the runner then refuses to start the confined panes, and says why.

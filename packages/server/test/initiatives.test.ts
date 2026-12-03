@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEF, SRC, makeApp } from "./support.ts";
 
-const COS = { kind: "agent", name: "secretary" } as const;
+const CHIEF_OF_STAFF = { kind: "agent", name: "chief-of-staff" } as const;
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 let orgId: string;
@@ -47,8 +47,8 @@ describe("initiatives", () => {
   it("lists the drafts, approves one with corrections, rejects another, and counts a week of drafts as one thing waiting", async () => {
     const a = await t.store.createInitiative(orgId, { name: "A" });
     const b = await t.store.createInitiative(orgId, { name: "B" });
-    const d1 = await t.store.draftInitiativeUpdate(orgId, a.key, { health: "onTrack", body: "a" }, COS);
-    const d2 = await t.store.draftInitiativeUpdate(orgId, b.key, { health: "onTrack", body: "b" }, COS);
+    const d1 = await t.store.draftInitiativeUpdate(orgId, a.key, { health: "onTrack", body: "a" }, CHIEF_OF_STAFF);
+    const d2 = await t.store.draftInitiativeUpdate(orgId, b.key, { health: "onTrack", body: "b" }, CHIEF_OF_STAFF);
     expect((await t.call("GET", "/api/orgs/EX/initiative-drafts")).body).toHaveLength(2);
     expect((await t.call("GET", "/api/orgs")).body[0].waiting).toBe(1);
 

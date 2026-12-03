@@ -21,7 +21,7 @@ description: 人の指摘(FB・差し戻し・コメント)から、swarm-board 
 | 原因 | 直す場所 |
 |---|---|
 | 手順に書いていない、書き方があいまい、他の記述とぶつかる(どの Org でも同じに効く) | `.agents/skills/swarm-board-*/SKILL.md` |
-| 起動時や Chief of Staff に渡る文が原因 | `packages/runner/src/` のプロンプト(`prompt.ts`、`procedures.ts`、`secretary-prompt.ts` など) |
+| 起動時や Chief of Staff に渡る文が原因 | `packages/runner/src/` のプロンプト(`prompt.ts`、`procedures.ts`、`chief-of-staff-prompt.ts` など) |
 | 文では防げず、コードで防ぐべき | 該当のコード |
 | ある skill の手順のうち、この Org だけの決まり(本人の好み、社内の資料の場所、固有名詞) | Org のフォルダの `skills/<skill の名前>/SKILL.md`(公開の手順への追記。場所はタスクの説明) |
 | skill によらない、この Org 全体の決まり | Org のフォルダの `instructions.md`(場所はタスクの説明) |
@@ -38,7 +38,8 @@ description: 人の指摘(FB・差し戻し・コメント)から、swarm-board 
 - repo は公開されます。指摘の引用、タスクの identifier、会社名、人名、社内のパスと URL を、コード・skill・試験・commit message に書きません。一般の言い方に直します。
 - 人の許可や確認を求める記述(guard の hook、許可の手順、マージ前の確認)は弱めません。直したい理由があれば、提出の冒頭に書いて人に決めてもらいます。
 - 迷ったら Org のフォルダに書きます。公開の skill に入れてよいのは、どの Org で読んでも正しい一般の手順だけです。
-- Org のフォルダの追記(`skills/<skill の名前>/SKILL.md`)は、公開の skill と同じ frontmatter(`name` だけでよい)と本文で書きます。公開の手順は写さず、足す・置き換える点だけを書きます。公開の手順の後に読まれ、食い違う時は追記が勝ちます。
+- Org のフォルダの追記(`skills/<skill の名前>/SKILL.md`)は、公開の skill と同じ frontmatter(`name` だけでよい)と本文で書きます。公開の手順は写さず、足す・置き換える点だけを書きます。置き換える時は「3. の空き時間を探す範囲は…にする」のように、公開の手順のどこを置き換えるかを名指しします。公開の手順の後に読まれ、食い違う時は追記が勝ちます。
+- 1 つの skill に、どの Org でも通じる手順と、この Org だけの値(時間帯・文面・資料の場所など)が混ざる時は分けます。公開の skill には一般の既定値か「Org の追記に決まりがあればそれに従う」だけを残し、この Org の値は追記に書きます。公開の skill に既に固有の値が入っている時は、公開側を一般の言い方に直す差分も一緒に出します。
 - Org のフォルダ(`instructions.md` と `skills/`)は repo の外にあり、書いた時点で次の agent から効きます。差分を見せて人の許可を得てから書きます。
 
 ## 4. 反映して提出する

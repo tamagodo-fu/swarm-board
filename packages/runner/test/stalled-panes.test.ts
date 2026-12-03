@@ -1,8 +1,11 @@
 // 2026-11-27: four In Progress panes had stopped working (three on a usage limit, one idle without submitting),
 // yet their leases kept being renewed and the 4 slots stayed full for a day.
 import { describe, expect, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createRunner } from "../src/index.ts";
-import { launchScripts, mkProject, world, type World } from "./support.ts";
+import { holdModel } from "../src/model-limits.ts";
+import { DEF, launchScripts, mkProject, world, type World } from "./support.ts";
 
 function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
   return createRunner({
@@ -108,6 +111,93 @@ describe("runner: a pane stopped on a usage limit", () => {
     const report = await runner.tick();
     expect(report.started.map((s) => s.task)).toEqual([t!.identifier]);
     expect(launchedModels(w).at(-1)).toBe("sonnet");
+  });
+
+  it("hands a stopped Claude task to Codex when both Claude models are limited", async () => {
+    const w = await world();
+    const options = { agents: ["claude-code"], codexOnClaudeLimit: true, maxConcurrent: 1 };
+    const { tasks: [t], runner } = await started(w, 1, options);
+    w.fakes.setAgent("w9:p1", "claude", "idle");
+    w.fakes.setTail("w9:p1", LIMIT);
+    w.clock.advance(60_000);
+    const { pane, sessionId, tab } = (await runner.tick()).started[0]!;
+    const transcript = mkProject(w.home, ".claude/projects", "legal-app");
+    const entry = (text: string, isApiErrorMessage = false) => JSON.stringify({
+      type: "assistant", timestamp: w.clock.now.toISOString(), isApiErrorMessage,
+      message: { content: [{ type: "text", text }] },
+    });
+    const progress = "The draft is in reply.md and still needs a final review.";
+    const outage = "You've hit your Opus limit · resets 4pm (Asia/Tokyo)";
+    writeFileSync(join(transcript, `${sessionId}.jsonl`), [entry(progress), entry(outage, true)].join("\n"));
+    w.fakes.setAgent(pane, "claude", "idle");
+    w.fakes.setTail(pane, outage);
+
+    w.clock.advance(60_000);
+    const report = await runner.tick();
+    expect(report.started.map(({ task, agent }) => ({ task, agent }))).toEqual([{ task: t!.identifier, agent: "codex" }]);
+    expect(w.fakes.herdr().tabs.map((t) => t.tab_id)).not.toContain(tab);
+    const codex = w.fakes.calls("codex").at(-1)!;
+    expect(codex.args.at(-1)).toContain(progress);
+    expect(codex.env.SWARM_BOARD_RUN).toBe((await w.store.getTask(t!.id))!.lease!.runId);
+    expect((await w.store.getTask(t!.id))!.delegate).toBe("claude-code");
+
+    const queued = await w.todo();
+    w.fakes.setAgent(report.started[0]!.pane, "codex", "idle");
+    w.fakes.setTail(report.started[0]!.pane, "You've hit your usage limit. Try again later.");
+    w.clock.advance(60_000);
+    const limited = await runnerFor(w, options).tick();
+    expect(limited.started.map((s) => s.agent)).toContain("grok");
+    expect(limited.skipped.map((s) => s.reason)).not.toContain("model_limit");
+    expect(limited.started.some((s) => s.task === queued.identifier && s.agent !== "grok")).toBe(false);
+
+    w.clock.advance(24 * 3_600_000);
+    expect((await runnerFor(w, options).tick()).started[0]?.agent).toBe("claude-code");
+  });
+
+  it("waits for Claude on confined tasks and preserves Claude as the preferred agent for new tasks", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const intake = await w.store.createTask(w.org.id, { title: "Intake", definition: DEF, project: "legal-app", state: "Todo" }, { kind: "system", name: "intake-gmail" });
+    const regular = await w.todo();
+    const until = new Date(w.clock.now.getTime() + 3_600_000);
+    for (const model of ["sonnet", "opus"]) holdModel(join(w.fakes.root, "state"), model, until);
+
+    const report = await runnerFor(w, { agents: ["claude-code"], codexOnClaudeLimit: true, sandbox: { intakeTasks: true } }).tick();
+
+    expect(report.skipped).toContainEqual({ task: intake.identifier, reason: "model_limit" });
+    expect(report.started.map(({ task, agent }) => ({ task, agent }))).toEqual([{ task: regular.identifier, agent: "codex" }]);
+    expect((await w.store.getTask(regular.id))!.delegate).toBe("claude-code");
+  });
+
+  it("starts on Grok when Codex is limited too, then returns through Codex to Claude", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const stateDir = join(w.fakes.root, "state");
+    const claudeUntil = new Date(w.clock.now.getTime() + 2 * 3_600_000);
+    const codexUntil = new Date(w.clock.now.getTime() + 30 * 60_000);
+    for (const model of ["sonnet", "opus"]) holdModel(stateDir, model, claudeUntil);
+    holdModel(stateDir, "codex", codexUntil);
+    const options = { agents: ["claude-code"], codexOnClaudeLimit: true, maxConcurrent: 1 };
+    const runner = runnerFor(w, options);
+    const task = await w.todo();
+
+    const grok = await runner.tick();
+    expect(grok.started.map(({ task: id, agent }) => ({ task: id, agent }))).toEqual([{ task: task.identifier, agent: "grok" }]);
+    expect((await w.store.getTask(task.id))!.delegate).toBe("claude-code");
+    w.fakes.setAgent(grok.started[0]!.pane, "grok", "working");
+
+    w.clock.advance(31 * 60_000);
+    const codex = await runner.tick();
+    expect(codex.started.map(({ task: id, agent }) => ({ task: id, agent }))).toEqual([{ task: task.identifier, agent: "codex" }]);
+    expect((await w.store.getTask(task.id))!.delegate).toBe("claude-code");
+    const stopped = (await w.store.listEvents(task.id)).filter((e) => e.type === "stopped").at(-1);
+    expect(stopped?.body).toContain("Codex");
+    w.fakes.setAgent(codex.started[0]!.pane, "codex", "working");
+
+    w.clock.advance(2 * 3_600_000);
+    const claude = await runner.tick();
+    expect(claude.started.map(({ task: id, agent }) => ({ task: id, agent }))).toEqual([{ task: task.identifier, agent: "claude-code" }]);
+    expect((await w.store.listEvents(task.id)).filter((e) => e.type === "stopped").at(-1)?.body).toContain("Claude Code");
   });
 
   it("does not renew the lease of a pane on its limit", async () => {

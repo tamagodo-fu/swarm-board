@@ -36,9 +36,9 @@ try {
   await page.waitForTimeout(200);
   await shot("list");
   const org = (await h.store.getOrg("EX"))!;
-  const COS = { kind: "agent", name: "secretary" } as const;
+  const CHIEF_OF_STAFF = { kind: "agent", name: "chief-of-staff" } as const;
   const KR = "example-company/KR1-1";
-  const update = (key: string, health: "onTrack" | "atRisk" | "offTrack", body: string) => h.store.postInitiativeUpdate(org.id, key, { health, body }, COS);
+  const update = (key: string, health: "onTrack" | "atRisk" | "offTrack", body: string) => h.store.postInitiativeUpdate(org.id, key, { health, body }, CHIEF_OF_STAFF);
   await update(KR, "atRisk", "事例集の 3 件で効果の数字が見つかっていません。あなたの判断を待っています。");
   await update(KR, "onTrack", "追加要件の比較と議事録の共有が終わりました。次は打ち合わせの設定です。");
   await update("example-company/KR1-2", "atRisk", "権限のグループ名の制限で、一部のチームが登録できていません。");
@@ -59,8 +59,8 @@ try {
   await tid("update").nth(4).waitFor();
   await page.mouse.move(0, 0);
   await shot("pulse");
-  await h.store.draftInitiativeUpdate(org.id, KR, { health: "onTrack", body: "今週は 2 件が完了しました。打ち合わせの設定が次です。" }, COS);
-  await h.store.draftInitiativeUpdate(org.id, own.key, { health: "atRisk", body: "担当者の返事を待っています。" }, COS);
+  await h.store.draftInitiativeUpdate(org.id, KR, { health: "onTrack", body: "今週は 2 件が完了しました。打ち合わせの設定が次です。" }, CHIEF_OF_STAFF);
+  await h.store.draftInitiativeUpdate(org.id, own.key, { health: "atRisk", body: "担当者の返事を待っています。" }, CHIEF_OF_STAFF);
   await tid("nav-queue").click();
   await tid("report-row").click();
   await tid("report").waitFor();

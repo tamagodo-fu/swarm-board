@@ -15,9 +15,9 @@ import { parseDraft, weeklyPrompt } from "./initiative-drafts.ts";
 import type { JudgmentSkill } from "./judgment-skill.ts";
 import { weeklyCases, weeklyPoints, type WeeklyCase } from "./weekly-cases.ts";
 import { parseJsonReply } from "./llm.ts";
-import { parseRoute } from "./secretary.ts";
-import { concordance, dice, secretaryCases, type SecretaryCase } from "./secretary-cases.ts";
-import { secretaryPromptOf } from "./secretary-prompt.ts";
+import { parseRoute } from "./chief-of-staff.ts";
+import { concordance, dice, chiefOfStaffCases, type ChiefOfStaffCase } from "./chief-of-staff-cases.ts";
+import { chiefOfStaffPromptOf } from "./chief-of-staff-prompt.ts";
 import { parseDefinition, parseShape } from "./shape.ts";
 import { openInitiatives, triagePrompt } from "./triage-prompt.ts";
 
@@ -92,27 +92,27 @@ export function pointsFor(c: JudgmentCase, reply: ReturnType<typeof readReply> |
   return p;
 }
 
-/** Points of a secretary case: the route by its answer (the kind, and the task when it names one, or only "not
+/** Points of a Chief of Staff case: the route by its answer (the kind, and the task when it names one, or only "not
  * this kind"); the order by the pairs of handled items it puts the way the person did. */
-export function secretaryPoints(c: SecretaryCase, r: Record<string, unknown> | null): CaseResult["points"] {
+export function chiefOfStaffPoints(c: ChiefOfStaffCase, r: Record<string, unknown> | null): CaseResult["points"] {
   const p: CaseResult["points"] = {};
   const g = c.gold;
   if (g.route) {
     const route = r ? parseRoute(r.route) : null;
     const ok = !!route && (g.route.not ? route.kind !== g.route.not : route.kind === g.route.value && (!g.route.task || (route.kind === "task" && route.task === g.route.task)));
-    p["secretary-route"] = ok ? 1 : 0;
+    p["chief-of-staff-route"] = ok ? 1 : 0;
   }
   if (g.order) {
     const shown = c.input.views.map((v) => v.identifier);
     const picked = Array.isArray(r?.order) ? [...new Set((r!.order as unknown[]).filter((x): x is string => typeof x === "string" && shown.includes(x)))] : null;
-    p["secretary-order"] = picked ? concordance([...picked, ...shown.filter((id) => !picked.includes(id))], g.order.value) : 0;
+    p["chief-of-staff-order"] = picked ? concordance([...picked, ...shown.filter((id) => !picked.includes(id))], g.order.value) : 0;
   }
   return p;
 }
 
-/** The secretary's prompt for the case, as on a new day's session (the rules included), without lookups. */
-const secretaryCasePrompt = (c: SecretaryCase, skill: JudgmentSkill) =>
-  secretaryPromptOf({ name: c.input.orgName }, c.input.views, c.input.text === null ? { kind: "event" } : { kind: "message", text: c.input.text }, false, c.input.recent, false, skill);
+/** The Chief of Staff's prompt for the case, as on a new day's session (the rules included), without lookups. */
+const chiefOfStaffCasePrompt = (c: ChiefOfStaffCase, skill: JudgmentSkill) =>
+  chiefOfStaffPromptOf({ name: c.input.orgName }, c.input.views, c.input.text === null ? { kind: "event" } : { kind: "message", text: c.input.text }, false, c.input.recent, false, skill);
 
 export function scoresOf(results: CaseResult[]): Scores {
   const out = {} as Scores;
@@ -184,9 +184,9 @@ export async function evaluate(o: {
   until: string;
   now: Date;
   concurrency?: number;
-  /** The secretary's cases; their results follow triage's in `cases`. */
-  secretary?: SecretaryCase[];
-  /** The weekly report's cases; their results follow the secretary's. */
+  /** The Chief of Staff's cases; their results follow triage's in `cases`. */
+  chiefOfStaff?: ChiefOfStaffCase[];
+  /** The weekly report's cases; their results follow the Chief of Staff's. */
   weekly?: WeeklyCase[];
   /** The ledger cases; their results come last. */
   intake?: IntakeCase[];
@@ -200,25 +200,25 @@ export async function evaluate(o: {
     usage.inputTokens += u.tokens.input + u.tokens.cacheRead + u.tokens.cacheWrite;
     usage.outputTokens += u.tokens.output;
   };
-  const sec = o.secretary ?? [];
+  const chiefOfStaff = o.chiefOfStaff ?? [];
   const weekly = o.weekly ?? [];
   const ledger = { intake: o.intake ?? [], autoClose: o.autoClose ?? [], decisions: o.decisions ?? [] };
   const ledgerJobs = judgeLedger({ ...ledger, skill: o.skill, ask: (prompt) => (usage.calls++, o.ask(prompt, onUsage)) });
-  const before = o.cases.length + sec.length + weekly.length;
+  const before = o.cases.length + chiefOfStaff.length + weekly.length;
   const total = before + ledgerJobs.length;
   const results: CaseResult[] = new Array(total);
   const judge = async (i: number): Promise<CaseResult> => {
     if (i >= before) return ledgerJobs[i - before]!();
     usage.calls++;
-    if (i >= o.cases.length + sec.length) {
-      const c = weekly[i - o.cases.length - sec.length]!;
+    if (i >= o.cases.length + chiefOfStaff.length) {
+      const c = weekly[i - o.cases.length - chiefOfStaff.length]!;
       const reply = await o.ask(weeklyPrompt(c.data, o.skill), onUsage).then(parseDraft).catch(() => null);
       return { task: c.id, points: { "weekly-report": weeklyPoints(c, reply) }, reply: reply && { ...reply } };
     }
     if (i >= o.cases.length) {
-      const c = sec[i - o.cases.length]!;
-      const reply = await o.ask(secretaryCasePrompt(c, o.skill), onUsage).then(parseJsonReply).catch(() => null);
-      return { task: c.id, points: secretaryPoints(c, reply), reply };
+      const c = chiefOfStaff[i - o.cases.length]!;
+      const reply = await o.ask(chiefOfStaffCasePrompt(c, o.skill), onUsage).then(parseJsonReply).catch(() => null);
+      return { task: c.id, points: chiefOfStaffPoints(c, reply), reply };
     }
     const c = o.cases[i]!;
     const prompt = triagePrompt(c.input.task, c.input.events, o.initiatives, null, c.judgedAt.slice(0, 10), true, o.skill);
@@ -279,7 +279,7 @@ export async function evaluateOrg(o: {
   label: string;
   now: Date;
   days?: number;
-  /** Where the secretary's decision log is (without it, the secretary's inboxes are rebuilt from the ledger). */
+  /** Where the Chief of Staff's decision log is (without it, the Chief of Staff's inboxes are rebuilt from the ledger). */
   stateDir?: string;
   /** Already collected (the weekly loop judges the same cases with two skills). */
   cases?: CaseSet;
@@ -290,21 +290,21 @@ export async function evaluateOrg(o: {
   const since = periodStart(until, (o.days ?? 28) + 1);
   const cases = o.cases ?? {
     triage: await collectCases(o.store, org.id, since, until),
-    secretary: (await secretaryCases({ store: o.store, org: o.org, stateDir: o.stateDir, since, until, now: o.now })).filter((c) => c.gold.route || c.gold.order),
+    chiefOfStaff: (await chiefOfStaffCases({ store: o.store, org: o.org, stateDir: o.stateDir, since, until, now: o.now })).filter((c) => c.gold.route || c.gold.order),
     weekly: o.stateDir ? await weeklyCases({ store: o.store, stateDir: o.stateDir, org: org.key, since, until }) : [],
     intake: await intakeCases(o.store, org.id, since, until),
     autoClose: await autoCloseCases(o.store, org.id, since, until, o.now),
     decisions: o.stateDir ? await decisionCases(o.store, org.id, o.stateDir, since, until) : [],
   };
   const initiatives = await o.store.listInitiatives(org.id);
-  const result = await evaluate({ cases: cases.triage, secretary: cases.secretary, weekly: cases.weekly, intake: cases.intake, autoClose: cases.autoClose, decisions: cases.decisions, initiatives, skill: o.skill, ask: o.ask, label: o.label, skillHash: o.skillHash, model: o.model, since, until, now: o.now });
+  const result = await evaluate({ cases: cases.triage, chiefOfStaff: cases.chiefOfStaff, weekly: cases.weekly, intake: cases.intake, autoClose: cases.autoClose, decisions: cases.decisions, initiatives, skill: o.skill, ask: o.ask, label: o.label, skillHash: o.skillHash, model: o.model, since, until, now: o.now });
   return { result, cases };
 }
 
 /** The answer keys; an evaluation's `cases` follow this order. */
 export interface CaseSet {
   triage: JudgmentCase[];
-  secretary: SecretaryCase[];
+  chiefOfStaff: ChiefOfStaffCase[];
   weekly: WeeklyCase[];
   intake: IntakeCase[];
   autoClose: AutoCloseCase[];

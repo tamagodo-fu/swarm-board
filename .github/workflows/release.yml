@@ -1,0 +1,24 @@
+name: release
+
+# v で始まるタグを push すると、CHANGELOG.md のその版の節を説明にして GitHub の release を作る。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: release の説明を CHANGELOG から作る
+        run: node scripts/release.ts notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+      - name: release を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

@@ -60,10 +60,10 @@ describe("sb tasks — human operations", () => {
     expect((await store.getTask(t.id))!.definition).toBeNull();
   });
 
-  it("files a Todo without a definition for the human, not for an agent or the secretary", async () => {
+  it("files a Todo without a definition for the human, not for an agent or the Chief of Staff", async () => {
     const argv = ["tasks", "create", "--title", "t", "--state", "Todo"];
     expect((await (await board()).sb(argv)).code).toBe(0);
-    for (const env of [{ SWARM_BOARD_AGENT: "codex" }, { SWARM_BOARD_SECRETARY_CALL: "/nowhere" }] as Record<string, string>[]) {
+    for (const env of [{ SWARM_BOARD_AGENT: "codex" }, { SWARM_BOARD_CHIEF_OF_STAFF_CALL: "/nowhere" }] as Record<string, string>[]) {
       const r = await (await board(env)).sb(argv);
       expect(r.code).toBe(1);
       expect(r.stderr).toMatch(/missing_definition/);

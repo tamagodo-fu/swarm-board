@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The resident runner (launchd keeps it alive). Every interval, for each org:
-// return expired tasks, relay late answers, start claimable tasks, and wake the secretary on changes.
+// return expired tasks, relay late answers, start claimable tasks, and wake the Chief of Staff on changes.
 // Initiatives are imported (initiatives.import.command) at start and hourly. Then the decision loop: once a day the decision rules are distilled per project. In an org with
 // decisionsProposal on, on Monday morning (Japan time) the week's candidates for gbrain decisions/ are filed as one Triage task.
 //
@@ -32,7 +32,7 @@
 //                                                             the skills and prompts improvement from what the person said
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
 //   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
-//   runner      { maxConcurrent, agents, idleMinutes, afterNudgeMinutes }
+//   runner      { maxConcurrent, agents, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit }
 //                                                             an idle pane is nudged after idleMinutes (20) and stopped
 //                                                             afterNudgeMinutes (20) later; a pane on a usage limit is stopped at once
 //   slack       { autoSend, prefix }                          false (default): agents leave Slack as a draft for the person;
@@ -42,6 +42,9 @@
 //   systemProject "swarm-board"                               project of tasks about swarm-board itself (default: this repository's folder name)
 //   sandbox { intakeTasks, allowedDomains }                   confine the Claude Code panes of tasks an intake filed
 //                                                             (needs SWARM_BOARD_AGENT_PORT, also set for the server)
+//   browser { profile, session, playwrightProfile }           a browser profile the person signed in to once: agent panes drive it with
+//                                                             agent-browser (and playwright-cli, for recordings), not those of intake
+//                                                             tasks (docs/browser.md)
 //   projects { "<project>": { worktree } }                    each task in its own git worktree (default true for systemProject only)
 //   internalDomains ["example.com"]                           your organisation's mail domains (default: the person's own)
 //
@@ -51,7 +54,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { markResident, moveChatFiles } from "@swarm-board/cli";
+import { markResident, moveChatFiles, moveChiefOfStaffFiles } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
@@ -69,6 +72,7 @@ import {
   templateDir,
   evaluateOrg,
   improveJudgment,
+  chiefOfStaffOf,
   jobsFor,
   readSkillFiles,
   saveEval,
@@ -99,6 +103,7 @@ async function main() {
   const interval = Number(env.SWARM_BOARD_RUNNER_INTERVAL_MS || 15_000);
   markResident(stateDir, "runner"); // `sb restore` refuses while this process is alive
   moveChatFiles(stateDir);
+  moveChiefOfStaffFiles(stateDir, orgsDir);
   const store = await openStoreFromEnv(env);
   const keys = values.org?.length ? values.org : (await store.listOrgs()).map((o) => o.key);
 
@@ -164,6 +169,7 @@ async function main() {
       systemProject: cfg.systemProject,
       projects: cfg.projects,
       sandbox: cfg.sandbox,
+      browser: cfg.browser,
       store,
       org: key,
       env,
@@ -172,14 +178,15 @@ async function main() {
       agentGuide: env.SWARM_BOARD_AGENT_GUIDE,
       maxConcurrent: cfg.runner?.maxConcurrent,
       agents: cfg.runner?.agents,
+      codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true,
       stalled: {
         idleMs: cfg.runner?.idleMinutes ? cfg.runner.idleMinutes * 60_000 : undefined,
         afterNudgeMs: cfg.runner?.afterNudgeMinutes ? cfg.runner.afterNudgeMinutes * 60_000 : undefined,
       },
-      secretaryTab: true,
+      chiefOfStaffTab: true,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
     });
-    const { secretary } = createDelivery({ store, org: key, env, stateDir, ...cfg.secretary, ...cfg.chiefOfStaff, projectRoots: cfg.projectRoots });
+    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, ...chiefOfStaffOf(cfg), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
     const decisions = createDecisionLoop({
       store,
       org: key,
@@ -215,10 +222,10 @@ async function main() {
       if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length) log(`[${key}] ${JSON.stringify(r)}`);
       if (!r.stopped) {
         if (!values.once) background.kick();
-        const said = await secretary.onLedgerChange();
-        if (said?.say) log(`[${key}] secretary: ${said.say}`);
-        if (said?.acts.length) log(`[${key}] secretary acts: ${JSON.stringify(said.acts)}`);
-        if (said?.unbacked.length) log(`[${key}] ALERT secretary said it did what nothing written backs: ${said.unbacked.join(", ")}`);
+        const said = await chiefOfStaff.onLedgerChange();
+        if (said?.say) log(`[${key}] chief of staff: ${said.say}`);
+        if (said?.acts.length) log(`[${key}] chief of staff acts: ${JSON.stringify(said.acts)}`);
+        if (said?.unbacked.length) log(`[${key}] ALERT chief of staff said it did what nothing written backs: ${said.unbacked.join(", ")}`);
       }
       if (decisionLoopOn) await decisions.tick();
     };

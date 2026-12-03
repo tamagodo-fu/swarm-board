@@ -26,7 +26,7 @@ export interface InitiativeDraftsOptions {
   onAlert?: (message: string) => void;
 }
 
-const SECRETARY: Actor = { kind: "agent", name: "secretary" };
+const CHIEF_OF_STAFF: Actor = { kind: "agent", name: "chief-of-staff" };
 const HEALTHS: InitiativeHealth[] = ["onTrack", "atRisk", "offTrack"];
 const JST_MS = 9 * 3600_000;
 const DAY_MS = 24 * 3600_000;
@@ -139,7 +139,7 @@ export function createInitiativeDrafts(opts: InitiativeDraftsOptions) {
           // the rules are read again for each draft, so an approved improvement takes effect at once
           const prompt = weeklyPrompt(data, loadOrgJudgment(opts.env, org.key));
           const reply = parseDraft(await claudeOnce(prompt, { env: opts.env, cwd: opts.stateDir, tools: [], allowedTools: [], noMcp: true, model: opts.model }));
-          const draft = await store.draftInitiativeUpdate(org.id, i.key, reply, SECRETARY);
+          const draft = await store.draftInitiativeUpdate(org.id, i.key, reply, CHIEF_OF_STAFF);
           logDraft(opts.stateDir, org.key, { id: draft.id, at: at.toISOString(), key: i.key, data, drafted: reply });
           remember(week.from, i.key);
           failedAt.delete(i.key);

@@ -27,14 +27,14 @@ describe("sb tasks project", () => {
     expect((await sb(["tasks", "project", t.identifier, "../x"])).code).toBe(1);
   });
 
-  it("is something the secretary can do when the person says so", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "sb-secretary-call-"));
+  it("is something the Chief of Staff can do when the person says so", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sb-chief-of-staff-call-"));
     const said = "EX-1 の project は handbook にして";
     writeFileSync(join(dir, "said.txt"), said);
-    const { store, org, sb } = await board({ SWARM_BOARD_SECRETARY_CALL: dir });
+    const { store, org, sb } = await board({ SWARM_BOARD_CHIEF_OF_STAFF_CALL: dir });
     const t = await store.createTask(org.id, { title: "t" });
 
-    const r = await sb(["secretary", "project", "EX-1", "handbook", "--said", said]);
+    const r = await sb(["chief-of-staff", "project", "EX-1", "handbook", "--said", said]);
 
     expect(r.code, r.stderr).toBe(0);
     expect((await store.getTask(t.id))!.project).toBe("handbook");

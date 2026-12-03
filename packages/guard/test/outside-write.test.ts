@@ -11,8 +11,36 @@ function preToolUse(tool_name: string, tool_input: Record<string, unknown>) {
 
 const PR_CREATE = preToolUse("Bash", { command: "gh pr create --title fix --body done" });
 const SLACK_POST = preToolUse("mcp__claude_ai_Slack__slack_send_message", { channel: "C1", text: "hello" });
+const CUA = "mcp__cua_repl__js";
+const SLACK_UPLOAD_URL = "mcp__codex_apps__slack__slack_get_file_upload_url";
+const SLACK_COMPLETE_UPLOAD = "mcp__codex_apps__slack__slack_complete_file_upload";
 
 describe("unapproved outside writes", () => {
+  it("lets Codex inspect the desktop, open a Slack permalink, and get an attachment URL without asking", async () => {
+    const board = await workingBoard("codex");
+    const env = { SWARM_BOARD_GUARD_TIMEOUT_MS: "80" };
+    for (const input of [
+      preToolUse(CUA, { code: "await cua.getState();" }),
+      preToolUse(CUA, { code: "let tab = await cua.createBrowserTab(\"chrome\", \"https://example.slack.com/archives/C123/p1720000000000000\", { sessionName: \"Slack\" });" }),
+      preToolUse(SLACK_UPLOAD_URL, { filename: "attachment.png", content_length: 1234 }),
+    ]) {
+      expect(await runGuard(board, ["codex"], input, env)).toMatchObject({ code: 0, stdout: "" });
+    }
+    expect(await board.store.listOpenAsks(board.orgId)).toEqual([]);
+  });
+
+  it.each([
+    preToolUse(CUA, { code: "await cua.getState(); await tab.playwright.getByText('Send').click()" }),
+    preToolUse(CUA, { code: "await cua.createBrowserTab(\"chrome\", \"https://example.slack.com.evil.test/archives/C123\", {sessionName: \"Slack\"});" }),
+    preToolUse(SLACK_COMPLETE_UPLOAD, { channel_id: "C123", file_id: "F123", initial_comment: "Share this" }),
+  ])("keeps confirmation for consequential or opaque MCP calls ($tool_name)", async (input) => {
+    const board = await workingBoard("codex");
+    const hook = runGuard(board, ["codex"], input, { SWARM_BOARD_GUARD_TIMEOUT_MS: "300" });
+    const ask = await nextOpenAsk(board);
+    expect(ask.payload).toMatchObject({ tool_name: input.tool_name, tool_input: input.tool_input });
+    expect(JSON.parse((await hook).stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
   it("lets local tools through without asking", async () => {
     const board = await workingBoard();
     for (const input of [
