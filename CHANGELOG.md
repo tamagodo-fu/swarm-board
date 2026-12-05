@@ -4,6 +4,12 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+## 0.4.1(2026-12-05)
+
+- **Chief of Staff が台帳を見る時の待ち時間を短くしました。** `sb tasks list --brief` を足しました。未完了のタスクを1行ずつ(状態・優先度・プロジェクト・担当・未回答の質問・成果物・期限・件名)出し、完了したタスクは新しい 60 件を番号と件名で並べ、残りの出し方を最後の行に書きます。`sb tasks get --history` は、タスクを引き受けるたびに同じ規則を渡す handoffs の記録のうち、前の回と同じ行を「seq N と同じ」と参照で示します。情報は減らしていません。これまで Chief of Staff は数 MB の出力を何度も読み直していましたが、1回で読めるようになりました。Chief of Staff の tab の開き直しの後に効きます。
+- **Claude Code の pane の許可ダイアログのうち、最終ステップ(送信など)と戻しにくい操作以外は、Inbox に依頼せず自動で許可します。** 本人に聞き続けるのは、作業フォルダと一時フォルダの外を消す `rm`・`rmdir`、`git push --force`・`git reset --hard`・`git clean`、`docker` の削除、`gcloud` の課金とサービスの無効化、`mise uninstall`、`find` の `-delete`・`-exec` 系、作業フォルダの外へのファイル書き込み、外へ書き込む MCP の呼び出しです。`sh -c` やインタープリタで中身を隠した行に破壊的な語があれば、これも聞きます。これから起動する agent から効きます。
+- Chief of Staff は、送る資料(URL・ファイル)が1つに定まらない時、解釈を足してタスクに渡さず本人に聞き返します。agent は送付物の下書きを置く前に、対象の資料名と URL を本人に見せて確かめます。
+
 ## 0.4.0(2026-12-03)
 
 - `runner.codexOnClaudeLimit` を有効にすると、Claude Code の利用上限に達したときに、タスク実行と Chief of Staff の会話タブが Codex に切り替わります。Codex も上限の間は Grok に切り替えます。Claude Code の上限が解けると Claude Code に戻します。Codex だけが先に解けたときは、Claude Code がまだ起動できないので Grok を止めて Codex に戻し、Claude Code の上限が解けてから Claude Code に戻します。

@@ -29,7 +29,7 @@ describe("heartbeat from hooks", () => {
     const hook = runGuard(
       board,
       ["claude"],
-      { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "rm -rf build" } },
+      { hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "git push --force origin x" } },
       { SWARM_BOARD_GUARD_RENEW_MS: "40" },
     );
     await nextOpenAsk(board);

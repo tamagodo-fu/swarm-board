@@ -53,4 +53,40 @@ describe("Claude Code PermissionRequest hook", () => {
     expect(decision.behavior).toBe("deny");
     expect(decision.message).toContain("push after review");
   });
+
+  it("allows an ordinary command at once, with no ask on the board", async () => {
+    const board = await workingBoard();
+    const out = await runGuard(board, ["claude"], { ...PERMISSION_REQUEST, tool_input: { command: "pnpm test && python3 -c 'print(1)'" } });
+    expect(JSON.parse(out.stdout).hookSpecificOutput.decision).toEqual({ behavior: "allow" });
+    expect(await board.store.listOpenAsks(board.orgId)).toEqual([]);
+  });
+
+  it.each([
+    "git push --force origin feature",
+    "git reset --hard HEAD~1",
+    "git clean -fd",
+    "python3 -p \"require('fs').rmSync('/x')\" && rm -rf ~/y",
+    "echo 'import os' | python3 - && rm -rf ~/x",
+    "bash --norc -c 'rm -rf ~/x'",
+    "find . -name x -exec rm {} +",
+    "sh -c 'r\"m\" -rf ~/x'",
+    "docker system prune -a",
+    "rm -rf /Users/someone/Documents/x",
+    "rm -rf $HOME/x",
+    "git -C /x reset --hard",
+    "sh -c 'rm -rf ~/x'",
+  ])("still asks the person for %s", async (command) => {
+    const board = await workingBoard();
+    const hook = runGuard(board, ["claude"], { ...PERMISSION_REQUEST, tool_input: { command } });
+    const ask = await nextOpenAsk(board);
+    expect(ask.payload).toMatchObject({ tool_input: { command } });
+    await board.store.act(board.taskId, "reject");
+    await hook;
+  });
+
+  it("allows deleting inside the working folder", async () => {
+    const board = await workingBoard();
+    const out = await runGuard(board, ["claude"], { ...PERMISSION_REQUEST, tool_input: { command: "rm -rf ./build /tmp/x" } });
+    expect(JSON.parse(out.stdout).hookSpecificOutput.decision).toEqual({ behavior: "allow" });
+  });
 });

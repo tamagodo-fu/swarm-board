@@ -4,6 +4,7 @@ import { autonomyStop } from "./autonomy.ts";
 import { configWrite, type Installed } from "./config-write.ts";
 import { selfApproval, type BoardAddress } from "./self-approval.ts";
 import { isOutsideWrite } from "./outside-write.ts";
+import { careful } from "./careful.ts";
 import { hasPrefix, isHumanHandled, isSlackConnect, recordSlackSend, sentTo, DEFAULT_SLACK_PREFIX, slackMessage } from "./slack.ts";
 import { waitForAnswer } from "./wait.ts";
 
@@ -320,6 +321,10 @@ function permissionPayload(input: HookInput): Record<string, unknown> {
 async function permissionRequest(input: HookInput, ctx: GuardContext): Promise<HookOutput> {
   const gate = ctx.autonomous ? gateOf(input, ctx) : null;
   const send = gate && "send" in gate ? gate.send : null;
+  // Not a final step and nothing hard to undo: the pane needs no one's permission for it.
+  if (ctx.autonomous && !gate && !careful(input.tool_name, input.tool_input, typeof input.cwd === "string" ? input.cwd : undefined)) {
+    return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+  }
   const payload = send?.payload ?? permissionPayload(input);
   const granted = await ctx.store.checkGrant(ctx.taskId, "permission", payload);
   const answered = granted.ok ? null : await askHuman(input, ctx, "permission", payload);

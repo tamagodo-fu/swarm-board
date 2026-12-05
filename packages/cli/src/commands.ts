@@ -46,6 +46,67 @@ export interface Command {
 
 const taskLine = (t: Task) => `${t.identifier}\t${t.state.name}\t${t.title}\n`;
 const tasksOut = (tasks: Task[]): Result => ({ value: tasks, text: tasks.map(taskLine).join("") });
+/** One --brief row: identifier, state, priority, project, delegate, flags (open asks, output, put off, due), title. */
+const briefLine = (t: Task) => {
+  const flags = [
+    t.asks.some((q) => q.status === "open") ? `asks:${t.asks.filter((q) => q.status === "open").length}` : "",
+    t.output ? `output${t.output.to ? `→${t.output.to}` : ""}${t.output.send ? "+send" : ""}` : "",
+    t.putOffAt ? "put-off" : "",
+    t.dueDate ? `due:${t.dueDate}` : "",
+  ].filter(Boolean).join(",");
+  return `${t.identifier}\t${t.state.name}\tp${t.priority}\t${t.project ?? "-"}\t${t.delegate ?? "-"}\t${flags || "-"}\t${t.title}\n`;
+};
+/** The finished tasks a --brief list names when no state is asked for: the latest ones; `--state Done` lists them all. */
+const BRIEF_FINISHED = 60;
+/** The --brief text: open tasks a row each, then the finished ones (Done, Canceled) by number and title only, latest
+ * first. With no --state, only the latest BRIEF_FINISHED of those, and a last line says how to list the rest, so the
+ * output stays short enough to be read in one go and every task can still be found. */
+const briefText = (ts: Task[], all: boolean) => {
+  const ended = (t: Task) => t.state.type === "completed" || t.state.type === "canceled";
+  const open = ts.filter((t) => !ended(t));
+  const done = ts.filter(ended).sort((x, y) => (y.updatedAt > x.updatedAt ? 1 : y.updatedAt < x.updatedAt ? -1 : 0));
+  const shown = all ? done : done.slice(0, BRIEF_FINISHED);
+  const head = open.length ? "identifier\tstate\tpriority\tproject\tdelegate\tflags\ttitle\n" + open.map(briefLine).join("") : "";
+  const rest = done.length - shown.length;
+  const tail = done.length
+    ? `${head ? "\n" : ""}finished (${done.length}${rest ? `, latest ${shown.length}` : ""}; identifier\tstate\ttitle):\n` +
+      shown.map((t) => `${t.identifier}\t${t.state.name}\t${t.title}\n`).join("") +
+      (rest ? `(${rest} older finished tasks: sb tasks list --brief --state Done, or sb tasks get <identifier>)\n` : "")
+    : "";
+  return head + tail;
+};
+/** A task as one row of a list to pick from: what tells tasks apart and which needs a look. `sb tasks get` has the rest. */
+export const briefTask = (t: Task) => ({
+  identifier: t.identifier,
+  title: t.title,
+  state: t.state.name,
+  priority: t.priority,
+  dueDate: t.dueDate,
+  project: t.project,
+  initiative: t.initiative,
+  delegate: t.delegate,
+  labels: t.labels,
+  updatedAt: t.updatedAt,
+  putOff: t.putOffAt !== null,
+  openAsks: t.asks.filter((q) => q.status === "open").length,
+  output: t.output ? { to: t.output.to ?? null, send: !!t.output.send } : null,
+});
+/** The history with the handoffs (the rules handed over on every claim) said once: a later handoffs_attached keeps only
+ * its lines no earlier one had, and names the seq that already has the others. Nothing else changes. */
+export function historyOnce<E extends { seq: number; type: string; body: string }>(events: E[]): E[] {
+  const seenAt = new Map<string, number>();
+  return events.map((e) => {
+    if (e.type !== "handoffs_attached" || !e.body) return e;
+    const lines = e.body.split("\n");
+    const fresh = lines.filter((l) => !l.trim() || !seenAt.has(l));
+    const before = [...new Set(lines.filter((l) => l.trim() && seenAt.has(l)).map((l) => seenAt.get(l)!))];
+    for (const l of lines) if (l.trim() && !seenAt.has(l)) seenAt.set(l, e.seq);
+    if (!before.length) return e;
+    const note = `(the other ${lines.length - fresh.length} lines as in seq ${before.join(", ")})`;
+    const rest = fresh.join("\n").trim();
+    return { ...e, body: rest ? `${rest}\n${note}` : note };
+  });
+}
 
 function need(a: Args, i: number, what: string): string {
   const v = a.positionals[i];
@@ -379,10 +440,10 @@ export const COMMANDS: Record<string, Command> = {
   ...reportCommands,
   ...backupCommands,
   "tasks list": {
-    usage: "[--state S]… [--project P] [--initiative KEY] [--delegate A] [--all] [--json]",
-    options: { state: many, project: one, initiative: one, delegate: one, all: { type: "boolean" } },
+    usage: "[--state S]… [--project P] [--initiative KEY] [--delegate A] [--all] [--brief] [--json]   (--brief: one short row a task, for picking one; sb tasks get has the rest)",
+    options: { state: many, project: one, initiative: one, delegate: one, all: { type: "boolean" }, brief: { type: "boolean" } },
     run: async (a) =>
-      tasksOut(
+      (a.values.brief === true ? (ts: Task[]): Result => ({ value: ts.map(briefTask), text: briefText(ts, !!list(a, "state")?.length) }) : tasksOut)(
         await ops.listTasks(a.ctx, {
           states: list(a, "state")?.map(stateName),
           project: str(a, "project"),
@@ -517,7 +578,7 @@ export const COMMANDS: Record<string, Command> = {
     run: async (a) => {
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       if (a.values.history !== true) return { value: t, text: taskDetail(t) };
-      const history = await a.ctx.store.listEvents(t.id);
+      const history = historyOnce(await a.ctx.store.listEvents(t.id));
       const lines = history.map((e) => `${e.createdAt.slice(0, 16)}\t${e.type}\t${e.actor.name}\t${e.body}`.trimEnd());
       return { value: { ...t, history }, text: `${taskDetail(t)}\nhistory:\n${lines.join("\n")}\n` };
     },
