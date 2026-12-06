@@ -1,9 +1,10 @@
 // What the person types straight into a task's pane, and the agent's answer, become comments on the task, so the
 // history can be followed from the board. Read from the Claude Code session of each run (as run-outputs.ts does),
 // which also covers panes that were already open. Codex and Grok panes are not read.
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import type { Store, TaskEvent } from "@swarm-board/core";
 import { transcriptPath } from "./run-outputs.ts";
+import { oldestTranscriptLines } from "./transcript-lines.ts";
 
 /** Only runs that ended, and words said, this recently are copied. */
 const WINDOW_MS = 24 * 3600_000;
@@ -44,12 +45,17 @@ function textOf(content: unknown): string {
   return text.replace(/<\/?pasted_content[^>]*>/g, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** The person's words in the session and the final answer of each turn they spoke in, oldest first. */
-function talkIn(transcript: string, delivered: (text: string, at: string) => boolean): Said[] {
+/** The person's recent words and the final answer of each turn they spoke in, oldest first. */
+async function talkIn(lines: AsyncIterable<string>, since: number, delivered: (text: string, at: string) => boolean): Promise<Said[]> {
   const out: Said[] = [];
+  let last: Said | undefined;
+  const say = (said: Said) => {
+    last = Date.parse(said.at) < since ? undefined : said;
+    if (last) out.push(last);
+  };
   let awaiting = false;
   let answerId: string | undefined;
-  for (const line of transcript.split("\n")) {
+  for await (const line of lines) {
     let e: Entry;
     try {
       e = JSON.parse(line) as Entry;
@@ -61,7 +67,7 @@ function talkIn(transcript: string, delivered: (text: string, at: string) => boo
     const hear = (content: unknown): boolean => {
       const text = textOf(content);
       if (!text || MACHINE.test(text) || delivered(text, at)) return false;
-      out.push({ who: "human", text, at });
+      say({ who: "human", text, at });
       return true;
     };
     const a = e.attachment;
@@ -76,11 +82,12 @@ function talkIn(transcript: string, delivered: (text: string, at: string) => boo
     } else if (e.type === "assistant" && e.message?.stop_reason === "end_turn") {
       const text = textOf(e.message.content);
       if (!text) continue;
-      const last = out.at(-1);
-      if (awaiting) out.push({ who: "agent", text, at });
+      if (awaiting) say({ who: "agent", text, at });
       // One message can be written as several lines.
-      else if (last?.who === "agent" && e.message.id === answerId) out[out.length - 1] = { ...last, text: `${last.text}\n${text}` };
-      else continue;
+      else if (last?.who === "agent" && e.message.id === answerId) {
+        last = { ...last, text: `${last.text}\n${text}` };
+        out[out.length - 1] = last;
+      } else continue;
       awaiting = false;
       answerId = e.message.id;
     }
@@ -115,9 +122,9 @@ export function createPaneTalk(store: Store, opts: { claudeProjectsDir: string; 
           const delivered = (text: string, at: string) =>
             elsewhere.some((e) => e.body.trim() === text && Math.abs(Date.parse(at) - Date.parse(e.createdAt)) <= DELIVERY_MS);
 
-          for (const said of talkIn(readFileSync(path, "utf8"), delivered)) {
+          for (const said of await talkIn(oldestTranscriptLines(path, size), since, delivered)) {
             const body = `${HEAD[said.who]}\n${said.text}`;
-            if (Date.parse(said.at) < since || have.has(key(said.at, body))) continue;
+            if (have.has(key(said.at, body))) continue;
             const actor = said.who === "human" ? ({ kind: "human", name: "you" } as const) : ({ kind: "agent", name: "claude-code" } as const);
             await store.comment(task.id, body, actor, { createdAt: said.at });
             have.add(key(said.at, body));

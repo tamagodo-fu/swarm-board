@@ -96,7 +96,7 @@ describe("files attached to a task", () => {
     await page.locator(tid("current")).waitFor();
     const box = page.getByRole("textbox", { name: "メッセージ" });
     await box.fill(`${s.ask} を見せて`);
-    await box.press("Enter");
+    await box.press("ControlOrMeta+Enter");
     await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).length).toBe(1);
     await h.store.addOrgMessage(s.orgId, { author: "chief-of-staff", body: "判断のカードを下に出します", refs: [s.def2] });
     const inChat = page.locator(`${tid("chat")} ${tid("chat-card")}`).filter({ hasText: s.def2 });

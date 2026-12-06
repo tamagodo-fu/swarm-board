@@ -20,7 +20,7 @@ const state = z.enum(STATE_NAMES as [string, ...string[]]);
 type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
-  const server = new McpServer({ name: "swarm-board", version: "0.4.1" });
+  const server = new McpServer({ name: "swarm-board", version: "0.4.2" });
   const claimed = new Map<string, string>();
   const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);

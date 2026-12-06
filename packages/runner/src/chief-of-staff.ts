@@ -11,13 +11,13 @@ import { inOrder, readChiefOfStaffOrder, writeChiefOfStaffOrder } from "@swarm-b
 import type { InboxItem, Org, OrgMessage, Store } from "@swarm-board/core";
 import { CommandError, type Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
-import { callModel, parseJsonReply, type ModelChoice, type Provider } from "./llm.ts";
+import { callModel, MAX_INLINE_PROMPT_BYTES, parseJsonReply, type ModelChoice, type Provider } from "./llm.ts";
 import { initiativeWorkFirst } from "./inbox-order.ts";
 import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./chief-of-staff-gbrain.ts";
 import { readsSlack, SLACK_SERVER } from "./chief-of-staff-slack.ts";
 import { loadOrgJudgment, chiefOfStaffRules } from "./judgment-skill.ts";
-import { logDecision } from "./chief-of-staff-cases.ts";
+import { logDecision, logView } from "./chief-of-staff-cases.ts";
 import { filesNote, withFiles } from "./chief-of-staff-files.ts";
 import { replyRefs } from "./chief-of-staff-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./chief-of-staff-pane.ts";
@@ -208,8 +208,12 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     // A new session (each day) starts from the recent conversation instead of yesterday's session.
     const before = Math.min(trigger.kind === "message" && trigger.seq !== undefined ? trigger.seq : Infinity, holdBack);
     // A continuing session gets what was said since its last turn in the other windows (the herdr chat).
-    const after = continuing ? state?.seenSeq ?? Infinity : -Infinity;
-    const recent = (await store.listOrgMessages(o.id)).filter((m) => m.seq > after && m.seq < before);
+    const afterSeq = continuing ? state?.seenSeq ?? Infinity : 0;
+    const recent = afterSeq < before ? await store.listOrgMessages(o.id, {
+      afterSeq,
+      beforeSeq: before === Infinity ? undefined : before,
+      recentLimit: RECENT,
+    }) : [];
     // gbrain only for your message; its config file lives just for this call.
     const slack = !standIn && readsSlack(env, o.key);
     const canAct = trigger.kind === "message" && !trigger.replay;
@@ -223,7 +227,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
       const starts = trigger.kind === "message" ? await startFacts(store, o, opts.stateDir) : "";
       const pipeline = opts.arrangeInbox ? await pipelineFacts(store, o, opts.stateDir, inbox, now()) : "";
       const recovery = trigger.kind === "message" && trigger.replay ? "\n\nThe previous attempt may already have acted. Look up the result and explain what the ledger confirms. Do not repeat the operation. Return route none." : "";
-      const prompt = chiefOfStaffPrompt(o, inbox, trigger, continuing, recent.slice(-RECENT).map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack, pipeline) + recovery;
+      const prompt = chiefOfStaffPrompt(o, inbox, trigger, continuing, recent.map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack, pipeline) + recovery;
       const reply = await ask(o, prompt, continuing ? state : null, today, trigger, gbrain, slack, call, standIn);
       parsed = parseChiefOfStaffReply(reply.text);
       sessionId = reply.sessionId;
@@ -282,8 +286,8 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     try {
       return Number(readFileSync(join(claimsDir(o), "cursor"), "utf8")) || 0;
     } catch {
-      const said = (await store.listOrgMessages(o.id)).filter((m) => m.author === "chief-of-staff");
-      return said.at(-1)?.seq ?? 0;
+      const [lastReply] = await store.listOrgMessages(o.id, { author: "chief-of-staff", recentLimit: 1 });
+      return lastReply?.seq ?? 0;
     }
   }
 
@@ -303,17 +307,26 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
 
   /** Types the oldest waiting message into the free chat. False when herdr refused. */
   async function typeInto(o: Org, pane: string, item: PaneItem): Promise<boolean> {
+    const prompt = paneLine(item.text);
+    if (Buffer.byteLength(prompt) > MAX_INLINE_PROMPT_BYTES) return false;
     const chat = paneState(opts.stateDir, o.key);
     const inbox = await store.inboxQueue(o.id);
     const initiatives = await store.listInitiatives(o.id);
-    const views = inbox.map((i) => inboxView(i, initiatives));
+    const views = inbox.map((i) => logView(inboxView(i, initiatives)));
     const order = reconcileOrder(inbox, load(o)?.order);
     const rules = chiefOfStaffRules(loadOrgJudgment(env, o.key)).replace("{org}", o.name).replace("{roots}", rootsText(opts.projectRoots));
     const brief = paneBrief(rules, views, await startFacts(store, o, opts.stateDir));
     if (!chat.send({ ...item, sentAt: now().toISOString(), received: false, brief, views, order })) return true;
+    const queued = chat.queuedItem(item.seq);
+    const paused = chat.paneDeliveryPaused();
+    // The inbox may have been paused or this message answered while we were loading the brief.
+    if (!queued || paused || queued.replay) {
+      chat.clearInflight();
+      return !paused && !queued?.replay;
+    }
     chat.dequeue(item.seq);
     try {
-      await herdr.prompt(pane, paneLine(item.text));
+      await herdr.prompt(pane, prompt);
       return true;
     } catch {
       chat.clearInflight();
@@ -325,12 +338,14 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
   /** The message in the chat: still on its way, being answered, or lost. False when the chat does not take it. */
   async function lookAfter(o: Org, i: Inflight, target: LivePane | null): Promise<boolean> {
     const chat = paneState(opts.stateDir, o.key);
+    const current = chat.inflight();
+    if (current?.seq !== i.seq || current.sentAt !== i.sentAt || current.received !== i.received || current.headlessPid !== i.headlessPid) return target !== null;
     const age = now().getTime() - Date.parse(i.sentAt);
     const free = target?.status === "idle" || target?.status === "done";
     if (!i.received) {
       if (target && (target.status === "working" || age < ARRIVE_MS)) return true;
-      chat.clearInflight();
       chat.enqueue(i);
+      chat.clearInflight();
       return false;
     }
     const stopped = !target || free;
@@ -360,7 +375,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
         live = false;
       }
       if (live) return [];
-      const interrupted = chat.queued().find((q) => q.seq === inflight?.seq);
+      const interrupted = chat.queuedItem(inflight.seq);
       if (interrupted) chat.enqueue({ ...interrupted, replay: true });
       chat.clearInflight();
       inflight = null;
@@ -375,8 +390,8 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     if (target) {
       const waiting = chat.queued().filter((q) => !q.noticed);
       if (waiting.length) {
-        await say(o, WAITS[target.status === "blocked" ? "blocked" : "working"]);
         for (const q of waiting) chat.enqueue({ ...q, noticed: true });
+        await say(o, WAITS[target.status === "blocked" ? "blocked" : "working"]);
       }
       return [];
     }
@@ -385,13 +400,13 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
       const sentAt = now().toISOString();
       if (!chat.send({ ...q, headlessPid: process.pid, sentAt, received: false, brief: "", views: [], order: [] })) break;
       try {
-        const pending = chat.queued().find((item) => item.seq === q.seq);
+        const pending = chat.queuedItem(q.seq);
         if (!pending) continue;
         results.push(await run({ kind: "message", text: pending.text, model: pending.model, seq: pending.seq, files: pending.files, replay: pending.replay },
           Infinity, () => chat.enqueue({ ...pending, replay: true })));
         chat.dequeue(q.seq);
       } catch (err) {
-        const pending = chat.queued().find((item) => item.seq === q.seq);
+        const pending = chat.queuedItem(q.seq);
         if (!pending) throw err;
         if (!pending.failures) {
           chat.enqueue({ ...pending, failures: 1 });
@@ -412,9 +427,9 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
   async function catchUp(pick: { model?: string | null } = {}): Promise<ChiefOfStaffResult[]> {
     const o = await org();
     const after = await lookedUpTo(o);
-    for (const m of await store.listOrgMessages(o.id, { afterSeq: after })) {
+    for (const m of await store.listOrgMessages(o.id, { afterSeq: after, author: "you" })) {
       // A line typed in the herdr chat was answered there.
-      if (m.author !== "you" || !claim(o, m) || takeSaidInWindow(opts.stateDir, o.key, m.body)) continue;
+      if (!claim(o, m) || takeSaidInWindow(opts.stateDir, o.key, m.body)) continue;
       paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false, files: [cardNote(m.card), filesNote(opts.stateDir, m)].filter(Boolean).join("\n\n") });
     }
     return hand(o);

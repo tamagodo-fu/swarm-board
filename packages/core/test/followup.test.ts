@@ -71,6 +71,25 @@ describe.each(backends)("org conversation ($name)", (b) => {
     expect((await s.listOrgMessages(org.id, { afterSeq: q.seq })).map((m) => m.body)).toEqual(["second"]);
   });
 
+  it_("takes the newest matching conversation lines and returns them oldest first", async () => {
+    const s = await b.open();
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const after = await s.addOrgMessage(org.id, { author: "you", body: "already seen" });
+    const earlier = await s.addOrgMessage(org.id, { author: "you", body: "earlier question" });
+    const first = await s.addOrgMessage(org.id, { author: "you", body: "first recent question" });
+    await s.createTask(org.id, { title: "unrelated event" });
+    const second = await s.addOrgMessage(org.id, { author: "you", body: "second recent question" });
+    const reply = await s.addOrgMessage(org.id, { author: "chief-of-staff", body: "reply" });
+    const before = await s.addOrgMessage(org.id, { author: "you", body: "beyond the cutoff" });
+
+    const bounds = { afterSeq: after.seq, beforeSeq: before.seq };
+    expect(await s.listOrgMessages(org.id, { ...bounds, author: "you" })).toEqual([earlier, first, second]);
+    expect(await s.listOrgMessages(org.id, { ...bounds, author: "you", recentLimit: 2 })).toEqual([first, second]);
+    expect(await s.listOrgMessages(org.id, { ...bounds, recentLimit: 3 })).toEqual([first, second, reply]);
+    expect(await s.listOrgMessages(org.id, { author: "chief-of-staff", recentLimit: 1 })).toEqual([reply]);
+    expect(await s.listOrgMessages(org.id, { ...bounds, recentLimit: 0 })).toEqual([]);
+  });
+
   it_("refuses an empty line, an unknown author, a reference outside the org and an unknown org", async () => {
     const s = await b.open();
     const org = await s.createOrg({ key: "EX", name: "Example" });

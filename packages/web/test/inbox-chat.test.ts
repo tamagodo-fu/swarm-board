@@ -77,10 +77,16 @@ describe("Inbox chat with the Chief of Staff", () => {
   });
 
   it("says so when the Chief of Staff has not answered in 5 minutes", async () => {
-    const page = await sendToChiefOfStaff("EX-1 どうなってる?");
+    h = await open(async (store) => (s = await seed(store)));
+    const page = h.page;
+    await page.locator(tid("current")).waitFor();
+    // the clock first: the page sets its 5-minute timer when the line is sent, and only a timer set after install moves
+    await page.clock.install();
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await box.fill("EX-1 どうなってる?");
+    await box.press("Meta+Enter");
     await page.locator(tid("chief-of-staff-waiting")).waitFor();
 
-    await page.clock.install();
     await page.clock.fastForward("05:30");
 
     await page.locator(tid("chief-of-staff-failed")).waitFor();

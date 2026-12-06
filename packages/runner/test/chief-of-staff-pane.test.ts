@@ -1,8 +1,8 @@
 // While the Chief of Staff's herdr tab is open, what you say in the Inbox or on Slack is typed into its chat and answered
 // there (one conversation, answered once). Busy: it waits and says so. No tab: `claude -p` answers as before.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
 import { createRunner, createChiefOfStaff } from "../src/index.ts";
 import { loadDecisions } from "../src/chief-of-staff-cases.ts";
 import { onWindowPermission, onWindowPrompt, onWindowSession, onWindowStop, onWindowTool, chiefOfStaffHookCommand } from "../src/chief-of-staff-window.ts";
@@ -33,7 +33,7 @@ async function openTab(w: World, status: AgentStatus = "idle", started = true): 
 
 /** What the chat's UserPromptSubmit hook gets for the line the runner typed. */
 const receive = (w: World, i = -1) => onWindowPrompt(w.store, stateDir(w), "EX", { prompt: typed(w).at(i)!.args[3]! });
-const context = (out: Awaited<ReturnType<typeof receive>>) => (out && "hookSpecificOutput" in out ? out.hookSpecificOutput.additionalContext : "");
+const context = (out: Awaited<ReturnType<typeof receive>>) => (out && !("decision" in out) ? out.hookSpecificOutput.additionalContext : "");
 
 describe("the Chief of Staff's tab is open: it answers the Inbox and Slack", () => {
   it("types the message into the chat instead of calling claude -p, and the answer joins the conversation once", async () => {
@@ -67,6 +67,20 @@ describe("the Chief of Staff's tab is open: it answers the Inbox and Slack", () 
     expect(ctx).not.toContain("一つ目の依頼");
     expect(ctx).not.toContain("二つ目の依頼");
     expect(ctx).toContain("ROUTE:");
+  });
+
+  it("accepts an Inbox message Claude Code wraps as pasted content", async () => {
+    const w = await world();
+    await openTab(w);
+    const s = chiefOfStaff(w);
+    await youSay(w, "見てください");
+    await s.catchUp();
+
+    const prompt = `<pasted_content id="1234">\n${typed(w)[0]!.args[3]}\n</pasted_content id="1234">`;
+    expect(context(await onWindowPrompt(w.store, stateDir(w), "EX", { prompt }))).toContain("ROUTE:");
+    await stop(w, "見ました。");
+    expect(await onWindowPrompt(w.store, stateDir(w), "EX", { prompt })).toMatchObject({ decision: "block" });
+    expect(await said(w)).toEqual(["you: 見てください", "chief-of-staff: 見ました。"]);
   });
 
   it("does not let a claude -p run on a ledger change see the message the chat is answering", async () => {
@@ -242,18 +256,80 @@ describe("the tab is busy: the message waits", () => {
     expect(typed(w).map((c) => c.args[3])).toEqual(["[Inbox/Slack] 一つ目", "[Inbox/Slack] 二つ目"]);
   });
 
-  it("does not take a line that landed on your half-typed draft: it is blocked and sent again", async () => {
+  it("does not paste a queued message another runner has already answered", async () => {
+    const w = await world();
+    const pane = await openTab(w);
+    let selected!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => { selected = resolve; });
+    const resume = new Promise<void>((resolve) => { release = resolve; });
+    const inbox = w.store.inboxQueue;
+    vi.spyOn(w.store, "inboxQueue").mockImplementationOnce(async (orgId) => {
+      selected();
+      await resume;
+      return inbox(orgId);
+    });
+    await youSay(w, "届けて");
+    const sending = chiefOfStaff(w).catchUp();
+    await Promise.race([ready, sending.then(() => { throw new Error("The pane was not selected"); })]);
+    try {
+      w.fakes.setAgent(pane, null);
+      await chiefOfStaff(w).catchUp();
+      w.fakes.setAgent(pane, "claude", "idle");
+    } finally {
+      release();
+      await sending;
+    }
+    expect(headless(w)).toHaveLength(1);
+    expect(typed(w)).toEqual([]);
+  });
+
+  it("saves a collided draft and answers through the Inbox until you submit your own line", async () => {
+    const w = await world();
+    await openTab(w);
+    const s = chiefOfStaff(w);
+    await youSay(w, "届けて");
+    await s.catchUp();
+
+    const draft = "書きかけの入力".repeat(500);
+    const mixed = `${draft}\n\n<pasted_content id="1234">\n[Inbox/Slack] 届けて\n</pasted_content id="1234">\n入力の続き`;
+    const out = await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: mixed });
+
+    expect(out).toMatchObject({
+      decision: "block",
+      hookSpecificOutput: { suppressOriginalPrompt: true },
+    });
+    expect(JSON.stringify(out)).not.toContain(draft);
+    const dir = `${stateDir(w)}/chief-of-staff/pane/EX`;
+    const saved = readdirSync(dir).filter((name) => name.endsWith(".txt"));
+    expect(saved).toHaveLength(1);
+    expect(readFileSync(`${dir}/${saved[0]}`, "utf8")).toBe(draft + "入力の続き");
+    expect(await said(w)).toEqual(["you: 届けて"]);
+
+    await youSay(w, "次の依頼");
+    await s.catchUp();
+    await s.catchUp();
+    expect(typed(w)).toHaveLength(1);
+    expect(headless(w)).toHaveLength(2);
+
+    await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: "復元した入力を送ります" });
+    await stop(w, "確認しました。");
+    await youSay(w, "もう一つ依頼");
+    await s.catchUp();
+    expect(typed(w).map((c) => c.args[3])).toEqual(["[Inbox/Slack] 届けて", "[Inbox/Slack] もう一つ依頼"]);
+  });
+
+  it("blocks a mixed prompt even when it cannot save the collision state", async () => {
     const w = await world();
     await openTab(w);
     await youSay(w, "届けて");
     await chiefOfStaff(w).catchUp();
+    mkdirSync(`${stateDir(w)}/chief-of-staff/pane/EX/draft-pending`);
 
-    const out = await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: `書きかけ[Inbox/Slack] 届けて` });
-
+    const out = await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: "書きかけ[Inbox/Slack] 届けて" });
     expect(out).toMatchObject({ decision: "block" });
+    expect(out).not.toHaveProperty("hookSpecificOutput.suppressOriginalPrompt");
     expect(await said(w)).toEqual(["you: 届けて"]);
-    await chiefOfStaff(w).catchUp();
-    expect(typed(w)).toHaveLength(2);
   });
 
   it("says it is not answering when you type in the tab before the Inbox turn ends", async () => {

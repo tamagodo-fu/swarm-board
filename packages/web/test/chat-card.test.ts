@@ -31,7 +31,7 @@ async function cutIn(say: string) {
   await page.locator(tid("current")).waitFor();
   const box = page.getByRole("textbox", { name: "メッセージ" });
   await box.fill(say);
-  await box.press("Enter");
+  await box.press("ControlOrMeta+Enter");
   await expect.poll(async () => (await h.store.listOrgMessages(s.orgId)).length).toBe(1);
   await h.store.addOrgMessage(s.orgId, { author: "chief-of-staff", body: "判断のカードを下に出します", refs: [pushed] });
   return page;

@@ -1,7 +1,7 @@
 // What the person and the agent say to each other directly in a task's pane ends up in the task's comments.
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { lateAnswerText } from "../src/late-answers.ts";
 import { NUDGE } from "../src/pane-watch.ts";
@@ -10,13 +10,20 @@ import { feedbackSinceSubmission } from "../src/prompt.ts";
 import { resumePrompt } from "../src/resume-prompt.ts";
 import { world, type World } from "./support.ts";
 
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
+
 const SESSION = "00000000-0000-4000-8000-0000000000a1";
 
 /** Appends to a Claude Code transcript (~/.claude/projects/<dir>/<session>.jsonl). */
 function write(w: World, lines: unknown[], sessionId = SESSION) {
   const dir = join(w.home, ".claude", "projects", "-Users-me-src-legal-app");
   mkdirSync(dir, { recursive: true });
-  appendFileSync(join(dir, `${sessionId}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const path = join(dir, `${sessionId}.jsonl`);
+  appendFileSync(path, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return path;
 }
 
 let n = 0;
@@ -69,9 +76,14 @@ describe("talk in a task's pane is copied to the task's comments", () => {
     write(w, [typed(w, "要約して"), said(w, "読んでいます", "tool_use")]);
     await talk.tick(w.org.id);
     expect(await comments(w, t.id)).toEqual([["human", "pane での発言\n要約して"]]);
-    write(w, [toolResult(w), said(w, "要約です")]);
+    const transcript = write(w, [
+      { ...toolResult(w), message: { role: "user", content: [{ type: "tool_result", content: "収集結果".repeat(20_000) }] } },
+      said(w, "要約です"),
+    ]);
+    const synchronousReads = vi.mocked(readFileSync).mockClear();
     await talk.tick(w.org.id);
     expect((await comments(w, t.id)).at(-1)).toEqual(["claude-code", "pane での返答\n要約です"]);
+    expect(synchronousReads.mock.calls.some(([path]) => path === transcript)).toBe(false);
   });
 
   it("keeps the words' own time, and goes on after the run has ended", async () => {
@@ -144,13 +156,14 @@ describe("talk in a task's pane is copied to the task's comments", () => {
     expect(await comments(w, t.id)).toEqual([["human", "pane での発言\nやめて"]]);
   });
 
-  it("leaves old talk alone", async () => {
+  it("leaves old talk alone and still copies a recent answer to an old question", async () => {
     const w = await world();
     const t = await claimed(w);
-    write(w, [typed(w, "昔の話"), said(w, "昔の返事")]);
+    write(w, [typed(w, "昔の話"), said(w, "昔の返事"), typed(w, "返事を後でください")]);
     w.clock.advance(25 * 3600_000);
-    await talkOf(w).tick(w.org.id);
-    expect(await comments(w, t.id)).toEqual([]);
+    write(w, [said(w, "遅くなりました")]);
+    expect(await talkOf(w).tick(w.org.id)).toEqual([t.identifier]);
+    expect(await comments(w, t.id)).toEqual([["claude-code", "pane での返答\n遅くなりました"]]);
   });
 
   it("is done by the runner's tick", async () => {

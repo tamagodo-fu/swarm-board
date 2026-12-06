@@ -17,9 +17,9 @@ export class CommandError extends Error {
 }
 
 /** Runs `bin` (looked up on env.PATH) and resolves its stdout. */
-export function run(bin: string, args: string[], env: Env, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+export function run(bin: string, args: string[], env: Env, opts: { cwd?: string; timeoutMs?: number; input?: string } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       bin,
       args,
       { env, cwd: opts.cwd, timeout: opts.timeoutMs, maxBuffer: 32 * 1024 * 1024 },
@@ -30,6 +30,13 @@ export function run(bin: string, args: string[], env: Env, opts: { cwd?: string;
         } else resolve(stdout);
       },
     );
+    if (opts.input !== undefined && child.stdin) {
+      // If the program exits before consuming stdin, report its process error via execFile.
+      child.stdin.on("error", (err) => {
+        if (!("code" in err) || err.code !== "EPIPE") reject(err);
+      });
+      child.stdin.end(opts.input);
+    }
   });
 }
 

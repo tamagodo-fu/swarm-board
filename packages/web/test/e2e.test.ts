@@ -447,7 +447,9 @@ describe("Board", () => {
     await page.unroute("**/api/messages");
     await detail.locator(tid("say")).click();
 
-    await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(key))!.id)).at(-1)!.body).toBe("3 チームの返事を待たずに始めて");
+    // the instruction is on the task; a task On Hold that gets one goes back to Todo (server/src/app.ts)
+    await expect.poll(async () => (await h.store.listEvents((await h.store.getTask(key))!.id)).filter((e) => e.type === "comment").at(-1)?.body).toBe("3 チームの返事を待たずに始めて");
+    await expect.poll(async () => (await h.store.getTask(key))!.state.name).toBe("Todo");
     await expect.poll(() => box.inputValue()).toBe("");
   });
 });

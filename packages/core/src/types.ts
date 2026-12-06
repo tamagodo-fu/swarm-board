@@ -476,6 +476,14 @@ export interface OrgMessageInput {
   card?: ShownCard;
 }
 
+export interface OrgMessageQuery {
+  afterSeq?: number;
+  beforeSeq?: number;
+  author?: OrgMessageAuthor;
+  /** Non-negative maximum number of matching lines to take from the end of the conversation. */
+  recentLimit?: number;
+}
+
 // ---------- handoffs (判断ルール, "Decision Rules") ----------
 
 export interface Handoff {
@@ -763,8 +771,8 @@ export interface Store {
 
   // org conversation
   addOrgMessage(orgId: string, input: OrgMessageInput): Promise<OrgMessage>;
-  /** Oldest first. `afterSeq` returns only lines after that event number. */
-  listOrgMessages(orgId: string, opts?: { afterSeq?: number }): Promise<OrgMessage[]>;
+  /** Oldest first, with exclusive sequence bounds. */
+  listOrgMessages(orgId: string, opts?: OrgMessageQuery): Promise<OrgMessage[]>;
 
   // change feed
   /** The org's latest event number. It grows on every change in the org (tasks, asks, effects, initiatives, conversation). */

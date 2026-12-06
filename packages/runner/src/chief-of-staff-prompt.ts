@@ -7,6 +7,10 @@ import { SLACK_GUIDE } from "./chief-of-staff-slack.ts";
 
 /** What the screen does by itself, so that asking for it is not taken as a request to file. */
 const RESUME = "Asked only to resume the one-at-a-time asking (「再開して」, no task named): the Inbox screen brings the next item back by itself. Say so in one line; file nothing, route none.";
+const MAX_HISTORY = 12_000;
+const MAX_HISTORY_LINE = 3_000;
+const MAX_INBOX_DETAIL = 16_000;
+const MAX_INBOX_FIELD = 2_000;
 
 /** Safety and the reply's shape (stay in code); the judgement part is the skill's chief-of-staff.md. */
 const FIXED = `You never allow an agent's permission request, send, publish or delete anything, and you do not do the work. You change a task only when the human's message asks for it, with sb chief-of-staff: their decisions too (go, approve, send back, done, archive) when their words say so. Never decide on your own.
@@ -74,6 +78,49 @@ export function chiefOfStaffPrompt(org: Org, inbox: InboxItem[], trigger: Trigge
   return chiefOfStaffPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots, slack, pipeline);
 }
 
+function conversationPreview(messages: OrgMessage[]): string {
+  const lines: string[] = [];
+  let remaining = MAX_HISTORY;
+  for (let i = messages.length - 1; i >= 0 && remaining > 0; i--) {
+    const { author, body } = messages[i]!;
+    const limit = Math.min(MAX_HISTORY_LINE, remaining - author.length - 3);
+    if (limit <= 0) break;
+    const line = `${author}: ${body.length > limit ? `${body.slice(0, limit - 1)}…` : body}`;
+    lines.push(line);
+    remaining -= line.length + 1;
+  }
+  if (lines.length < messages.length) lines.push("Older messages omitted.");
+  return lines.reverse().join("\n");
+}
+
+function inboxPreview(views: InboxView[]): string {
+  let remaining = MAX_INBOX_DETAIL;
+  let clipped = false;
+  function preview(value: unknown): unknown {
+    if (value === undefined) return undefined;
+    if (remaining <= 0) {
+      clipped = true;
+      return undefined;
+    }
+    const json = JSON.stringify(value) ?? "";
+    const limit = Math.min(remaining, MAX_INBOX_FIELD);
+    if (json.length <= limit) {
+      remaining -= json.length;
+      return value;
+    }
+    clipped = true;
+    remaining -= limit;
+    return `${json.slice(0, limit - 1)}…`;
+  }
+  const cards = views.map(({ ask, output, ...view }) => ({
+    ...view,
+    ask: ask ? { kind: ask.kind, payload: preview(ask.payload) } : undefined,
+    output: preview(output),
+  }));
+  const note = clipped ? "\nSome card details are abbreviated. Read the full card with sb tasks get <identifier> --json when needed." : "";
+  return `Waiting on the human now (${views.length}):\n${JSON.stringify(cards, null, 1)}${note}`;
+}
+
 /** The prompt from the items as shown (the evaluation judges logged or rebuilt inboxes again).
  * `starts`: the runner's start line (see chief-of-staff-tools `startFacts`), given with the human's message.
  * `pipeline`: where work is held up (`pipelineFacts`), given when it arranges the Inbox. */
@@ -81,9 +128,9 @@ export function chiefOfStaffPromptOf(org: Pick<Org, "name">, views: InboxView[],
   const parts = continuing ? [] : [`${chiefOfStaffRules(skill)}\n${FIXED}`.replace("{org}", org.name).replace("{roots}", rootsText(roots))];
   if (recent.length) {
     const head = continuing ? "Said since your last turn, in the herdr chat (oldest first)" : "Recent conversation (oldest first)";
-    parts.push(`${head}:\n${recent.map((m) => `${m.author}: ${m.body}`).join("\n")}`);
+    parts.push(`${head}:\n${conversationPreview(recent)}`);
   }
-  parts.push(`Waiting on the human now (${views.length}):\n${JSON.stringify(views, null, 1)}`);
+  parts.push(inboxPreview(views));
   if (pipeline) parts.push(pipeline);
   if (starts && trigger.kind === "message") parts.push(starts);
   parts.push(

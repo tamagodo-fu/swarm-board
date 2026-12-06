@@ -1,7 +1,8 @@
 // What passes between the Inbox / Slack and the Chief of Staff's chat in the herdr tab: the messages waiting for it,
 // the one typed into it, and whether the tab can take one. Files under <state>/chief-of-staff/pane/<org>/, because the
 // runner and the chat's hooks are different processes: the runner types, the hooks report what arrived.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Herdr } from "./herdr.ts";
 import type { InboxView } from "./chief-of-staff-cases.ts";
@@ -60,6 +61,7 @@ export function paneState(stateDir: string, orgKey: string) {
   const inflightPath = join(dir, "inflight.json");
   const sessionPath = join(dir, "session.json");
   const turnPath = join(dir, "turn.json");
+  const draftPendingPath = join(dir, "draft-pending");
   const write = (path: string, value: unknown, flag = "w") => {
     mkdirSync(queueDir, { recursive: true });
     writeFileSync(path, JSON.stringify(value), { flag });
@@ -76,6 +78,7 @@ export function paneState(stateDir: string, orgKey: string) {
   const inflight = () => read<Inflight>(inflightPath);
   return {
     queued,
+    queuedItem: (seq: number) => read<PaneItem>(join(queueDir, `${seq}.json`)),
     inflight,
     enqueue: ({ seq, text, model, noticed, files, replay, failures }: PaneItem) => write(join(queueDir, `${seq}.json`), { seq, text, model, noticed, files, replay, failures }),
     dequeue: (seq: number) => rmSync(join(queueDir, `${seq}.json`), { force: true }),
@@ -90,6 +93,14 @@ export function paneState(stateDir: string, orgKey: string) {
     },
     received: (i: Inflight) => write(inflightPath, { ...i, received: true }),
     clearInflight: () => rmSync(inflightPath, { force: true }),
+    pausePaneDelivery: () => write(draftPendingPath, true),
+    paneDeliveryPaused: () => existsSync(draftPendingPath),
+    resumePaneDelivery: () => rmSync(draftPendingPath, { force: true }),
+    saveCollidedDraft(prompt: string): string {
+      const path = join(dir, `draft-${randomUUID()}.txt`);
+      writeFileSync(path, prompt, { flag: "wx", mode: 0o600 });
+      return path;
+    },
     /** Messages the chat still has to answer: nobody else answers them. */
     pendingSeqs(): number[] {
       const i = inflight();
@@ -116,8 +127,10 @@ export interface LivePane {
  * in the pane (a shell would run the words, another claude would take them with its own permissions), and it has
  * reported through the hooks (a tab from before them never does). */
 export async function livePane(herdr: Herdr, stateDir: string, orgKey: string): Promise<LivePane | null> {
+  const chat = paneState(stateDir, orgKey);
+  if (chat.paneDeliveryPaused() || !chat.session()) return null;
   const tab = read<{ pane: string }>(chatTabPath(stateDir, orgKey));
-  if (!tab || !paneState(stateDir, orgKey).session()) return null;
+  if (!tab) return null;
   const info = await herdr.getPane(tab.pane).catch(() => null);
   if (info?.agent !== "claude") return null;
   const settings = chatSettingsPath(stateDir, orgKey);

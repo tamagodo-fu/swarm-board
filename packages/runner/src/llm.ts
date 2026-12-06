@@ -20,6 +20,8 @@ export interface LlmReply {
 }
 
 const TIMEOUT_MS = 5 * 60_000;
+/** Keep long UTF-8 prompts below the OS's per-argument limit. */
+export const MAX_INLINE_PROMPT_BYTES = 64 * 1024;
 
 export function assertNoApiKey(env: Env): void {
   if (env.ANTHROPIC_API_KEY) {
@@ -65,10 +67,11 @@ export async function callModel(choice: ModelChoice, prompt: string, resume: str
   const session = resume ? ["--resume", resume] : ["--session-id", randomUUID()];
   const model = choice.model ? ["--model", choice.model] : [];
   const fallback = choice.fallbackModel ? ["--fallback-model", choice.fallbackModel] : [];
-  const args = ["-p", ...session, ...model, ...fallback, "--output-format", "json", ...toolArgs(access), ...(access?.connectors ? [] : ["--strict-mcp-config"]), "--", prompt];
+  const input = Buffer.byteLength(prompt) > MAX_INLINE_PROMPT_BYTES ? prompt : undefined;
+  const args = ["-p", ...session, ...model, ...fallback, "--output-format", "json", ...toolArgs(access), ...(access?.connectors ? [] : ["--strict-mcp-config"]), ...(input === undefined ? ["--", prompt] : [])];
   // Without MCP_CONNECTION_NONBLOCKING=false, claude -p starts before the connectors are there.
   const own = access?.connectors ? { ...env, MCP_CONNECTION_NONBLOCKING: "false" } : env;
-  return claudeResult(await run("claude", args, own, { cwd, timeoutMs: TIMEOUT_MS }));
+  return claudeResult(await run("claude", args, own, { cwd, timeoutMs: TIMEOUT_MS, input }));
 }
 
 /** The answer in `claude -p --output-format json` stdout. */

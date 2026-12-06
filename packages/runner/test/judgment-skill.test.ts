@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Task } from "@swarm-board/core";
 import { DEFAULT_JUDGMENT_DIR, loadJudgment, MAX_CHARS, oversized, readSkillFiles, type JudgmentSkill } from "../src/judgment-skill.ts";
-import { paneBrief, chiefOfStaffPrompt } from "../src/chief-of-staff-prompt.ts";
+import { paneBrief, chiefOfStaffPrompt, chiefOfStaffPromptOf } from "../src/chief-of-staff-prompt.ts";
 import { triagePrompt } from "../src/triage-prompt.ts";
 
 const task = { identifier: "EX-1", title: "t", description: "", dueDate: null, initiative: null, project: null, labels: [], attachments: [], definition: null, drafting: true } as unknown as Task;
@@ -40,6 +40,27 @@ describe("judgement skill: the wording of triage and the Chief of Staff lives in
 
   it("is told, in both prompts, that asking to resume the asking is not a request to file", () => {
     for (const p of [chiefOfStaff(loadJudgment()), paneBrief("rules", [], "")]) expect(p).toContain("「再開して」");
+  });
+
+  it("keeps the current request and waiting task IDs when the conversation and outputs are large", () => {
+    const body = "x".repeat(100_000);
+    const views: Parameters<typeof chiefOfStaffPromptOf>[1] = Array.from({ length: 40 }, (_, index) => ({
+      identifier: `EX-${index + 1}`, kind: "review", title: "Review", project: null, initiative: null,
+      priority: 2, dueDate: null, waitingSince: "2026-01-01", snoozed: false, output: { body },
+    }));
+    const recent: Parameters<typeof chiefOfStaffPromptOf>[4] = Array.from({ length: 30 }, (_, index) => ({
+      id: `message-${index}`, orgId: "org", seq: index + 1, author: "chief-of-staff", refs: [],
+      createdAt: "2026-01-01", body: index === 29 ? "Most recent reply" : body,
+    }));
+    const request = "Current request\n" + "y".repeat(6000);
+
+    const prompt = chiefOfStaffPromptOf({ name: "Example" }, views, { kind: "message", text: request }, true, recent, false, loadJudgment());
+
+    expect(prompt.length).toBeLessThan(50_000);
+    expect(prompt).toContain("Most recent reply");
+    expect(prompt).toContain('"identifier": "EX-40"');
+    expect(prompt).toContain("sb tasks get <identifier>");
+    expect(prompt.endsWith(request)).toBe(true);
   });
 
   it("does not take the folder's README.md (for people) for a judgement file", () => {

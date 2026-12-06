@@ -1,8 +1,8 @@
 // Org-wide reads and writes that are not about one task: the change counter and the Chief of Staff's conversation.
 // The conversation is kept as events with no task (type "org_message"), so it shares the org's event numbers.
-import type { Row } from "../db/sql.ts";
+import type { Param, Row } from "../db/sql.ts";
 import { fail } from "../errors.ts";
-import type { Actor, OrgMessage, OrgMessageAuthor, OrgMessageInput, ShownCard } from "../types.ts";
+import type { Actor, OrgMessage, OrgMessageAuthor, OrgMessageInput, OrgMessageQuery, ShownCard } from "../types.ts";
 import { appendEvent, type Ctx, fromJson, YOU } from "./context.ts";
 
 type R = Row & Record<string, any>;
@@ -46,12 +46,20 @@ export function orgApi(ctx: Ctx) {
       });
     },
 
-    async listOrgMessages(orgId: string, o: { afterSeq?: number } = {}): Promise<OrgMessage[]> {
-      const rows = await db.all<R>("SELECT * FROM events WHERE org_id = ? AND type = 'org_message' AND seq > ? ORDER BY seq", [
-        orgId,
-        o.afterSeq ?? 0,
-      ]);
-      return rows.map(toMessage);
+    async listOrgMessages(orgId: string, o: OrgMessageQuery = {}): Promise<OrgMessage[]> {
+      const filters = ["org_id = ?", "type = 'org_message'", "seq > ?"];
+      const params: Param[] = [orgId, o.afterSeq ?? 0];
+      if (o.beforeSeq !== undefined) {
+        filters.push("seq < ?");
+        params.push(o.beforeSeq);
+      }
+      if (o.author !== undefined) {
+        filters.push(o.author === "you" ? "actor_kind = 'human'" : "actor_kind <> 'human'");
+      }
+      const order = o.recentLimit === undefined ? "seq" : "seq DESC LIMIT ?";
+      if (o.recentLimit !== undefined) params.push(o.recentLimit);
+      const rows = await db.all<R>(`SELECT * FROM events WHERE ${filters.join(" AND ")} ORDER BY ${order}`, params);
+      return (o.recentLimit === undefined ? rows : rows.reverse()).map(toMessage);
     },
   };
 }

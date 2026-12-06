@@ -56,7 +56,7 @@ describe("files handed to the Chief of Staff", () => {
 
     const box = page.getByRole("textbox", { name: "メッセージ" });
     await box.fill("これを見て");
-    await box.press("Enter");
+    await box.press("ControlOrMeta+Enter");
 
     await expect.poll(async () => (await lines()).length).toBe(1);
     await expect.poll(() => chips().count()).toBe(0);

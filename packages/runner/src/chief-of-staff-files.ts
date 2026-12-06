@@ -12,6 +12,8 @@ export function filesNote(stateDir: string, line: Pick<OrgMessage, "id" | "orgId
 
 /** The line as later turns and the other windows are given it. */
 export function withFiles(stateDir: string, line: OrgMessage): OrgMessage {
+  // Leave room for attachment references when replaying a long message as context.
+  const body = line.body.length > 1_800 ? `${line.body.slice(0, 1_800)}…` : line.body;
   const note = filesNote(stateDir, line);
-  return note ? { ...line, body: `${line.body}\n${note}` } : line;
+  return { ...line, body: note ? `${body}\n${note}` : body };
 }

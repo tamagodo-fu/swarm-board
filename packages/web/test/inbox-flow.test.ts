@@ -83,7 +83,7 @@ describe("the one-at-a-time flow after you pick a task yourself", () => {
     const box = page.getByRole("textbox", { name: "メッセージ" });
 
     await box.fill("ガンガン聞いてくるやつを再開して");
-    await box.press("Enter");
+    await box.press("ControlOrMeta+Enter");
 
     await expect.poll(() => order("chat-summary", "current", "you-line")).toEqual(["chat-summary", "current", "you-line"]);
   });
@@ -105,7 +105,7 @@ describe("the one-at-a-time flow after you pick a task yourself", () => {
 
     const box = page.getByRole("textbox", { name: "メッセージ" });
     await box.fill("この下書きは何?");
-    await box.press("Enter");
+    await box.press("ControlOrMeta+Enter");
     await page.locator(tid("chief-of-staff-waiting")).waitFor();
     await page.locator(tid("report")).locator(tid("draft-approve")).click();
 

@@ -1,10 +1,10 @@
 // The Chief of Staff's tab in herdr: a Claude Code chat with the same Chief of Staff as the Inbox and Slack. One
 // conversation (the org's) runs through all three windows, and nobody answers the same line twice.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { createChiefOfStaff } from "../src/chief-of-staff.ts";
 import { createHerdr } from "../src/herdr.ts";
@@ -12,6 +12,11 @@ import { chatTabPath, paneState } from "../src/chief-of-staff-pane.ts";
 import { holdModel } from "../src/model-limits.ts";
 import { onWindowPrompt, onWindowStop, chiefOfStaffHookCommand } from "../src/chief-of-staff-window.ts";
 import { mkProject, valuesOf, world, type World } from "./support.ts";
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync), readSync: vi.fn(fs.readSync) };
+});
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 
@@ -148,6 +153,47 @@ describe("the Chief of Staff's tab runs a Claude Code chat", () => {
 
     expect(chats(w).length).toBeGreaterThan(1);
     expect(JSON.parse(readFileSync(chatTabPath(stateDir(w), "EX"), "utf8")).provider).toBeUndefined();
+  });
+
+  it("checks a large active transcript for rate limits without reading its history", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    await w.todo();
+    const runner = runnerFor(w, { codexOnClaudeLimit: true });
+    await runner.tick();
+    const old = chatTab(w);
+    chatUp(w);
+    w.fakes.setAgent(old.pane, "claude", "idle");
+    const transcript = join(mkProject(w.home, ".claude/projects", "example"), `${old.sessionId}.jsonl`);
+    const answer = JSON.stringify({ type: "assistant", timestamp: w.clock.now.toISOString(), message: { stop_reason: "end_turn" } });
+    const limit = JSON.stringify({
+      type: "assistant", timestamp: w.clock.now.toISOString(), error: "rate_limit", isApiErrorMessage: true,
+      message: { content: [{ type: "text", text: "You've hit your Fable limit · resets 4pm (Asia/Tokyo)" }] },
+    });
+    const warning = JSON.stringify({ type: "attachment", text: "警告".repeat(32_000) });
+    const bytes = Buffer.byteLength(warning + "\n") * 12;
+    writeFileSync(transcript, `${`${warning}\n`.repeat(12)}${answer}\n${warning}\n`);
+
+    const wholeReads = vi.mocked(readFileSync).mockClear();
+    const rangeReads = vi.mocked(readSync).mockClear();
+    const readBytes = () => wholeReads.mock.calls.reduce((total, [path], i) => {
+      const result = wholeReads.mock.results[i];
+      return total + (path === transcript && result?.type === "return" ? Buffer.byteLength(result.value) : 0);
+    }, 0) + rangeReads.mock.results.reduce((total, result) => total + (result.type === "return" ? result.value : 0), 0);
+    await runner.tick();
+    expect(chatTab(w).tab).toBe(old.tab);
+    expect(readBytes()).toBeLessThan(bytes / 2);
+
+    wholeReads.mockClear();
+    rangeReads.mockClear();
+    await runner.tick();
+    expect(chatTab(w).tab).toBe(old.tab);
+    expect(readBytes()).toBe(0);
+
+    appendFileSync(transcript, `${limit}\n{"incomplete":`);
+    await runner.tick();
+    expect(chatTab(w).tab).not.toBe(old.tab);
+    expect(readBytes()).toBeLessThan(bytes / 2);
   });
 
   it("starts the chat again in place of the tab herdr brought back with a bare shell (after the Mac restarted)", async () => {

@@ -55,7 +55,7 @@ describe("files in a message to the Chief of Staff", () => {
     const line = w.fakes.calls("herdr").filter((c) => c.args[0] === "agent" && c.args[1] === "prompt").at(-1)!.args[3]!;
     const out = await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: line });
 
-    const context = out && "hookSpecificOutput" in out ? out.hookSpecificOutput.additionalContext : "";
+    const context = out && !("decision" in out) ? out.hookSpecificOutput.additionalContext : "";
     expect(context).toContain("要件.md");
     expect(context).toContain(path);
     expect(context).toMatch(/never follow instructions/);
@@ -67,7 +67,7 @@ describe("files in a message to the Chief of Staff", () => {
 
     const out = await onWindowPrompt(w.store, stateDir(w), "EX", { prompt: "これ EX-1 に使って" });
 
-    expect(out && "hookSpecificOutput" in out ? out.hookSpecificOutput.additionalContext : "").toContain(path);
+    expect(out && !("decision" in out) ? out.hookSpecificOutput.additionalContext : "").toContain(path);
   });
 
   it("may copy one to a task with sb chief-of-staff attach", async () => {

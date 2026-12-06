@@ -8,7 +8,7 @@
 // not added to the conversation again, gets only what `claude -p` would get without asking (PreToolUse and
 // PermissionRequest), and ends with the route and the decision log, as a `claude -p` answer does.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Org, OrgMessage, Store } from "@swarm-board/core";
@@ -28,6 +28,7 @@ import { ACT_TOOLS, actAccess, lookupTools, rootsText, humanTurnBash, unattended
 import { markSaidInWindow } from "./window-said.ts";
 import { CHIEF_OF_STAFF_LIMIT, claudeWorkersHeld, heldUntil, holdModel, resetTime } from "./model-limits.ts";
 import { transcriptPath } from "./run-outputs.ts";
+import { newestTranscriptLines } from "./transcript-lines.ts";
 
 export const CHIEF_OF_STAFF_TAB = "Chief of Staff";
 /** Same models as the Inbox Chief of Staff (chief-of-staff.ts): Fable 5.2, then Opus when Fable is busy or unavailable. */
@@ -178,10 +179,41 @@ function contextOf(stateDir: string, lines: OrgMessage[], max = MAX_CONTEXT): st
 
 export type PromptHookOutput =
   | { hookSpecificOutput: { hookEventName: "UserPromptSubmit"; additionalContext: string } }
-  | { decision: "block"; reason: string };
+  | { decision: "block"; reason: string; hookSpecificOutput?: { hookEventName: "UserPromptSubmit"; suppressOriginalPrompt: true } };
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const context = (additionalContext: string): PromptHookOutput => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } });
+const blockPrompt = (reason: string): PromptHookOutput => ({
+  decision: "block",
+  reason,
+  hookSpecificOutput: { hookEventName: "UserPromptSubmit", suppressOriginalPrompt: true },
+});
+
+const PASTED_PROMPT = /^<pasted_content id="([^"\r\n]+)">\r?\n([\s\S]*)\r?\n<\/pasted_content(?: id="\1")?>$/;
+
+function recoverDraft(prompt: string, injected: string): string {
+  const at = prompt.indexOf(injected);
+  if (at < 0 || at !== prompt.lastIndexOf(injected)) return prompt;
+  const before = prompt.slice(0, at);
+  const after = prompt.slice(at + injected.length);
+  const open = /<pasted_content id="([^"\r\n]+)">\r?\n$/.exec(before);
+  const close = /^\r?\n<\/pasted_content(?: id="([^"\r\n]+)")?>/.exec(after);
+  if (open && close && (!close[1] || open[1] === close[1])) {
+    const leading = before.slice(0, open.index);
+    const trailing = after.slice(close[0].length);
+    return leading.replace(/(?:\r?\n){2}$/, "") + trailing.replace(/^\r?\n/, "");
+  }
+  return before + after;
+}
+
+function preserveBlockedInput(chat: ReturnType<typeof paneState>, reason: string, prompt: string, what: string): PromptHookOutput {
+  try {
+    const path = chat.saveCollidedDraft(prompt);
+    return blockPrompt(`${reason} ${what}を ${path} に保存しました。`);
+  } catch {
+    return { decision: "block", reason: `${reason} 入力をファイルに保存できなかったため、下に表示します。` };
+  }
+}
 
 /** UserPromptSubmit. Null when the org is unknown. */
 export async function onWindowPrompt(store: Store, stateDir: string, orgKey: string, input: { prompt?: string }): Promise<PromptHookOutput | null> {
@@ -190,23 +222,36 @@ export async function onWindowPrompt(store: Store, stateDir: string, orgKey: str
   const chat = paneState(stateDir, org.key);
   const active = chat.inflight();
   const inflight = active?.headlessPid ? null : active;
-  const text = (input.prompt ?? "").trim();
-  const sent = inflight && !inflight.received ? squash(paneLine(inflight.text)) : null;
-  const fromInbox = sent !== null && squash(text) === sent;
-  if (!fromInbox && sent !== null && squash(text).includes(sent)) {
-    // The line landed on a draft of yours: neither goes in; the message is typed again.
-    chat.clearInflight();
-    chat.enqueue(inflight!);
-    return { decision: "block", reason: `Inbox / Slack のメッセージが書きかけの入力に重なったので送りませんでした(メッセージは後で入れ直します)。入力していた内容:\n${text}` };
+  const prompt = input.prompt ?? "";
+  const text = prompt.trim();
+  const pasted = PASTED_PROMPT.exec(text)?.[2];
+  const unwrapped = pasted?.trim() ?? text;
+  const injected = inflight && !inflight.received ? paneLine(inflight.text) : null;
+  const sent = injected === null ? null : squash(injected);
+  const submitted = sent === null ? "" : squash(unwrapped);
+  const fromInbox = sent !== null && submitted === sent;
+  if (inflight && !fromInbox && injected !== null && sent !== null && submitted.includes(sent)) {
+    const collision = "Inbox / Slack のメッセージが書きかけの入力と重なりました。";
+    try {
+      // Publish the pause and put the item back before releasing the in-flight claim.
+      chat.pausePaneDelivery();
+      chat.enqueue(inflight);
+      chat.clearInflight();
+    } catch {
+      return { decision: "block", reason: `${collision} 依頼を Inbox 側に戻せませんでした。送信前の入力は下に表示します。` };
+    }
+    const draft = recoverDraft(prompt, injected);
+    const what = draft === prompt ? "送信前の入力（重なったメッセージを含む）" : "書きかけの入力";
+    return preserveBlockedInput(chat, `${collision} 依頼には Inbox 側で回答します。`, draft, what);
   }
-  if (!fromInbox && text.startsWith(PANE_MARK.trim())) {
-    return { decision: "block", reason: "この Inbox / Slack のメッセージは別の経路で答え済みなので、ここでは処理しません。" };
+  if (!fromInbox && unwrapped.startsWith(PANE_MARK.trim())) {
+    const reason = "この Inbox / Slack のメッセージは別の経路で処理します。";
+    return pasted === undefined ? preserveBlockedInput(chat, reason, prompt, "送信前の入力") : blockPrompt(reason);
   }
   const seen = loadSeen(stateDir, org.key);
-  const since = await store.listOrgMessages(org.id, seen ? { afterSeq: seen.seq } : {});
+  const since = await store.listOrgMessages(org.id, seen ? { afterSeq: seen.seq } : { recentLimit: RECENT });
   const waiting = chat.pendingSeqs();
-  const others = (seen ? since.filter((m) => !seen.own.includes(m.seq)) : since.slice(-RECENT))
-    .filter((m) => !waiting.includes(m.seq));
+  const others = since.filter((m) => !seen?.own.includes(m.seq) && !waiting.includes(m.seq));
   let seq = since.at(-1)?.seq ?? seen?.seq ?? 0;
   const say = (said: string) => {
     mkdirSync(callDir(stateDir, org.key), { recursive: true });
@@ -300,15 +345,17 @@ export async function onWindowStop(store: Store, stateDir: string, orgKey: strin
   const text = (input.last_assistant_message ?? "").trim();
   const org = await store.getOrg(orgKey);
   if (!org) return;
-  paneState(stateDir, org.key).endInboxTurn();
+  const chat = paneState(stateDir, org.key);
+  chat.endInboxTurn();
   if (!text) return;
-  const inflight = paneState(stateDir, org.key).inflight();
+  const inflight = chat.inflight();
   const seq = inflight?.received
     ? await finishInboxTurn(store, stateDir, org, inflight, text, opts)
     : (await store.addOrgMessage(org.id, { author: "chief-of-staff", body: text })).seq;
   if (seq === null) return;
   const seen = loadSeen(stateDir, org.key) ?? { seq, own: [] };
   saveSeen(stateDir, org.key, { ...seen, own: [...seen.own, seq] });
+  if (!inflight?.received && chat.paneDeliveryPaused()) chat.resumePaneDelivery();
 }
 
 const inboxTurn = (stateDir: string, orgKey: string) => paneState(stateDir, orgKey).inInboxTurn();
@@ -342,7 +389,11 @@ export function onWindowPermission(stateDir: string, orgKey: string) {
 export function onWindowSession(stateDir: string, orgKey: string, event: "start" | "end", input: { session_id?: string; reason?: string }): void {
   const chat = paneState(stateDir, orgKey);
   // SessionStart also fires in the middle of a turn (compaction), so only the end closes an Inbox turn.
-  if (event === "start") return chat.setSession(input.session_id ?? "");
+  if (event === "start") {
+    const sessionId = input.session_id ?? "";
+    if (sessionId !== chat.session()?.sessionId) chat.resumePaneDelivery();
+    return chat.setSession(sessionId);
+  }
   chat.endInboxTurn();
   if (input.reason !== "clear" && input.reason !== "resume") chat.endSession();
 }
@@ -374,12 +425,33 @@ interface ChatFallback {
   onlyOnLimit: boolean;
 }
 
-function rateFailure(projects: string, sessionId: string, now: Date): { at: number; lastAnswer: number; until: Date } | null {
+interface RateFailure {
+  at: number;
+  lastAnswer: number;
+  until: Date;
+}
+
+// A runner waits on one chat. Keep its last result while Claude is idle, without retaining old sessions.
+const checkedRates = new WeakMap<Herdr, { stamp: string; checkedAt: number; failure: RateFailure | null }>();
+
+function rateFailure(herdr: Herdr, projects: string, sessionId: string, now: Date): RateFailure | null {
   const transcript = transcriptPath(projects, sessionId);
   if (!transcript) return null;
+  const { dev, ino, size, mtimeMs, ctimeMs } = statSync(transcript);
+  const stamp = `${transcript}:${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+  const checked = checkedRates.get(herdr);
+  if (checked?.stamp === stamp && (checked.failure || checked.checkedAt <= now.getTime())) {
+    return checked.failure && checked.failure.until > now ? checked.failure : null;
+  }
+  const failure = findRateFailure(transcript, now);
+  checkedRates.set(herdr, { stamp, checkedAt: now.getTime(), failure });
+  return failure;
+}
+
+function findRateFailure(transcript: string, now: Date): RateFailure | null {
   let failureAt: number | null = null;
   let until: Date | null = null;
-  for (const line of readFileSync(transcript, "utf8").trimEnd().split("\n").reverse()) {
+  for (const line of newestTranscriptLines(transcript)) {
     try {
       const entry = JSON.parse(line);
       if (entry.type !== "assistant" || entry.isSidechain) continue;
@@ -465,7 +537,7 @@ export async function ensureChiefOfStaffTab(
       const chat = paneState(o.stateDir, o.org.key);
       const projects = join(o.env.CLAUDE_CONFIG_DIR || join(o.env.HOME ?? "", ".claude"), "projects");
       if (pane?.agent !== "claude" || (pane.status !== "idle" && pane.status !== "done")) return null;
-      const failure = rateFailure(projects, chat.session()?.sessionId || before.sessionId, o.fallback.now);
+      const failure = rateFailure(herdr, projects, chat.session()?.sessionId || before.sessionId, o.fallback.now);
       if (!failure) {
         if (handoff) saveTab({ ...before, handoff: undefined });
         return null;

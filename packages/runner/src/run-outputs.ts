@@ -1,10 +1,11 @@
 // A run that ends without `sb submit` (stopped, expired, given back) still leaves its final output on the task,
 // as the agent's comment, so the next agent can take over. The final output is the last thing the agent said in
 // its Claude Code session (~/.claude/projects/<dir>/<session id>.jsonl). A submitted run is recorded by `sb submit`.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { runOfComment, runOutputComment, shortRun, type RunEnd } from "@swarm-board/cli";
 import type { Run, Store, TaskEvent } from "@swarm-board/core";
+import { newestTranscriptLines } from "./transcript-lines.ts";
 
 /** Only runs that ended this recently are looked at (older ones were recorded, or never will be). */
 const WINDOW_MS = 24 * 3600_000;
@@ -25,8 +26,7 @@ export function transcriptPath(projectsDir: string, sessionId: string): string |
 export function lastAgentText(projectsDir: string, sessionId: string | null, since?: string): string | null {
   const path = sessionId && transcriptPath(projectsDir, sessionId);
   if (!path) return null;
-  const lines = readFileSync(path, "utf8").split("\n").reverse();
-  for (const line of lines) {
+  for (const line of newestTranscriptLines(path)) {
     let entry: { type?: string; timestamp?: string; isApiErrorMessage?: boolean; message?: { content?: unknown } };
     try {
       entry = JSON.parse(line);

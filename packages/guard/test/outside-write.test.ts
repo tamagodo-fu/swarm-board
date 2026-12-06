@@ -32,6 +32,8 @@ describe("unapproved outside writes", () => {
   it.each([
     preToolUse(CUA, { code: "await cua.getState(); await tab.playwright.getByText('Send').click()" }),
     preToolUse(CUA, { code: "await cua.createBrowserTab(\"chrome\", \"https://example.slack.com.evil.test/archives/C123\", {sessionName: \"Slack\"});" }),
+    preToolUse(CUA, { code: "await cua.createBrowserTab(\"chrome\", \"https://api.slack.com/archives/../api/chat.postMessage?channel=C1&text=hi\");" }),
+    preToolUse(CUA, { code: "await cua.createBrowserTab(\"chrome\", \"https://example.slack.com/archives/C123?text=hi\");" }),
     preToolUse(SLACK_COMPLETE_UPLOAD, { channel_id: "C123", file_id: "F123", initial_comment: "Share this" }),
   ])("keeps confirmation for consequential or opaque MCP calls ($tool_name)", async (input) => {
     const board = await workingBoard("codex");
