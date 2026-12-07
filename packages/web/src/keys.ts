@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { pressMain } from "./actions.tsx";
 import { act, keyedItem, later, S, set, taskById, undo } from "./store.ts";
+import { focusSearch } from "./search.tsx";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
 function keyTask() {
@@ -15,6 +16,8 @@ const isField = (el: HTMLElement) => ["TEXTAREA", "INPUT", "SELECT"].includes(el
 
 function onKey(e: KeyboardEvent): void {
   const el = e.target as HTMLElement;
+  // ⌘F / Ctrl+F: the search box, instead of the browser's find, wherever the cursor is
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") return e.preventDefault(), focusSearch();
   // ⌘↵ is Enter under another name here; no other key takes a modifier
   if (isField(el) || e.altKey || ((e.metaKey || e.ctrlKey) && e.key !== "Enter")) return;
   if (e.key === "?") return set({ helpOpen: !S.helpOpen });

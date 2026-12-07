@@ -7,6 +7,7 @@
 // While the tab is open the runner also types Inbox and Slack messages into it (chief-of-staff-pane.ts). Such a turn is
 // not added to the conversation again, gets only what `claude -p` would get without asking (PreToolUse and
 // PermissionRequest), and ends with the route and the decision log, as a `claude -p` answer does.
+import { elsewhereOf, paneHere } from "./machine.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { chatSettingsPath, chatTabPath, PANE_MARK, paneLine, paneState, type Inflight } from "./chief-of-staff-pane.ts";
 import { replyRefs } from "./chief-of-staff-refs.ts";
 import { readsSlack, SLACK_GUIDE, SLACK_READ_TOOLS, SLACK_SERVER } from "./chief-of-staff-slack.ts";
-import { afterActs, applyRoute, parseRoute, runningPane, type Route } from "./chief-of-staff-route.ts";
+import { afterActs, applyRoute, parseRoute, type Route } from "./chief-of-staff-route.ts";
 import { ACT_TOOLS, actAccess, lookupTools, rootsText, humanTurnBash, unattendedBash } from "./chief-of-staff-tools.ts";
 import { markSaidInWindow } from "./window-said.ts";
 import { CHIEF_OF_STAFF_LIMIT, claudeWorkersHeld, heldUntil, holdModel, resetTime } from "./model-limits.ts";
@@ -316,7 +317,7 @@ async function finishInboxTurn(store: Store, stateDir: string, org: Org, i: Infl
   try {
     routedTo = await applyRoute(store, org, route, i.text, async (taskId, words) => {
       const task = await store.getTask(taskId);
-      const pane = task && runningPane(task);
+      const pane = task && paneHere(task, { elsewhere: elsewhereOf(opts.env ?? process.env, org.key) });
       if (pane) await herdr.prompt(pane, words);
     });
     routedTo ??= filed;

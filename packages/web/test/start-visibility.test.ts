@@ -44,7 +44,7 @@ async function goOnCurrent(stateDir: string, comment: string): Promise<Task> {
 describe("start visibility in the Inbox", () => {
   it("shows 「起動待ち: N 番目」 under the go, then 「起動しました」 once the runner starts it", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "sb-web-state-"));
-    const task = await goOnCurrent(stateDir, "進めて");
+    const task = await goOnCurrent(stateDir, "");
     const line = h.page.locator(tid("done-line"), { hasText: task.identifier }).locator(tid("start-line"));
     await expect.poll(() => line.textContent()).toContain("runner の次の確認");
 
@@ -60,21 +60,6 @@ describe("start visibility in the Inbox", () => {
     await h.store.claimTask(task.id, { agent: "codex" });
     writeStartQueue(stateDir, { org: "EX", at: later(), maxConcurrent: 4, running: [{ taskId: task.id, identifier: task.identifier, agent: "codex", tab: "w9:t5", workspace: "w9" }], waiting: [] });
     await expect.poll(() => line.textContent()).toMatch(/起動しました.*w9:t5/);
-  });
-
-  it("offers 今すぐ進める (one click) under a go whose comment asks for haste; the click puts the task first", async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), "sb-web-state-"));
-    const task = await goOnCurrent(stateDir, "これかなり急ぎで進めたい");
-    const line = h.page.locator(tid("done-line"), { hasText: task.identifier }).locator(tid("start-line"));
-    // nothing changes on its own
-    expect((await h.store.getTask(task.id))!.labels).not.toContain("今すぐ");
-
-    await line.locator(tid("start-now")).waitFor();
-    await line.locator(tid("start-now")).click();
-
-    await expect.poll(async () => (await h.store.getTask(task.id))!.labels).toContain("今すぐ");
-    expect((await h.store.getTask(task.id))!.priority).toBe(1);
-    await expect.poll(() => line.locator(tid("start-now")).count()).toBe(0);
   });
 
   it("shows the start line and 今すぐ進める in the task's peek (board)", async () => {

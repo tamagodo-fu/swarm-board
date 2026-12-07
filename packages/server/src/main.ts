@@ -41,7 +41,7 @@ const agents = agentPort
 if (agents) console.log(`swarm-board: ${agents.url} (agent port)`);
 // The Postgres URL carries a password: it is named, never printed.
 const ledger = ledgerFromEnv(env);
-console.log(`swarm-board: ${server.url} (db: ${ledger.kind === "postgres" ? "postgres" : ledger.path})`);
+console.log(`swarm-board: ${server.url} (db: ${ledger.kind === "postgres" ? "postgres" : ledger.kind === "ssh" ? `ssh://${ledger.host}` : ledger.path})`);
 
 const stop = async () => {
   await server.close();

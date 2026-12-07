@@ -1,6 +1,6 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.4.2-informational.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.4.3-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
@@ -289,7 +289,7 @@ Claude Code は、サブスクリプションのログインで使います。`A
 | Slack アプリ | Inbox を Slack の DM で回したい時(`docs/slack-app-setup.md`) |
 | claude.ai のコネクタ・`gh` | Gmail・GitHub・Calendar などから起票したい時 |
 | Postgres | DB をチームで共有したい時 |
-| launchd(macOS) | server・runner・Slack bot を常駐させたい時 |
+| launchd(macOS)・systemd(Linux) | server・runner・Slack bot を常駐させたい時 |
 
 ## はじめかた
 
@@ -340,6 +340,8 @@ node packages/runner/bin/sb-runner.ts --org ACME
 
 server・runner・CLI・guard・Slack の bot は、同じ規則で DB を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。
 
+台帳を別のマシン(VM など)に置いた時は、手元のマシンで `SWARM_BOARD_DB=ssh://<host>` にします。手元の `sb`・guard・MCP・runner は、store の呼び出しを 1 回ずつ ssh でそのマシンの `sb ledger-serve` に送ります(取引と時計は台帳のマシンに残ります)。ssh は聞き返さない設定で 1 本の接続を共有するので、鍵は `~/.ssh/config` の `Host` に書いておきます。そのマシンの ssh で `sb` が PATH に無い時は、`SWARM_BOARD_LEDGER_COMMAND` に `ledger-serve` で終わるコマンドを書きます。両方のマシンは同じ版にします(違うと断ります)。手元の agent の pane では、guard がそのホストへの ssh・scp・rsync を断ります。
+
 画面からタスクに送った指示と「止める」(作業中のタスクを別の状態へ動かした時を含む)は、server が `herdr` で agent の pane に届けます。server も、`herdr` が見える `PATH` と runner と同じ `SWARM_BOARD_STATE_DIR` で起動してください。
 
 ### 3. 仕事を足す
@@ -365,6 +367,8 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 | `projects.<project>.worktree` | `true` の project は、runner がタスクごとに git worktree(checkout の隣の `<checkout>.wt/<識別子の小文字>`、ブランチ `wk/<同じ名前>`、`main` から)を作り、agent をそこで起こす。同じタスクの次の起動は同じ worktree を使う。Done になり変更が残っていなければ worktree を外す(ブランチは残る)。`systemProject` は既定で `true`。`true` でない project でも、agent は repo の本体を直すタスクでは `swarm-board-work` の手順で自分で worktree を作るかを判断する(agent が作った worktree は runner が消さない) | `packages/runner/src/worktree.ts` |
 | `runner.codexOnClaudeLimit` | `true` にすると、Sonnet と Opus の両方が利用上限の間は、通常のタスクを Codex に引き継ぎます。Codex も上限の間は Grok に引き継ぎます。Claude Code の上限が解けると Claude Code に戻し、Codex だけが先に解けると Grok を止めて Codex に戻します。Chief of Staff の会話タブは、その会話で上限を検知すると同じ順で切り替わります。ChatGPT にログイン済みの Codex CLI が必要です | `packages/runner/src/runner.ts` |
+| `runner.elsewhere` | 別のマシンの runner に回す担当名か project(例 `["claude-code-mac", "my-repo"]`)。そのタスクを runner は起動せず Todo のまま残し、その pane を見張らず、同時実行の枠にも数えない。開始待ちの理由には「別のマシンの runner に回っている」と出る。ブラウザが要るタスクや、手元にしか無い repo のタスクを手元のマシンに回す時に使う | `packages/runner/src/runner.ts` |
+| `runner.only` | 台帳を別のマシンに置いた手元のマシン(`SWARM_BOARD_DB=ssh://<host>`)の tools.json に書く。ここに並べた担当名か project のタスクだけを、`runner.agents` の agent で起動する。取り込み・Chief of Staff・判断の改善は動かさない(台帳のマシンの runner の仕事)。確認のたびに、agent の成果物を台帳のマシンに送り、タスクの添付を取ってくる(rsync。消すことはしない)。台帳が別のマシンにある時、`runner.only` の無い Org は動かさない(二重に動かないため) | `packages/runner/src/runner.ts` |
 | `browser.profile`・`browser.session`・`browser.playwrightProfile` | 本人が 1 回ログインした agent-browser のプロファイルを、agent の pane に渡す(取り込みが起票したタスクと、閉じ込めた pane には渡さない)。agent は社内のシングルサインオンの奥のアプリも本人としてブラウザで操作できる。`session` の既定は `swarm-board`。`playwrightProfile` を足すと、録画や本人が見ながらの作業に playwright-cli も使える | `docs/browser.md` |
 | `sandbox.intakeTasks`・`sandbox.allowedDomains` | 既定は無効。`true` にすると、取り込み(Slack・Gmail など)が起票したタスクの Claude Code の pane を閉じ込める(下の「取り込み由来のタスクを閉じ込める」)。`allowedDomains` は、その pane のシェルのコマンドが追加でつなげるホスト名 | `packages/runner/src/sandbox.ts` |
 
@@ -389,7 +393,7 @@ macOS と Claude Code でだけ働きます(確かめた版は 2.1.332)。準備
 
 判断の規則(定義の下書きや重要度の付け方)の雛形は `agents/judgment/` にあります。Org ごとに育った規則は `orgs/<key>/judgment/` に書かれ、雛形は書き換わりません。
 
-Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は `agents/launchd/` のテンプレートを見てください。
+Slack の bot を使う時は `docs/slack-app-setup.md`、常駐させる時は `agents/launchd/`(macOS)か `agents/systemd/`(Linux)のテンプレートを見てください。
 
 ## バックアップ: DB と添付・成果物を 1 回で退避して、戻す
 
@@ -522,7 +526,7 @@ Codex は `.agents/skills/` を読み、Claude Code は `.claude/skills`(同じ�
 - UI と agent への指示は日本語です。
 - 定期ジョブの時刻(週次レビューなど)は日本時間で決め打ちしていて、祝日は扱いません。
 - 取り込みを有効にすると、Gmail と GitHub の読んだものに `read-by-claude` ラベルを付けます。Slack には何も付けません。
-- 常駐には macOS の launchd を使います(テンプレートは `agents/launchd/`)。Apple Notes の取り込みも macOS 専用です。
+- 常駐には macOS の launchd か Linux の systemd を使います(テンプレートは `agents/launchd/` と `agents/systemd/`)。Apple Notes の取り込みは macOS 専用です。
 - agent はすべて herdr の pane で動きます。herdr を使わずに起動する経路はありません。
 
 ## ライセンス

@@ -1,0 +1,27 @@
+# Template. The runner: starts agents in the herdr server's tabs. Run one runner per org, on one machine only.
+# Replace __USER__, __HOME__, __NODE__ (absolute node >= 22.18), __SWARM_BOARD_REPO__ and __PATH__
+# (must find herdr, claude, codex, grok and sb). Do NOT add ANTHROPIC_API_KEY: the runner refuses to start agents with it.
+# Install: see swarm-board-herdr.service.
+[Unit]
+Description=swarm-board: runner
+After=network-online.target swarm-board-herdr.service
+Wants=network-online.target
+Requires=swarm-board-herdr.service
+
+[Service]
+User=__USER__
+WorkingDirectory=__HOME__
+Environment=HOME=__HOME__
+Environment=PATH=__PATH__
+Environment=SWARM_BOARD_DB=__HOME__/.local/state/swarm-board/board.db
+Environment=SWARM_BOARD_STATE_DIR=__HOME__/.local/state/swarm-board
+Environment=SWARM_BOARD_ORGS_DIR=__SWARM_BOARD_REPO__/orgs
+Environment=SWARM_BOARD_AGENT_GUIDE=__SWARM_BOARD_REPO__/.agents/skills/swarm-board-work/SKILL.md
+ExecStart=__NODE__ __SWARM_BOARD_REPO__/packages/runner/bin/sb-runner.ts
+Restart=always
+RestartSec=30
+StandardOutput=append:__HOME__/.local/state/swarm-board/runner.log
+StandardError=append:__HOME__/.local/state/swarm-board/runner.log
+
+[Install]
+WantedBy=multi-user.target

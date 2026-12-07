@@ -1,7 +1,8 @@
-// Runs the same suite against SQLite and Postgres.
+// Runs the same suite against SQLite, Postgres, and SQLite used from another machine (over a line link).
 import { randomUUID } from "node:crypto";
+import { PassThrough } from "node:stream";
 import { afterEach, inject } from "vitest";
-import { openPostgresStore, openSqliteStore } from "../../src/index.ts";
+import { connectStore, openPostgresStore, openSqliteStore, serveStore } from "../../src/index.ts";
 import type { Store, StoreOptions } from "../../src/types.ts";
 
 export interface Backend {
@@ -24,6 +25,21 @@ export const backends: Backend[] = [
     async open(opts) {
       const s = await openSqliteStore(":memory:", opts);
       opened.push(s);
+      return s;
+    },
+  },
+  {
+    name: "sqlite over a link",
+    skip: null,
+    async open(opts) {
+      const ledger = await openSqliteStore(":memory:", opts);
+      const s = connectStore(() => {
+        const up = new PassThrough();
+        const down = new PassThrough();
+        void serveStore(ledger, up, down);
+        return { readable: down, writable: up, end: () => (up.end(), down.end()) };
+      }, { where: "test" });
+      opened.push(ledger, s);
       return s;
     },
   },

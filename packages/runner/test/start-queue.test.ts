@@ -50,6 +50,16 @@ describe("runner: the start line file", () => {
     expect(readStartQueue(stateDir(w), "EX")!.running.map((r) => r.identifier)).toEqual([b.identifier]);
   });
 
+  it("says a task whose delegate runs on another machine is not this runner's to start", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code-mac" });
+    await createRunner({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath }, stateDir: stateDir(w), now: () => w.clock.now, elsewhere: ["claude-code-mac"] }).tick();
+
+    const waiting = startStatus((await w.store.getTask(t.id))!, readStartQueue(stateDir(w), "EX"));
+    expect(startLine(waiting!)).toBe("起動待ち: 担当名か project が別のマシンの runner に回っているので、そちらが起動します");
+  });
+
   it("says the runner has not looked yet when the task changed after the file was written", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");

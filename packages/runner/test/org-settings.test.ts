@@ -122,8 +122,8 @@ describe("decisions proposal: gbrain writing rules", () => {
   }
 
   it("are given only in an org that turned the proposal on", async () => {
-    expect(await labelled()).not.toContain("put_page");
-    expect(await labelled(true)).toContain("put_page");
+    expect(await labelled()).not.toContain("gbrain sync");
+    expect(await labelled(true)).toContain("gbrain sync --source default");
   });
 });
 

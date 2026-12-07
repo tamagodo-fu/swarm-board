@@ -3,7 +3,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type ResidentName = "server" | "runner" | "slack";
+export type ResidentName = "server" | "runner" | "slack" | "ledger";
 
 const folder = (stateDir: string) => join(stateDir, "resident");
 

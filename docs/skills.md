@@ -6,7 +6,7 @@ Org だけの手順は、同梱の skill を書き換えずに `orgs/<key>/skill
 
 | skill | 呼ばれる時 | 使う人 | 書くもの |
 |---|---|---|---|
-| [`swarm-board-setup`](#swarm-board-setup-clone-した後の導入を最後まで進める) | clone した直後に「セットアップして」と頼んだ時 | 導入する人 | 環境変数・symlink・launchd(どれも了承を取ってから) |
+| [`swarm-board-setup`](#swarm-board-setup-clone-した後の導入を最後まで進める) | clone した直後に「セットアップして」と頼んだ時 | 導入する人 | 環境変数・symlink・launchd・systemd(どれも了承を取ってから) |
 | [`swarm-board-ops`](#swarm-board-ops-日々の運用を本人と一緒に回す) | 「タスクを足して」「何が詰まってる?」「再起動して」と頼んだ時 | 運用する人 | 起票、状態の移動、`tools.json`(了承を取ってから) |
 | [`swarm-board-define`](#swarm-board-define-定義の下書きを書く) | 「EX-12 の定義を書いて」と頼んだ時 | 本人と agent | タスクの定義の下書き |
 | [`swarm-board-prioritize`](#swarm-board-prioritize-優先度を理由と一緒に付ける) | 「EX-12 の優先度を付けて」と頼んだ時 | 本人と agent | タスクの優先度と理由 |
@@ -41,7 +41,7 @@ clone したフォルダで「セットアップして」「インストール�
 2. 依存を入れ、`sb init` で最初の Org を作る。
 3. 環境変数と `sb` を PATH に通し、`swarm-board-work` を symlink で張る。
 4. server と runner を起動し、`/api/orgs` が Org を返すことを確かめる。
-5. 使う人だけ: Codex・Grok の hook、launchd での常駐、機能の追加。
+5. 使う人だけ: Codex・Grok の hook、launchd・systemd での常駐、機能の追加。
 
 シェルの設定ファイル、`~/.claude`・`~/.agents`・`~/Library/LaunchAgents` などに書く前は、書く内容を見せて了承を取ります。`ANTHROPIC_API_KEY` は設定させません(キーがあると runner は agent を起動しません)。
 

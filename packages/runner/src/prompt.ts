@@ -38,9 +38,10 @@ export function slackRepliesSinceSubmission(events: readonly TaskEvent[]): strin
 /** How the agent of the weekly decisions task writes to gbrain (the person approves by moving the task forward). */
 const GBRAIN_DECISIONS = [
   "This task is the weekly proposal for gbrain decisions/. The human moved it forward, which approves the candidates in its definition; their comments may drop or change some.",
-  "- Write only the candidates the human approved, one decision per page, with the gbrain MCP put_page at decisions/<slug>.",
-  "- Each page states what was decided, why, the options set aside, and the source task ID(s) from the candidate.",
-  "- Before writing, check for an existing page with the same slug or the same decision (gbrain search / get_page). Do not duplicate it; if it must change, read the whole page and put it back in full.",
+  "- Write only the candidates the human approved, one decision per page, as decisions/<slug>.md in the checkout of the gbrain source `default` (gbrain sources list shows its path; it is the source of truth and the MCP put_page is refused there with owner_unavailable, so do not call put_page and do not change gbrain config).",
+  "- Each page states what was decided, why, the options set aside, and the source task ID(s) from the candidate. Start it with frontmatter (type: decision, title, status: decided), like the existing pages in decisions/.",
+  "- Before writing, check for an existing page with the same slug or the same decision (gbrain search / get_page, and the files in decisions/). Do not duplicate it; if it must change, read the whole file and write it back in full.",
+  "- Then git add and git commit only those files in that checkout (leave its other changes alone, do not push), and run gbrain sync --source default. Check each page with get_page.",
   "- Write nothing else to gbrain. Submit the list of the pages you wrote.",
 ];
 

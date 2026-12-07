@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Task } from "@swarm-board/core";
 
 /** Why a task that could start did not on the last tick (the runner's `skipped` reasons). */
-export type WaitReason = "capacity" | "no_project_dir" | "model_limit" | "launch_failed";
+export type WaitReason = "capacity" | "no_project_dir" | "model_limit" | "launch_failed" | "elsewhere";
 
 export interface QueueRun {
   taskId: string;
@@ -80,7 +80,7 @@ export function startStatus(task: Task, queue: StartQueue | null): StartStatus |
   return { kind: "waiting", position: w.position, reason: w.reason, running: queue.running.map((r) => r.identifier), maxConcurrent: queue.maxConcurrent, projectRoots: queue.projectRoots };
 }
 
-const REASON: Record<Exclude<WaitReason, "capacity" | "no_project_dir">, string> = {
+const REASON: Record<Exclude<WaitReason, "capacity" | "no_project_dir" | "elsewhere">, string> = {
   model_limit: "使えるモデルが利用上限に達しています",
   launch_failed: "前回の起動に失敗しました。次の確認でやり直します",
 };
@@ -90,6 +90,7 @@ export function startLine(s: StartStatus): string {
   if (s.kind === "started") return `起動しました(herdr の tab${s.tab ? ` ${s.tab}` : ""} · ${s.agent})`;
   if (s.kind === "blocked") return `起動待ち: ${s.by.join(", ")} が終わるのを待っています`;
   if (s.kind === "pending") return "起動待ち: runner の次の確認(数十秒以内)で起動するか並ぶかが決まります";
+  if (s.reason === "elsewhere") return "起動待ち: 担当名か project が別のマシンの runner に回っているので、そちらが起動します";
   const why =
     s.reason === "capacity"
       ? `同時 ${s.running.length} 本が動作中: ${s.running.join(", ")}`

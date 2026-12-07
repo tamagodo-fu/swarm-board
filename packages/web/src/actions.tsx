@@ -21,6 +21,7 @@ export function goLabel(t: Task, has: boolean): string {
   if (k === "ask" && a?.kind === "permission") return "許可する";
   if (k === "ask") return "答える";
   if (k === "rev") return has ? "修正" : "完了";
+  if (k === "def" && has) return "修正"; // the definition is redrafted with the comment, not started
   return "進める"; // the comment, if any, is kept on the task with the decision
 }
 

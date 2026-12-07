@@ -20,6 +20,7 @@ import { useKeys } from "./keys.ts";
 import { Rail, VIEW_NAME } from "./rail.tsx";
 import { onToast, S, set, toggleMode, useStore } from "./store.ts";
 import { PulseView } from "./pulse.tsx";
+import { Search } from "./search.tsx";
 
 function Toasts() {
   const show = useToast();
@@ -36,6 +37,7 @@ function Header() {
         startContent={<Text type="label">{crumb}</Text>}
         endContent={
           <HStack gap={2} vAlign="center">
+            <Search />
             <StatusDot variant={S.live ? "success" : "neutral"} label={S.live ? "live" : "offline"} tooltip="DB の変化をその場で受け取っています" />
             <Text type="supporting" color="secondary">live</Text>
             <IconButton variant="ghost" size="sm" label="ヘルプ(?)" icon={<Icon icon={QuestionMarkCircleIcon} size="sm" />} onClick={() => set({ helpOpen: !S.helpOpen })} />

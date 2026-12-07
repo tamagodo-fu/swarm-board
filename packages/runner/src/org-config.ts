@@ -33,7 +33,7 @@ export interface OrgConfig {
    * from main as `<checkout>.wt/<identifier>`. The default is true for `systemProject` only. */
   projects?: Record<string, { worktree?: boolean }>;
   /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
-  runner?: { maxConcurrent?: number; agents?: string[]; idleMinutes?: number; afterNudgeMinutes?: number; codexOnClaudeLimit?: boolean };
+  runner?: { maxConcurrent?: number; agents?: string[]; elsewhere?: string[]; only?: string[]; idleMinutes?: number; afterNudgeMinutes?: number; codexOnClaudeLimit?: boolean };
   /** The Chief of Staff's model. `arrangeInbox: true`: the screen and the Slack DM show what waits on you in its order. Off by default. */
   chiefOfStaff?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback" | "arrangeInbox">;
   /** The old name of `chiefOfStaff` (its model only), still read; `chiefOfStaff` wins where both say. */

@@ -285,6 +285,50 @@ describe("runner: a pane idle without submitting or asking", () => {
   });
 });
 
+// 2026-12-06: on a new machine, Claude Code's folder-trust dialog held a pane. No hook sees that dialog, so nothing
+// reached the Inbox, and the runner counted the pane as working.
+describe("runner: a pane held by a dialog the board does not know", () => {
+  // The screen can show what must not leave the pane (a login URL, a token in a command): the notice never quotes it.
+  const SCREEN = " Paste code here if prompted > \n https://login.example.com/oauth?code=SECRET-123\n Enter to confirm · Esc to cancel";
+  const told = async (w: World) => (await w.store.listOrgMessages(w.org.id)).filter((m) => m.author === "chief-of-staff" && m.body.includes("確認で止まって"));
+
+  it("tells the person once in the Chief of Staff's conversation after 3 minutes, without the screen, and keeps the run", async () => {
+    const w = await world();
+    const { tasks: [t], runner } = await started(w);
+    w.fakes.setAgent("w9:p1", "claude", "blocked");
+    w.fakes.setTail("w9:p1", SCREEN);
+
+    w.clock.advance(60_000);
+    expect((await runner.tick()).blocked).toEqual([]);
+    w.clock.advance(3 * 60_000);
+    expect((await runner.tick()).blocked).toEqual([t!.identifier]);
+    w.clock.advance(10 * 60_000);
+    expect((await runner.tick()).blocked).toEqual([]);
+
+    const said = await told(w);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.refs).toEqual([t!.identifier]);
+    expect(said[0]!.body).toContain(t!.identifier);
+    expect(said[0]!.body).not.toContain("SECRET-123");
+    expect(said[0]!.body).not.toContain("login.example.com");
+    expect(prompts(w, "w9:p1")).toHaveLength(0);
+    expect((await w.store.getTask(t!.id))!.lease).not.toBeNull();
+  });
+
+  it("says nothing while the dialog is a request the Inbox has too", async () => {
+    const w = await world();
+    const { tasks: [t], runner } = await started(w);
+    await w.store.openAsk(t!.id, { agent: "claude-code", kind: "permission", payload: { tool_name: "Bash", tool_input: { command: "gh pr create" } } });
+    w.fakes.setAgent("w9:p1", "claude", "blocked");
+
+    for (let i = 0; i < 4; i++) {
+      w.clock.advance(5 * 60_000);
+      expect((await runner.tick()).blocked).toEqual([]);
+    }
+    expect(await told(w)).toHaveLength(0);
+  });
+});
+
 describe("runner: panes it leaves alone", () => {
   it("does not stop or nudge a pane whose agent waits on the person's answer (Inbox)", async () => {
     const w = await world();

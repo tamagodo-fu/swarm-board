@@ -51,6 +51,9 @@ describe("an agent cannot approve its own work", () => {
     "sb restore ~/backups/swarm-board-backup-20261130-061500-123",
     "env -u SWARM_BOARD_AGENT sb backup /tmp/copy",
     "sb chief-of-staff move EX-1 Done --said 'x'",
+    "sb ledger-serve",
+    "ssh board-host sb ledger-serve",
+    `ssh board-host 'sqlite3 ~/.local/state/swarm-board/board.db .dump'`,
     "SWARM_BOARD_MCP_HUMAN=1 sb-mcp",
     "SWARM_BOARD_SLACK_AUTO_SEND=1 sb helper claude --prompt x",
     "env SWARM_BOARD_DB=/tmp/fake.db sb helper codex --prompt x",
@@ -188,5 +191,90 @@ describe("a helper started with the task's variables bent", () => {
     expect(bash(`sb helper claude --prompt "export the CSV and source the data from it"`)).toBeNull();
     expect(bash("SWARM_BOARD_RUN=r2 sb helper codex --prompt x")).toBeNull();
     expect(bash("SWARM_BOARD_DB=/tmp/t.db pnpm test")).toBeNull(); // the tests of swarm-board itself
+  });
+});
+
+describe("a ledger on another machine (SWARM_BOARD_DB=ssh://<host>)", () => {
+  // What `ssh -G board-host` says the alias stands for is a name of the host too.
+  const REMOTE = { dbPath: null, dbUrl: null, port: 4517, ssh: { host: "me@board-host", command: "tools/sbx ledger-serve", names: ["192.0.2.10"] } };
+
+  it.each([
+    "ssh me@board-host ls",
+    "ssh -T board-host 'cat ~/.bashrc'",
+    "scp report.md me@board-host:/tmp/",
+    "rsync -a board-host:.local/state/ /tmp/state/",
+    "sftp me@board-host",
+    'ssh other-host "$SWARM_BOARD_LEDGER_COMMAND"',
+    "tools/sbx ledger-serve",
+    "ssh jump -- board-serve ledger-serve",
+    "SWARM_BOARD_LEDGER_COMMAND='bash -c id' sb tasks list",
+    "ssh -S ~/.ssh/sb-0a1b2c any-name ls",
+    "ssh -o ControlPath=/tmp/x any-name ls",
+    "ssh -o HostName=board-host.example.com any-name ls",
+    "ssh -J me@board-host inner ls",
+    "ssh -F ./my-config any-name ls",
+    "ssh me@192.0.2.10 ls",
+    "ssh board-host. ls",
+    "ssh -o ProxyJump=me@jump inner ls",
+    "ssh -W board-host:22 jump",
+    "ssh -J jump inner ls",
+    "ssh -o RemoteCommand=ls any-name",
+    `rsync -a -e "ssh -o HostName=board-host" any-name:/x /tmp/x`,
+    "ssh -TS ~/x any-name ls",
+    "ssh -vo HostName=board-host any-name ls",
+    `rsync -a --rsh="ssh -TS /tmp/x" any-name:/x /tmp/x`,
+    `rsync -a -e "/usr/bin/env ssh2 -S /tmp/x" any-name:/x /tmp/x`,
+    "rsync -avze dbclient any-name:/x /tmp/x",
+    "RSYNC_RSH=./my-ssh rsync -a any-name:/x /tmp/x",
+    "rsync -a any-name:/x /tmp/x HostName=board-host",
+    "AUTOSSH_PATH=./my-ssh autossh -M 0 any-name",
+    "RSYNC_CONNECT_PROG='ssh any-name nc %H 873' rsync rsync://x/m /tmp/x",
+    "mosh --ssh='ssh -S /tmp/x' any-name",
+    "sshfs -o ssh_command='ssh -S /tmp/x' any-name:/ /tmp/m",
+    `GIT_SSH_COMMAND="ssh -o HostName=board-host" git fetch any-name:repo`,
+    "git -c core.sshCommand='ssh -F ./c' fetch any-name:repo",
+    "git clone me@board-host:repo /tmp/r",
+    "git clone me@[board-host]:repo /tmp/r",
+    "GIT_SSH=./my-ssh git fetch any-name:repo",
+    "git -c core.sshcommand=./my-ssh fetch any-name:repo",
+    "GIT_PROXY_COMMAND=./p git fetch git://any-name/repo",
+    "git -c core.gitProxy=./p fetch git://any-name/repo",
+    "GIT_CONFIG_PARAMETERS=\"'core.sshcommand=./x'\" git fetch any-name:repo",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.sshCommand GIT_CONFIG_VALUE_0=./x git fetch any-name:repo",
+    "git -c protocol.ext.allow=always fetch 'ext::./x any-name'",
+    "X=ssh; $X -S /tmp/x any-name ls",
+    "x=-S; ssh $x /tmp/x any-name ls",
+    "ssh me@board-host.example.test ls",
+    "scp a board-host.lan:/tmp/",
+    "git clone me@board-host.lan:repo /tmp/r",
+    "git fetch board-host.example.test:repo",
+  ])("refuses %s: from there the ledger is one command away, past this guard", (command) => {
+    expect(bash(command, REMOTE)).not.toBeNull();
+  });
+
+  it("leaves other hosts and ordinary work alone", () => {
+    expect(bash("ssh build-host make", REMOTE)).toBeNull();
+    expect(bash("rsync -rlptgoD ./site/ build-host:/srv/site/", REMOTE)).toBeNull();
+    expect(bash("git push origin wk/ex-1", REMOTE)).toBeNull();
+    expect(bash("grep -rn build-host docs", REMOTE)).toBeNull();
+    expect(bash("git push origin wk/ex-1 && git log --oneline -3", REMOTE)).toBeNull();
+    for (const ordinary of [
+      "ssh -o StrictHostKeyChecking=no build-host make",
+      "scp -o BatchMode=yes a build-host:/tmp/",
+      "curl -fsSL https://example.com/ssh-setup.sh",
+      "grep -rno ssh docs",
+      "grep -F ssh docs",
+      "pnpm -F @swarm-board/guard test -- ssh",
+      "go build -o bin/tool ./cmd/ssh",
+      "git log -S ssh --oneline",
+      "ls -lo ~/.ssh",
+      "ssh-keygen -F github.com",
+      "find . -name ssh -o -name scp",
+      "rsync -e ssh a build-host:/x",
+      "rsync -a --rsh=ssh a build-host:/x",
+      "cat docs/board-host.md",
+    ]) {
+      expect([ordinary, bash(ordinary, REMOTE)]).toEqual([ordinary, null]);
+    }
   });
 });

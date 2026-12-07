@@ -97,7 +97,7 @@ const putBackByPerson = (events: TaskEvent[]) => events.some((e) => e.actor.kind
 /** Why a just-do task still waits for the person (null = it may skip). The person's moves win over the gate. */
 function heldBack(task: Task, events: TaskEvent[]): string | null {
   if (events.some((e) => e.type === "approved_definition" && e.actor.name === TRIAGE.name)) return "一度 just-do で進めたタスクを本人が Triage に戻したので define";
-  if (events.some((e) => e.actor.kind === "human" && (e.type === "rejected" || e.type === "approved_definition"))) return "本人が定義に手を入れているので define";
+  if (events.some((e) => e.actor.kind === "human" && (e.type === "rejected" || e.type === "feedback" || e.type === "approved_definition"))) return "本人が定義に手を入れているので define";
   if (putBackByPerson(events)) return "本人が Triage に戻したので define";
   // A draft an agent wrote on request (`sb tasks define`) is for the person to read first.
   if (agentSet(events, "definition")) return "agent が定義の下書きを書いたので define";

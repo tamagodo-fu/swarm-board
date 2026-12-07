@@ -164,7 +164,7 @@ describe("runner: starting Todo tasks", () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");
     const t = await w.todo({ state: "Triage" });
-    await w.store.act(t.id, "go", { comment: "そもそもどうするのが最適か考えるところから" });
+    await w.store.move(t.id, "Todo", { comment: "そもそもどうするのが最適か考えるところから" });
 
     await runnerFor(w).tick();
 
@@ -232,6 +232,21 @@ describe("runner: starting Todo tasks", () => {
 
     expect(report.started.map((s) => s.task)).toEqual([urgent.identifier, fresh.identifier, stale.identifier]);
     expect(report.skipped).toEqual([{ task: low.identifier, reason: "capacity" }]);
+  });
+
+  it("leaves a task whose delegate runs on another machine in Todo, without an alert", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const there = await w.todo({ delegate: "claude-code-mac" });
+    const here = await w.todo({ delegate: "claude-code" });
+    const alerts: string[] = [];
+
+    const report = await runnerFor(w, { elsewhere: ["claude-code-mac"], onAlert: (m) => alerts.push(m) }).tick();
+
+    expect(report.started.map((s) => s.task)).toEqual([here.identifier]);
+    expect(report.skipped).toEqual([{ task: there.identifier, reason: "elsewhere" }]);
+    expect((await w.store.getTask(there.id))!.state.name).toBe("Todo");
+    expect(alerts).toEqual([]);
   });
 
   it("gives the task back to Todo and alerts when herdr fails to start it", async () => {

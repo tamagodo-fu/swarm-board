@@ -32,7 +32,10 @@
 //                                                             the skills and prompts improvement from what the person said
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
 //   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
-//   runner      { maxConcurrent, agents, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit }
+//   runner      { maxConcurrent, agents, elsewhere, only, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit }
+//                                                             elsewhere: delegates and projects another machine runs; their tasks wait in Todo
+//                                                             only: on that other machine (SWARM_BOARD_DB=ssh://<host>), the delegates and
+//                                                             projects it runs; it runs nothing else, no intake, no Chief of Staff
 //                                                             an idle pane is nudged after idleMinutes (20) and stopped
 //                                                             afterNudgeMinutes (20) later; a pane on a usage limit is stopped at once
 //   slack       { autoSend, prefix }                          false (default): agents leave Slack as a draft for the person;
@@ -54,7 +57,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { markResident, moveChatFiles, moveChiefOfStaffFiles } from "@swarm-board/cli";
+import { ledgerFromEnv, markResident, moveChatFiles, moveChiefOfStaffFiles } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
@@ -80,6 +83,8 @@ import {
   skillHash,
   type OrgConfig,
 } from "../src/index.ts";
+import { run } from "../src/exec.ts";
+import { createRemoteFiles } from "../src/remote-files.ts";
 
 function orgConfig(orgsDir: string | undefined, key: string): OrgConfig {
   if (!orgsDir) return {};
@@ -154,10 +159,19 @@ async function main() {
     return;
   }
 
+  const ledger = ledgerFromEnv(env);
+  const remote = ledger.kind === "ssh" ? ledger : null;
   const loops = keys.map((key) => {
     const cfg = orgConfig(orgsDir, key);
     const jobs = jobsFor(cfg);
     for (const p of jobs.problems) log(`[${key}] ALERT ${p}`);
+    // The runner of another machine than the ledger's: only the tasks it is named for. The org-wide work (intake,
+    // the Chief of Staff, the judgement loops) is the main runner's, or it would run twice.
+    const satellite = !!cfg.runner?.only?.length;
+    if (remote && !satellite) {
+      log(`[${key}] ALERT the ledger is on ${remote.host}: its runner runs this org. Name what this machine starts in runner.only, or leave the org out`);
+      return async () => undefined;
+    }
     const runner = createRunner({
       slackUserId: cfg.slackIntake?.userId,
       slackAutoSend: cfg.slack?.autoSend === true,
@@ -178,15 +192,27 @@ async function main() {
       agentGuide: env.SWARM_BOARD_AGENT_GUIDE,
       maxConcurrent: cfg.runner?.maxConcurrent,
       agents: cfg.runner?.agents,
+      elsewhere: cfg.runner?.elsewhere,
+      only: satellite ? cfg.runner!.only : undefined,
       codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true,
       stalled: {
         idleMs: cfg.runner?.idleMinutes ? cfg.runner.idleMinutes * 60_000 : undefined,
         afterNudgeMs: cfg.runner?.afterNudgeMinutes ? cfg.runner.afterNudgeMinutes * 60_000 : undefined,
       },
-      chiefOfStaffTab: true,
+      chiefOfStaffTab: !satellite,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
     });
-    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, ...chiefOfStaffOf(cfg), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
+    if (satellite) {
+      const files = remote
+        ? createRemoteFiles({ host: remote.host, stateDir, remoteStateDir: env.SWARM_BOARD_REMOTE_STATE_DIR, run: (bin, args) => run(bin, args, env, { timeoutMs: 120_000 }), onAlert: (m) => log(`[${key}] ALERT ${m}`) })
+        : null;
+      return async () => {
+        await files?.sync();
+        const r = await runner.tick();
+        if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length || r.blocked.length) log(`[${key}] ${JSON.stringify(r)}`);
+      };
+    }
+    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, elsewhere: cfg.runner?.elsewhere, ...chiefOfStaffOf(cfg), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
     const decisions = createDecisionLoop({
       store,
       org: key,
@@ -219,7 +245,7 @@ async function main() {
     return async () => {
       await initiativeImport?.tick();
       const r = await runner.tick();
-      if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length) log(`[${key}] ${JSON.stringify(r)}`);
+      if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length || r.blocked.length) log(`[${key}] ${JSON.stringify(r)}`);
       if (!r.stopped) {
         if (!values.once) background.kick();
         const said = await chiefOfStaff.onLedgerChange();

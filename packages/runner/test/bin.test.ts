@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -106,5 +106,42 @@ describe("sb-runner executable", () => {
     await promisify(execFile)(process.execPath, [BIN, "--org", "EX", "--reshape", "--limit", "1"], { env });
     expect((await w.store.getTask(t.id))!).toMatchObject({ priority: 4, state: { name: "Backlog" } });
     expect(w.fakes.calls("herdr")).toEqual([]);
+  });
+
+  describe("on a machine whose ledger is on another (SWARM_BOARD_DB=ssh://)", () => {
+    // ssh to the ledger's host runs `sb ledger-serve` there; here it runs it on the test's ledger.
+    const overSsh = async (tools: object) => {
+      const w = await world();
+      mkProject(w.home, "src", "legal-app");
+      const bin = join(w.fakes.root, "ssh-bin");
+      mkdirSync(bin, { recursive: true });
+      const cli = join(import.meta.dirname, "../../cli/src/bin.ts");
+      writeFileSync(join(bin, "ssh"), `#!/bin/sh\nunset SWARM_BOARD_AGENT\nSWARM_BOARD_DB=${JSON.stringify(w.dbPath)} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} ledger-serve\n`);
+      writeFileSync(join(bin, "rsync"), "#!/bin/sh\nexit 0\n");
+      for (const f of ["ssh", "rsync"]) chmodSync(join(bin, f), 0o755);
+      const orgs = join(w.fakes.root, "orgs");
+      mkdirSync(join(orgs, "ex"), { recursive: true });
+      writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify(tools));
+      const t = await w.todo({ delegate: "claude-code" });
+      const out = await promisify(execFile)(process.execPath, [BIN, "--org", "EX", "--once"], {
+        env: { ...w.fakes.env, PATH: `${bin}:${w.fakes.env.PATH}`, SWARM_BOARD_DB: "ssh://board-host", SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state"), SWARM_BOARD_ORGS_DIR: orgs },
+      });
+      return { w, t, out };
+    };
+
+    it("starts only the tasks runner.only names, without the Chief of Staff", async () => {
+      const { w, t } = await overSsh({ runner: { only: ["legal-app"], agents: ["claude-code"] } });
+
+      expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
+      expect(w.fakes.herdr().tabs.map((x) => x.label)).toEqual([t.identifier]);
+    });
+
+    it("leaves an org without runner.only to the ledger's machine, saying so", async () => {
+      const { w, t, out } = await overSsh({ runner: { agents: ["claude-code"] } });
+
+      expect((await w.store.getTask(t.id))!.state.name).toBe("Todo");
+      expect(w.fakes.calls("herdr")).toEqual([]);
+      expect(out.stderr).toMatch(/\[EX\] ALERT .*runner\.only/);
+    });
   });
 });

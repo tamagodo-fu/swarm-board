@@ -47,14 +47,15 @@ describe.each(backends)("state transitions ($name)", (b) => {
     expect((await s.createTask(org.id, { title: "y", definition: DEF, initiative: GOAL, state: "Todo" })).state.name).toBe("Todo");
   });
 
-  it_("go with a comment on Triage still approves and keeps the comment as the instruction", async () => {
+  it_("go with a comment on Triage sends the definition back to be redrafted with the comment, and does not start it", async () => {
     const s = await b.open();
     const org = await setup(s);
     const t = await s.createTask(org.id, { title: "x", definition: DEF, initiative: GOAL, attachments: ATT });
-    const after = await s.act(t.id, "go", { comment: "use the 11/22 chart" });
-    expect(after.state.name).toBe("Todo");
-    const ev = (await s.listEvents(t.id)).find((e) => e.type === "approved_definition");
-    expect(ev?.body).toBe("use the 11/22 chart");
+    const after = await s.act(t.id, "go", { comment: "is this a duplicate?" });
+    expect(after.state.name).toBe("Triage");
+    expect(after.drafting).toBe(true);
+    const ev = (await s.listEvents(t.id)).find((e) => e.type === "feedback");
+    expect(ev?.body).toBe("is this a duplicate?");
   });
 
   it_("archives and restores, with the timestamps of each", async () => {

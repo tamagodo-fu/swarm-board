@@ -4,8 +4,8 @@ import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { SEND_REVOKED_NOTICE } from "./prompt.ts";
-import { runningPane } from "./chief-of-staff-route.ts";
 import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
+import { ELSEWHERE_NOTICE, paneHere, runsHere } from "./machine.ts";
 
 export type MessageTo = { kind: "chief-of-staff" } | { kind: "task"; task: string };
 export interface Message {
@@ -24,7 +24,7 @@ export interface Delivered {
   pane?: string;
   /** The ask answered (delivered "ask"). */
   ask?: string;
-  /** Toast for the human (delivered "ask"). */
+  /** Toast for the human (delivered "ask", or "ledger" for an agent on another machine). */
   notice?: string;
   /** The Chief of Staff's reply in the conversation. */
   say?: string;
@@ -33,6 +33,8 @@ export interface Delivered {
 export interface DeliveryOptions extends Omit<ChiefOfStaffOptions, "deliverToTask"> {
   env: Env;
   herdr?: Herdr;
+  /** tools.json `runner.elsewhere`: those tasks' panes are on another machine. */
+  elsewhere?: readonly string[];
 }
 
 const HUMAN = { kind: "human", name: "you" } as const;
@@ -50,7 +52,7 @@ export function createDelivery(opts: DeliveryOptions) {
 
   /** Types the text into the task's running agent. Returns the pane, or null if none is running. */
   async function toAgent(task: Task, text: string): Promise<string | null> {
-    const pane = runningPane(task);
+    const pane = paneHere(task, opts);
     if (pane) await herdr.prompt(pane, text);
     return pane;
   }
@@ -76,7 +78,8 @@ export function createDelivery(opts: DeliveryOptions) {
     if (ask) return { delivered: "ask", task: task.identifier, ask, notice: ASK_NOTICE };
     const said = await store.comment(task.id, msg.text, HUMAN);
     const pane = await toAgent(task, said.data.revokedSend ? `${msg.text}\n${SEND_REVOKED_NOTICE}` : msg.text);
-    return pane ? { delivered: "pane", task: task.identifier, pane } : { delivered: "ledger", task: task.identifier };
+    if (pane) return { delivered: "pane", task: task.identifier, pane };
+    return runsHere(task, opts) ? { delivered: "ledger", task: task.identifier } : { delivered: "ledger", task: task.identifier, notice: ELSEWHERE_NOTICE };
   }
 
   return { send, chiefOfStaff };

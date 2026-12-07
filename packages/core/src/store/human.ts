@@ -205,9 +205,11 @@ export function humanApi(ctx: Ctx) {
           return c ? sendBack(ctx, tx, t, tr, "feedback", c) : approveOutput(ctx, tx, t, tr, o.actor ?? YOU, o.send);
         }
         if (t.state.name === "Triage") {
-          if (action === "go") return approveDefinition(ctx, tx, t, tr, c, o.actor ?? YOU);
+          const actor = o.actor ?? YOU;
+          // A comment on a go is a question or a correction: the definition is redrafted with it, not started.
+          if (action === "go" && !(c && actor.kind === "human")) return approveDefinition(ctx, tx, t, tr, c, actor);
           await updateTaskRow(ctx, tx, t, { drafting: 1 }, tr);
-          return { type: "rejected", body: c };
+          return { type: action === "go" ? "feedback" : "rejected", body: c };
         }
         return fail("invalid_transition", `${t.identifier} (${t.state.name}) has nothing waiting on you`);
       }, o.undoable || (o.actor ?? YOU).kind === "human");

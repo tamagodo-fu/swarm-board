@@ -210,7 +210,7 @@ describe("decisions proposal: the answer key", () => {
     const w = await world();
     const { task } = await proposed(w);
     expect(task.definition!.deliverableForm).toContain("候補 1: 書いた");
-    await w.store.act(task.id, "go", { comment: "2 は要らない" });
+    await w.store.move(task.id, "Todo", { comment: "2 は要らない" });
     expect(await decided(w)).toEqual([]); // not written yet
     await w.store.claimTask(task.id, { agent: "claude-code" });
     await w.store.submitForReview(task.id, "claude-code", { output: { body: "decisions/permissions-by-group を書いた\n候補 1：書いた\n候補 2: 外した" } });

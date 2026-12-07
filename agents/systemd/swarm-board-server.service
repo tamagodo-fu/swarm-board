@@ -1,0 +1,28 @@
+# Template. The web UI and API on 127.0.0.1:4517 (open it from another machine through an SSH port forward).
+# Replace __USER__, __HOME__, __NODE__ (absolute node >= 22.18), __SWARM_BOARD_REPO__ and __PATH__.
+# Build the web UI first: pnpm --filter @swarm-board/web build
+# Install: see swarm-board-herdr.service.
+[Unit]
+Description=swarm-board: server
+After=network-online.target swarm-board-herdr.service
+Wants=network-online.target swarm-board-herdr.service
+
+[Service]
+User=__USER__
+WorkingDirectory=__HOME__
+Environment=HOME=__HOME__
+Environment=PATH=__PATH__
+Environment=SWARM_BOARD_DB=__HOME__/.local/state/swarm-board/board.db
+Environment=SWARM_BOARD_STATE_DIR=__HOME__/.local/state/swarm-board
+Environment=SWARM_BOARD_ORGS_DIR=__SWARM_BOARD_REPO__/orgs
+Environment=SWARM_BOARD_AGENT_GUIDE=__SWARM_BOARD_REPO__/.agents/skills/swarm-board-work/SKILL.md
+Environment=SWARM_BOARD_PORT=4517
+Environment=SWARM_BOARD_WEB=__SWARM_BOARD_REPO__/packages/web/dist
+ExecStart=__NODE__ __SWARM_BOARD_REPO__/packages/server/src/main.ts
+Restart=always
+RestartSec=30
+StandardOutput=append:__HOME__/.local/state/swarm-board/server.log
+StandardError=append:__HOME__/.local/state/swarm-board/server.log
+
+[Install]
+WantedBy=multi-user.target

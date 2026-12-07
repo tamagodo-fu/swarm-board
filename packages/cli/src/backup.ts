@@ -27,6 +27,7 @@ function sqlitePath(env: Env): string {
   if (ledger.kind === "postgres") {
     throw refuse("the ledger is Postgres: back it up with pg_dump, and copy the state folder's artifacts/ and files/ (see README)");
   }
+  if (ledger.kind === "ssh") throw refuse(`the ledger is on ${ledger.host}: back it up and restore it there`);
   return resolve(ledger.path);
 }
 

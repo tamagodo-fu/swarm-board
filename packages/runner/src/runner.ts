@@ -1,4 +1,5 @@
 // The runner: on each tick, returns expired tasks to Todo and starts claimable ones in herdr panes.
+import { runsHere } from "./machine.ts";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +70,12 @@ export interface RunnerOptions {
   platform?: string;
   /** Default assignment order when a task has no delegate. */
   agents?: readonly string[];
+  /** tools.json `runner.elsewhere`: delegates and projects another machine's runner takes. Their tasks wait in Todo for it:
+   * this runner never starts them, and neither watches their panes nor counts them against its slots. */
+  elsewhere?: readonly string[];
+  /** tools.json `runner.only`, on that other machine: the delegates and projects it takes, and nothing else. It starts them
+   * with the agents of `agents` (a delegate named here is a machine's name, not an agent), and does no org-wide work. */
+  only?: readonly string[];
   /** While Claude Code is usage-limited, start eligible tasks on Codex, then on Grok. Return along that chain as each limit lifts. */
   codexOnClaudeLimit?: boolean;
   /** Max tasks running at once in this org. Default 4. */
@@ -100,6 +107,8 @@ export interface TickReport {
   stalled: Array<{ task: string; reason: "limit" | "idle" }>;
   /** Idle panes asked once to submit, ask or go on. */
   nudged: string[];
+  /** Panes held by a dialog the board does not know, told to the person in the Chief of Staff's conversation. */
+  blocked: string[];
   /** Ask ids whose late answer was typed into the agent's session. */
   relayed: string[];
   /** Tasks that got what was said in their pane as comments (pane-talk.ts). */
@@ -109,7 +118,7 @@ export interface TickReport {
   /** herdr tabs closed because their run is over (submitted, expired, stopped, Done / Canceled), unless it waits on the human. */
   closed: string[];
   started: Started[];
-  skipped: Array<{ task: string; reason: "capacity" | "no_project_dir" | "launch_failed" | "model_limit" }>;
+  skipped: Array<{ task: string; reason: "capacity" | "no_project_dir" | "launch_failed" | "model_limit" | "elsewhere" }>;
 }
 
 const RUNNER = { kind: "system", name: "runner" } as const;
@@ -161,7 +170,9 @@ export function createRunner(opts: RunnerOptions) {
   const alert = opts.onAlert ?? (() => undefined);
   const home = env.HOME ?? "";
   const now = opts.now ?? (() => new Date());
-  const paneWatch = createPaneWatch(store, herdr, opts.stateDir, opts.stalled);
+  /** Whether the task is this runner's to start and to watch: the other machine's are not, by delegate or project. */
+  const mine = (task: Task): boolean => runsHere(task, opts);
+  const paneWatch = createPaneWatch(store, herdr, opts.stateDir, opts.stalled, mine);
   const paneTalk = createPaneTalk(store, { claudeProjectsDir: join(home, ".claude", "projects"), now });
   const chooseProject = createProjectChooser({ store, env, stateDir: opts.stateDir, projectRoots: opts.projectRoots });
 
@@ -187,7 +198,7 @@ export function createRunner(opts: RunnerOptions) {
   async function slotHolders(orgId: string): Promise<Task[]> {
     const busy = await store.listTasks(orgId, { states: ["In Progress"] });
     const waiting = new Set((await store.listOpenAsks(orgId)).map((a) => a.taskId));
-    return busy.filter((t) => t.lease && !waiting.has(t.id));
+    return busy.filter((t) => t.lease && !waiting.has(t.id) && mine(t));
   }
 
   function countByAgent(holders: Task[]): Map<string, number> {
@@ -219,7 +230,7 @@ export function createRunner(opts: RunnerOptions) {
 
   /** The task's delegate, else the least busy agent in the default order. */
   function pickAgent(task: Task, counts: Map<string, number>): string {
-    if (task.delegate) return task.delegate;
+    if (task.delegate && !opts.only?.includes(task.delegate)) return task.delegate;
     return [...agents].sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0]!;
   }
 
@@ -397,7 +408,9 @@ export function createRunner(opts: RunnerOptions) {
     const codexFree = !heldUntil(opts.stateDir, "codex", now());
     for (const task of await store.listTasks(orgId, { states: ["In Progress"] })) {
       const agent = task.lease?.agent;
-      if (task.delegate !== "claude-code" || (agent !== "codex" && agent !== "grok")) continue;
+      // On the other machine, a delegate in runner.only names the machine: a stand-in is an agent not in its agents.
+      const standIn = opts.only && (!task.delegate || opts.only.includes(task.delegate)) ? agents.includes("claude-code") && !agents.includes(agent!) : task.delegate === "claude-code";
+      if (!standIn || (agent !== "codex" && agent !== "grok") || !mine(task)) continue;
       const backToClaude = claudeFree;
       const backToCodex = agent === "grok" && codexFree && !claudeFree;
       if (!backToClaude && !backToCodex) continue;
@@ -410,10 +423,11 @@ export function createRunner(opts: RunnerOptions) {
 
   async function tick(): Promise<TickReport> {
     const org = await resolveOrg();
-    const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], relayed: [], talk: [], outputs: [], closed: [], started: [], skipped: [] };
+    const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], blocked: [], relayed: [], talk: [], outputs: [], closed: [], started: [], skipped: [] };
     const watched = await paneWatch.tick(org.id, now());
     report.kept = watched.kept;
     report.nudged = watched.nudged;
+    report.blocked = watched.blocked;
     report.stalled = watched.stalled.map(({ task, reason }) => ({ task, reason }));
     if (watched.stalled.length) alert(stalledAlert(watched.stalled));
     report.expired = (await store.expireLeases(org.id)).map((t) => t.identifier);
@@ -441,6 +455,11 @@ export function createRunner(opts: RunnerOptions) {
     for (const task of line) {
       // An errand does not wait for a slot: the human is waiting for it now.
       const errand = task.labels.includes(ERRAND_LABEL);
+      if (!mine(task)) {
+        // The other machine's runner says nothing of the main one's tasks: they are not waiting on it.
+        if (!opts.only) report.skipped.push({ task: task.identifier, reason: "elsewhere" });
+        continue;
+      }
       if (running >= maxConcurrent && !errand) {
         report.skipped.push({ task: task.identifier, reason: "capacity" });
         continue;
@@ -469,6 +488,11 @@ export function createRunner(opts: RunnerOptions) {
         if (standIn && hasTab(opts.stateDir, task.id)) throw new Error("waiting for the previous task tab to close");
         // An errand is not work on a repository: judging one would only delay it (and could bring in a worktree).
         const ready = errand ? task : await withProject(org, task);
+        // Its project, judged just now, may be one another machine takes.
+        if (!mine(ready)) {
+          report.skipped.push({ task: task.identifier, reason: "elsewhere" });
+          continue;
+        }
         const cwd = projectDir(home, ready.project, opts.projectRoots) ?? choreDir(home, ready.identifier, opts.projectRoots);
         const started = await start(org, ready, agent, cwd, model === "held" ? null : model, intake && agent === "claude-code", preferred);
         report.started.push(started);

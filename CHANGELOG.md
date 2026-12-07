@@ -4,6 +4,17 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+## 0.4.3(2026-12-07)
+
+- 定義のカードにコメントを書いて「進める」を押すと、Todo には入れず、コメントを添えて定義を書き直させます(ボタンは「修正」に変わります)。質問や確認の依頼、直しの指示をボタンを増やさずに渡せます。コメントが空なら今までどおり承認して Todo に入ります。
+- **台帳を VM などの別のマシンに置き、手元のマシンからも使えるようにしました。** 手元で `SWARM_BOARD_DB=ssh://<host>` にすると、`sb`・guard・MCP・runner が ssh でそのマシンの台帳を使います(そのマシンで `sb ledger-serve` が答えます)。両方のマシンは同じ版にします。
+- `runner.elsewhere` に担当名か project を書くと、runner はそのタスクを起動せず、その pane を見張らず、同時実行の枠にも数えません。手元のマシンの `tools.json` に同じ名前を `runner.only` で書くと、手元の runner がそのタスクだけを起動し、成果物を台帳のマシンに送り、添付を取ってきます。
+- Linux で常駐させる systemd の unit の雛形を `agents/systemd/` に置きました。
+- agent の pane が Inbox に届かない確認(フォルダの信頼など)で 3 分止まると、runner が Chief of Staff の会話でどの tab かを知らせます。
+- 台帳が別のマシンの時、agent の pane では guard がそのホストへの ssh・scp・rsync と `ledger-serve` を断ります。
+- web の上のバーに、タスクの検索ボックスを常に出すようにしました。⌘F(Ctrl+F)で検索ボックスに移ります。題名・識別子・説明・定義・output・ラベルを、画面が持っているタスクの中でその場で探すので、LLM も外部 API も呼ばず、検索に費用はかかりません。結果を押すと Board でそのタスクが開きます。
+- 週次の decisions の提案は、本人が確定した方針の判断だけを候補にし、手順や設定の話は載せません(`agents/judgment/decisions.md`)。承認した候補は gbrain の `put_page` ではなく、gbrain の `default` source のチェックアウトにファイルを書いて commit し、`gbrain sync` します。Org 独自の `orgs/<key>/judgment/decisions.md` がある場合は、雛形の規則を足してください。
+
 ## 0.4.2(2026-12-06)
 
 - Codex の agent が、画面の状態を読む(`cua.getState()`)・Slack の permalink をブラウザのタブで開く・Slack の添付のアップロード先 URL を取る時に、本人に聞かなくなりました。クリックや入力などほかの画面操作、Slack に似せた別のドメイン、アップロードの完了(共有)は、今まで通り本人に聞きます。

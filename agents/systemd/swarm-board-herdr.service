@@ -1,0 +1,23 @@
+# Template. The headless herdr server the runner opens agent tabs in (Linux; on macOS herdr runs in the person's terminal).
+# Replace __USER__, __HOME__, __HERDR__ (absolute path of herdr) and __PATH__ (must find herdr, node, claude, codex, grok and sb).
+# System units with User=: they run without a login session and need no lingering, which some user lookups (OS Login) cannot get.
+# Install all four (needs the owner's approval):
+#   sudo cp swarm-board-*.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now swarm-board-herdr swarm-board-server swarm-board-runner swarm-board-slack
+[Unit]
+Description=swarm-board: herdr server for the agents' tabs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__HOME__
+Environment=HOME=__HOME__
+Environment=PATH=__PATH__
+ExecStart=__HERDR__ server
+ExecStop=__HERDR__ server stop
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

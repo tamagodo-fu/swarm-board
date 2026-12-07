@@ -108,6 +108,7 @@ skill も同じ考えで分ける。`.agents/skills/` は公開の手順で、�
 | Todo のまま始まらない | 画面の起動待ちの理由。`projectRoots` の下に project のフォルダがあるか、同時実行の上限(`runner.maxConcurrent`、既定 4)に達していないか |
 | runner が agent を起動しない | `ANTHROPIC_API_KEY` が runner の環境にあると起動しない。runner が herdr の中、または herdr が見える PATH で動いているか |
 | agent が途中で止まった | runner は、提出も質問もせずに止まった pane を一度促し、続けば止めて Todo に戻す。使用量の上限に当たった時は、そのモデルを解除まで使わない。ログの `stalled` / `nudged` を見る |
+| agent の pane が確認で止まった | Inbox に届かない確認(Claude Code のフォルダの信頼など)で 3 分止まると、runner が Chief of Staff の会話でどの tab かを知らせる(ログの `blocked`)。画面には秘密の値が出ることがあるので、文面は載せない。その tab で答える。フォルダの信頼なら、`projectRoots` と状態フォルダを含むフォルダ(ホームなど)で Claude Code を一度開いて信頼しておくと、もう出ない |
 | 確保(lease)が切れて戻る | agent が `sb heartbeat` を出しているか。`sb: command not found` なら、PATH に `sb` が無い |
 | 画面と `sb` で中身が違う | `SWARM_BOARD_DATABASE_URL`・`SWARM_BOARD_DB`・`SWARM_BOARD_PG_SCHEMA` が server と `sb` で同じか |
 | 取り込みが動かない | `tools.json` の `intake` と `intake.person`、使うコネクタ(Gmail など)と `gh` のログイン。ログの `ALERT` 行 |

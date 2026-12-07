@@ -292,7 +292,7 @@ const approvedSend = (t: Task, send?: boolean) => (send ?? t.sendsOnApproval !==
 const GO_DONE: Record<string, (c: boolean, t: Task, send?: boolean) => string> = {
   ask: () => "答えました。続きを進めます",
   rev: (c, t, send) => (c ? (t.output?.to ? "直したら、もう一度レビューに出します(外に出るため)" : "直して完了にします") : t.output?.send ? approvedSend(t, send) : "承認しました。完了"),
-  def: (c) => (c ? "コメントを残して進めました(Todo へ)" : "定義を承認しました(Todo へ)"),
+  def: (c) => (c ? "コメントを渡しました。定義を直して、もう一度出します" : "定義を承認しました(Todo へ)"),
 };
 
 export async function act(t: Task, action: HumanAction, comment = "", option?: number, send?: boolean): Promise<void> {

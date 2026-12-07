@@ -4,6 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { text } from "node:stream/consumers";
 import type { Store } from "@swarm-board/core";
 import { helpText, runCli, usesLedger } from "./cli.ts";
+import { ledgerServe } from "./ledger-serve.ts";
 import { openStoreFromEnv } from "./open.ts";
 
 /** One line from the person at the terminal. */
@@ -18,7 +19,13 @@ async function ask(question: string): Promise<string> {
 
 const argv = process.argv.slice(2);
 const help = helpText(argv);
-if (help !== null) {
+if (argv[0] === "ledger-serve") {
+  // Its stdout carries the store's answers, so it is not one of the commands that print a result.
+  await ledgerServe(process.env, process.stdin, process.stdout).catch((e: unknown) => {
+    process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`);
+    process.exitCode = 1;
+  });
+} else if (help !== null) {
   // No ledger for help: reading how to use `sb` must not create or migrate one.
   process.stdout.write(help);
 } else {

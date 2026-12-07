@@ -83,7 +83,7 @@ describe("answer key: what the person's handling says triage should have judged"
   it("a go comment the agent absorbed by rewriting the definition: the rewrite is the answer", async () => {
     const w = await world();
     const t = await judged(w, "資料づくり", {}, { project: "p" });
-    await w.store.act(t.id, "go", { comment: "html で簡潔に" });
+    await w.store.move(t.id, "Todo", { comment: "html で簡潔に" });
     await w.store.claimTask(t.id, { agent: "claude-code" });
     // what `sb tasks redefine` does
     await w.store.updateTask(t.id, { definition: { outcome: "html の 1 枚が共有されている", acceptance: ["人が判断する: 簡潔か"], deliverableForm: "html" } }, { kind: "agent", name: "claude-code" });

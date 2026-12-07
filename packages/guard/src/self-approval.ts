@@ -12,6 +12,8 @@ export interface BoardAddress {
   dbUrl: string | null;
   /** The local server's port. */
   port: number;
+  /** The ledger is on another machine (SWARM_BOARD_DB=ssh://<host>), reached by running this command there. */
+  ssh?: { host: string; command: string; /** What `ssh -G` says the host is (an alias's real name). */ names?: string[] } | null;
 }
 
 const SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "run_terminal_command"]);
@@ -125,9 +127,60 @@ function namesLedger(line: string, board: BoardAddress): boolean {
   return folders.some((f) => line.includes(f) && (line.includes(`${f}/*`) || line.split(f).join(" ").includes(name)));
 }
 
+const SSH_TOOLS = new Set(["ssh", "scp", "sftp", "rsync", "mosh", "autossh", "sshfs"]);
+
+/** Options that reach a host without naming it (the link's shared connection, another config, a real name, a jump) or
+ * run a command there: as an `-o` key, alone or attached (`-oHostName=…`), and the short ones, bundled too (`-TS`). */
+const HIDING_KEY = "(ControlPath|HostName|ProxyCommand|ProxyJump|RemoteCommand|LocalCommand|Include)\\b";
+const BARE_OPTION = new RegExp(`^${HIDING_KEY}`, "i");
+const HIDDEN_HOST = new RegExp(`^-[A-Za-z0-9]*[SFJW]|^-[A-Za-z0-9]*o${HIDING_KEY}`, "i");
+const hidesHost = (w: string) => HIDDEN_HOST.test(w) || BARE_OPTION.test(w);
+const toolOf = (w: string) => w.split("/").pop()!;
+
+/** The host an argument names, as `user@host:path`, `ssh://user@host:port/` or `host.` would. */
+const hostOf = (a: string) => a.replace(/^ssh:\/\//, "").replace(/^[^@/]*@/, "").replace(/[:/].*$/, "").replace(/\.$/, "").toLowerCase();
+
+/** ssh and its kin given the ledger's host: there the ledger is one command away, past this guard. */
+function reachesLedgerHost(line: string, ssh: NonNullable<BoardAddress["ssh"]>): boolean {
+  // The link's shared connection, and a replaced transport (the program these tools run instead of ssh).
+  if (/\.ssh\/sb-|\b(RSYNC_RSH|RSYNC_CONNECT_PROG|AUTOSSH_PATH|GIT_SSH|GIT_SSH_COMMAND|GIT_PROXY_COMMAND|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_\d+)\b|--ssh\b|\bssh_?command\b|\bgit_?proxy\b|\bext::|protocol\.ext\b/i.test(line)) return true;
+  // The host's names anywhere on the line (git, borg and the like reach a host over ssh too), as a host: not part of
+  // a longer name or a file name.
+  const names = new Set([ssh.host, ...(ssh.names ?? [])].map(hostOf));
+  const lower = line.toLowerCase();
+  const esc = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if ([...names].some((n) => n && new RegExp(`(^|[^\\w.-])${esc(n)}\\.?(?![\\w.-])`).test(lower))) return true;
+  // With a domain after it, where a host is written (user@host…, host…:path): the same machine.
+  if ([...names].some((n) => n && new RegExp(`@${esc(n)}(\\.[\\w-]+)*\\b|(^|[^\\w.-])${esc(n)}(\\.[\\w-]+)+:`).test(lower))) return true;
+  // An ssh run however it is nested (a variable, another tool's option): what follows it in that command must not
+  // hide where it goes.
+  const wordsOf = (part: string) => part.split(/[\s'"`=,()<>;&|]+/).filter(Boolean);
+  const isSsh = (w: string) => SSH_TOOLS.has(toolOf(w)) && toolOf(w) !== "rsync";
+  for (const part of line.split(/[;&|\n]+/)) {
+    const words = wordsOf(part);
+    const at = words.findIndex(isSsh);
+    if (at >= 0 && words.slice(at + 1).some(hidesHost)) return true;
+  }
+  // Put together by the shell (a variable, eval, an escape), the command and its options need not sit side by side:
+  // then the whole line is looked at.
+  if (/[$\\]|\beval\b/.test(line) && wordsOf(line).some((w) => SSH_TOOLS.has(toolOf(w))) && wordsOf(line).some(hidesHost)) return true;
+  return commands(line).some(([cmd = "", ...args]) => {
+    const tool = toolOf(cmd);
+    if (!SSH_TOOLS.has(tool)) return false;
+    // The host with a domain after it (board-host.lan) is the same machine.
+    if (args.some((a) => names.has(hostOf(a)) || names.has(hostOf(a).split(".")[0]!))) return true;
+    // rsync's own short options (-rlptgoD) are not ssh's, and the shell it is given can be anything: only plain ssh.
+    return tool === "rsync" && args.some((a, i) => (/^-[A-Za-z0-9]*e$/.test(a) && args[i + 1] !== "ssh") || /^-[A-Za-z0-9]*e./.test(a) || (/^--rsh\b/.test(a) && a !== "--rsh=ssh"));
+  });
+}
+
 function shellRefusal(raw: string, board: BoardAddress): string | null {
   const line = unquote(raw.replace(/\\\n/g, " "));
   if (HUMAN_SB.test(line) || /\bSWARM_BOARD_MCP_HUMAN=/.test(line)) return "an sb operation only the person runs";
+  // It answers every store call, the person's included, whatever wrapper runs it.
+  // Its variable too: set, it is the command `sb` runs on the ledger's machine.
+  if (/\bledger-serve\b|\bSWARM_BOARD_LEDGER_COMMAND\b/.test(line)) return "an sb operation only the person runs";
+  if (board.ssh && reachesLedgerHost(line, board.ssh)) return "direct access to the ledger";
   // A helper runs under the guard as this run: its variables come from the runner's record, and are not to be
   // bent on the way (another ledger, Slack sent without asking, no task).
   const helperAt = Math.max(-1, ...[...line.matchAll(/\bsb\s+helper\b/g)].map((m) => m.index!));

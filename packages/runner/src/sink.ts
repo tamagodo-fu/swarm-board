@@ -5,6 +5,7 @@ import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
+import { ELSEWHERE_NOTICE, elsewhereOf, runsHere } from "./machine.ts";
 
 export type MessageTarget =
   | { kind: "chief-of-staff" }
@@ -50,6 +51,12 @@ export function createMessageSink(opts: SinkOptions) {
     return task;
   }
 
+  /** Read on every message: tools.json may change while the server runs. */
+  async function here(task: Task): Promise<boolean> {
+    const org = await store.getOrg(task.orgId);
+    return runsHere(task, { elsewhere: org ? elsewhereOf(opts.env, org.key) : [] });
+  }
+
   function chiefOfStaffOf(orgId: string) {
     let s = secretaries.get(orgId);
     if (!s) {
@@ -57,7 +64,8 @@ export function createMessageSink(opts: SinkOptions) {
         ...opts,
         org: orgId,
         deliverToTask: async (taskId, text) => {
-          const pane = latestPane(await orgTask(orgId, taskId), true);
+          const task = await orgTask(orgId, taskId);
+          const pane = (await here(task)) ? latestPane(task, true) : null;
           if (pane) await herdr.prompt(pane, text);
         },
       });
@@ -74,6 +82,8 @@ export function createMessageSink(opts: SinkOptions) {
         return { delivered: "chief-of-staff" };
       }
       const task = await orgTask(m.orgId, m.to.taskId);
+      const elsewhere = !(await here(task));
+      if (elsewhere && m.kind === "stop") return { delivered: "ledger", notice: ELSEWHERE_NOTICE };
       if (m.kind === "stop") {
         const pane = latestPane(task, false);
         if (pane) await herdr.sendKeys(pane, "esc");
@@ -81,6 +91,7 @@ export function createMessageSink(opts: SinkOptions) {
       }
       // The server has already written the message to the task history.
       if (await answerOpenAsk(store, task, m.body)) return { delivered: "ask", notice: ASK_NOTICE };
+      if (elsewhere) return { delivered: "ledger", notice: ELSEWHERE_NOTICE };
       const pane = latestPane(task, true);
       if (pane) await herdr.prompt(pane, m.body);
       return { delivered: pane ? "pane" : "ledger" };

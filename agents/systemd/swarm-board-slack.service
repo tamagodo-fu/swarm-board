@@ -1,0 +1,28 @@
+# Template for the Slack bot (docs/slack-app-setup.md). Replace __USER__, __HOME__, __NODE__ (absolute node >= 22.18),
+# __SWARM_BOARD_REPO__ and __ORG__ (the key of the org whose Inbox the bot shows).
+# The tokens are NOT written here. They are read at start from ~/.config/swarm-board/slack.env (chmod 600):
+#   SLACK_APP_TOKEN=xapp-...
+#   SLACK_BOT_TOKEN=xoxb-...
+#   SWARM_BOARD_SLACK_USER=U...
+# Install: see swarm-board-herdr.service.
+[Unit]
+Description=swarm-board: Slack bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__HOME__
+Environment=HOME=__HOME__
+Environment=SWARM_BOARD_DB=__HOME__/.local/state/swarm-board/board.db
+Environment=SWARM_BOARD_STATE_DIR=__HOME__/.local/state/swarm-board
+Environment=SWARM_BOARD_SLACK_ORG=__ORG__
+EnvironmentFile=__HOME__/.config/swarm-board/slack.env
+ExecStart=__NODE__ __SWARM_BOARD_REPO__/packages/slack/bin/sb-slack.ts
+Restart=always
+RestartSec=30
+StandardOutput=append:__HOME__/.local/state/swarm-board/slack.log
+StandardError=append:__HOME__/.local/state/swarm-board/slack.log
+
+[Install]
+WantedBy=multi-user.target

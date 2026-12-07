@@ -133,6 +133,13 @@ describe("sb backup", () => {
     expect(r.stderr).not.toContain("secret");
   });
 
+  it("sends a ledger on another machine to be backed up there", async () => {
+    const at = place();
+    const r = await at.sb(["backup"], { SWARM_BOARD_DB: "ssh://board-host" });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("on board-host");
+  });
+
   it("is the person's, not an agent's", async () => {
     const b = await filled();
     for (const argv of [["backup"], ["restore", "x"]]) {

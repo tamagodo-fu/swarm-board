@@ -21,6 +21,7 @@ export * from "./types.ts";
 export { backupSqlite, fileStamp, sqliteInUse, sqliteIntegrity } from "./db/backup.ts";
 export { attention } from "./attention.ts";
 export { SwarmBoardError } from "./errors.ts";
+export { connectStore, LEDGER_SCHEMA, serveStore, type ConnectOptions, type Link } from "./remote.ts";
 export { initiativeKeyOf, initiativesOf, progressOf, subtreeOf, tasksIn, reportWeekOf } from "./initiatives.ts";
 export { contentHash, shownHash } from "./hash.ts";
 export { HUMAN_MOVES, STATE_NAMES, STATE_TYPES, stateOf } from "./states.ts";
