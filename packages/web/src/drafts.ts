@@ -49,12 +49,41 @@ export function useDraft(key: string): [string, (v: string) => void] {
   ];
 }
 
-/** One draft per instruction field and tab. Key the field by scope so leaving the turn discards it. */
-export function useInstructionDraft(field: "compose" | "instruct", scope: string | null) {
+/**
+ * The line to the Chief of Staff, one per org and tab: it stays until it is sent. What happens on screen
+ * meanwhile (a new card, another pick, another view) never discards it.
+ */
+export function useMessageDraft(orgId: string | null) {
+  const key = draftKey("compose", orgId ?? "");
+  const [value, setValue] = useState(() => instructions.get(key));
+  const latest = useRef(value);
+  const sending = useRef(false);
+
+  const update = (next: string) => {
+    latest.current = next;
+    setValue(next);
+    instructions.set(key, next);
+  };
+  const submit = async (send: () => Promise<boolean>) => {
+    if (!orgId || sending.current) return;
+    sending.current = true;
+    const submitted = latest.current;
+    try {
+      if ((await send()) && latest.current === submitted) update("");
+    } finally {
+      sending.current = false;
+    }
+  };
+  return { value, update, submit };
+}
+
+/** One instruction draft per tab. Key the field by scope so leaving the turn discards it. */
+export function useInstructionDraft(scope: string) {
+  const field = "instruct";
   const prefix = `${scope}\n`;
   const read = () => {
     const saved = instructions.get(field);
-    return scope && saved.startsWith(prefix) ? saved.slice(prefix.length) : "";
+    return saved.startsWith(prefix) ? saved.slice(prefix.length) : "";
   };
   const [value, setValue] = useState(read);
   const latest = useRef(value);
@@ -62,26 +91,25 @@ export function useInstructionDraft(field: "compose" | "instruct", scope: string
   const sending = useRef(false);
 
   useLayoutEffect(() => {
-    if (!scope) return;
     active.current = true;
     if (!instructions.get(field).startsWith(prefix)) instructions.set(field, "");
     return () => {
       active.current = false;
       if (instructions.get(field).startsWith(prefix)) instructions.set(field, "");
     };
-  }, [field, prefix, scope]);
+  }, [prefix]);
 
   const update = (next: string) => {
     latest.current = next;
     setValue(next);
     instructions.set(field, next ? prefix + next : "");
   };
-  const submit = async (send: (isCurrent: () => boolean) => Promise<boolean>) => {
+  const submit = async (send: () => Promise<boolean>) => {
     if (!active.current || sending.current) return;
     sending.current = true;
     const submitted = latest.current;
     try {
-      if (await send(() => active.current) && active.current && latest.current === submitted) update("");
+      if ((await send()) && active.current && latest.current === submitted) update("");
     } finally {
       sending.current = false;
     }

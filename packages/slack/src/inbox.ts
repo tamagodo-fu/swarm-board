@@ -5,7 +5,7 @@
 // Only the owner's clicks count; everyone else's are logged and ignored. Messages go only to the owner's DM.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { arrangedInbox, readStartQueue, startLine, startStatus } from "@swarm-board/cli";
+import { arrangedInbox, readStartQueue, startLine, startStatus, wakeRunner } from "@swarm-board/cli";
 import { shownHash, SwarmBoardError, type HumanAction, type InboxItem, type Org, type ShownCard, type Store } from "@swarm-board/core";
 import type { SlackClient } from "./client.ts";
 import { commentModal, doneMessage, itemMessage, noteMessage, selfSendNote, questionOf, refusedNote } from "./view.ts";
@@ -367,6 +367,7 @@ export function createSlackInbox(opts: SlackInboxOptions) {
     const unclear = !!item && !!shown!.replacedAt && now().getTime() - shown!.replacedAt < REPLACED_GRACE_MS;
     const card = item && !unclear ? cardOf(item) : undefined;
     await store.addOrgMessage(o.id, { author: "you", body: text, card });
+    wakeRunner(opts.stateDir); // the runner's Chief of Staff (and its quick answer) takes it now, not at its next look
     log(`[${o.key}] text sent to the Chief of Staff${card ? ` (card ${card.identifier})` : ""}: ${short(text)}`);
     // The Chief of Staff cannot allow or deny: that stays the owner's button.
     const hint = unclear

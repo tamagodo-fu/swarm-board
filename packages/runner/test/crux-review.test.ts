@@ -79,3 +79,13 @@ describe("jobsFor: crux review", () => {
     expect(jobsFor({ cruxReview: { enabled: true, hour: 9, project: "notes" } })).toMatchObject({ cruxReview: { hour: 9, project: "notes" } });
   });
 });
+
+describe("weekly crux review: a large task per goal", () => {
+  it("asks for the proposals a goal without one gets, outside the cap of three", async () => {
+    const w = await world();
+    w.clock.advance(TO_MONDAY_8);
+    await job(w).tick();
+    const [review] = await reviews(w);
+    expect(review!.definition!.acceptance.join("\n")).toContain("kr-task");
+  });
+});

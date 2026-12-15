@@ -615,3 +615,21 @@ describe("the Chief of Staff arranges the Inbox", () => {
     expect(JSON.stringify(slack.posted[0]!.blocks)).toContain("Bさんへの返信");
   });
 });
+
+describe("a review waiting more than 72 h", () => {
+  it("asks to go on or to stop, and nothing else", async () => {
+    let now = new Date("2026-11-22T09:00:00.000Z");
+    const { inbox, slack, store, triage } = await setup({}, { now: () => now });
+    const t = await triage("古い納品");
+    await store.act(t.id, "go");
+    await store.claimTask(t.id, { agent: "claude-code" });
+    await store.submitForReview(t.id, "claude-code", { output: { body: "done" } });
+    now = new Date(now.getTime() + 73 * 3600_000);
+
+    await inbox.sync();
+
+    const msg = slack.posted[0]!;
+    expect(JSON.stringify(msg.blocks)).toContain("72 時間");
+    expect(actionIds(msg.blocks)).toEqual(["sb_go", "sb_archive"]);
+  });
+});

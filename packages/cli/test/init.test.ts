@@ -150,10 +150,10 @@ describe("sb init: prerequisites", () => {
   });
 
   it("says nothing is missing when all is there", async () => {
-    const w = await world({ bins: ["herdr", "claude", "codex", "grok", "gh"] });
+    const w = await world({ bins: ["herdr", "claude", "codex", "cursor-agent", "gh"] });
     const r = await w.sb(YES);
     expect(r.stdout).not.toContain("足りない");
-    for (const s of ["codex", "grok", "gh"]) expect(r.stdout).toContain(`${s}: 使える`);
+    for (const s of ["codex", "cursor-agent", "gh"]) expect(r.stdout).toContain(`${s}: 使える`);
   });
 
   it.each(["22.17.1", "20.19.0"])("stops on Node %s, creating nothing", async (nodeVersion) => {

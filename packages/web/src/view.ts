@@ -152,7 +152,7 @@ const EVENT_LABEL: Partial<Record<TaskEvent["type"], string>> = {
   approved_definition: "定義を承認", approved_output: "output を承認", feedback: "FB", rejected: "棄却", archived: "アーカイブ", completed_by_human: "完了済みにした",
   restored: "戻した", snoozed: "後回し", unsnoozed: "後回しを解除", claimed: "確保して作業開始", lease_renewed: "確保を延長",
   lease_released: "確保を外した", stopped: "agent を止めた", lease_expired: "心拍が途切れ、確保が切れた", submitted: "output を提出", ask_opened: "あなたに聞いた",
-  ask_answered: "答えた", effect_executed: "送信して完了", effect_failed: "送信に失敗", dependency_resolved: "待っていたタスクが終わった",
+  ask_answered: "答えた", permission_used: "許可を使って実行した", effect_executed: "送信して完了", effect_failed: "送信に失敗", dependency_resolved: "待っていたタスクが終わった",
   handoffs_attached: "判断ルールを渡した", relation_added: "関係を足した", relation_removed: "関係を外した", undo: "元に戻した", imported: "取り込んだ",
 };
 export const who = (e: TaskEvent): string => (e.actor.kind === "human" ? "あなた" : e.actor.name);

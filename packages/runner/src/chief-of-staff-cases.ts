@@ -39,6 +39,8 @@ export interface Decision {
   acts?: Array<{ command: string; task: string }>;
   /** Claims in its reply that nothing written backed. */
   unbacked?: string[];
+  /** The light model that answered the message on the spot (chief-of-staff-quick.ts). */
+  quick?: string;
 }
 
 export interface ChiefOfStaffCase {

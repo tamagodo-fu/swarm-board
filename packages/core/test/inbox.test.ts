@@ -233,3 +233,32 @@ describe.each(backends)("inbox queue ($name)", (b) => {
     expect(await s.nextInboxItem(org.id)).toBeNull();
   });
 });
+
+describe.each(backends)("reviews waiting more than 72 h ($name)", (b) => {
+  const it_ = b.skip ? it.skip : it;
+  const HOUR = 3600_000;
+
+  it_("marks them as stock and puts them first, the longest waiting first; a put-off one stays last", async () => {
+    const clock = fakeClock();
+    const s = await b.open({ now: clock.now });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    await inReview(s, org.id, "oldest", { title: "", priority: 4 });
+    clock.advance(HOUR);
+    await inReview(s, org.id, "older", { title: "", priority: 4 });
+    clock.advance(HOUR);
+    const putOff = await inReview(s, org.id, "put off", { title: "" });
+    await s.snooze(putOff.id);
+    clock.advance(72 * HOUR - HOUR);
+    await inReview(s, org.id, "fresh urgent", { title: "", priority: 1 });
+
+    const q = await s.inboxQueue(org.id);
+
+    // "older" has waited exactly 72 h: not over it yet.
+    expect(q.map((i) => [i.task.title, i.stale])).toEqual([
+      ["oldest", true],
+      ["fresh urgent", false],
+      ["older", false],
+      ["put off", false],
+    ]);
+  });
+});

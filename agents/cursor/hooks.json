@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "if [ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ]; then cat >/dev/null; echo '{\"permission\":\"allow\"}'; else exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts cursor; fi",
+        "timeout": 3600,
+        "failClosed": true
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "if [ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ]; then cat >/dev/null; echo '{}'; else exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts cursor; fi",
+        "timeout": 15
+      }
+    ]
+  }
+}

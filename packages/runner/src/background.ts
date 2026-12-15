@@ -4,10 +4,10 @@
 import { join } from "node:path";
 import type { Store } from "@swarm-board/core";
 import { createAutoClose } from "./auto-close.ts";
-import { createBundles } from "./bundles.ts";
 import { createCommentOrders } from "./comment-orders.ts";
 import { createCruxReview } from "./crux-review.ts";
 import { createInitiativeDrafts } from "./initiative-drafts.ts";
+import { claudeRuleProposer, createRuleProposals } from "./rule-proposal.ts";
 import type { SlackIntakeJob } from "./org-config.ts";
 import { createSlackIntake } from "./slack-intake.ts";
 import { createSourceIntake, type SourceIntakeJob } from "./source-intake.ts";
@@ -33,6 +33,8 @@ export interface BackgroundOptions {
   autoClose?: { hours?: number[]; limit?: number; model?: string } | null;
   /** Grade triage's week against the person's handling, on Wednesdays. */
   shapingReview?: { model?: string; hour?: number; project?: string } | null;
+  /** File proposed decision rules from questions of the same kind (daily). */
+  ruleProposals?: { model?: string } | null;
   /** Turn the person's archive / reject comments into tasks when they hold instructions. On unless null. */
   commentOrders?: { systemProject?: string; model?: string } | null;
   /** Draft each Active initiative's weekly update for the person. */
@@ -68,11 +70,13 @@ export function createBackground(opts: BackgroundOptions) {
   const autoClose = opts.autoClose ? createAutoClose({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, ...opts.autoClose, onAlert: opts.onAlert }) : null;
   const common = { store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, onAlert: opts.onAlert };
   const intake = opts.slackIntake ? createSlackIntake({ ...common, ...opts.slackIntake }) : null;
-  const bundles = createBundles(common);
   const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
   const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
   const drafts = opts.initiativeDrafts ? createInitiativeDrafts({ ...common, ...opts.initiativeDrafts }) : null;
   const crux = opts.cruxReview ? createCruxReview({ store: opts.store, org: opts.org, stateDir: opts.stateDir, ...opts.cruxReview }) : null;
+  const ruleProposals = opts.ruleProposals
+    ? createRuleProposals({ store: opts.store, org: opts.org, stateDir: opts.stateDir, proposer: claudeRuleProposer({ env: opts.env, cwd: join(opts.stateDir, "rule-proposals", "work"), model: opts.ruleProposals.model }) })
+    : null;
   let busy = false;
 
   /** A job in its own lane: skipped while its previous run is still going. Never throws. */
@@ -96,8 +100,6 @@ export function createBackground(opts: BackgroundOptions) {
       if (r?.messages) log(`slack-intake: ${JSON.stringify(r)}`);
     }),
     lane("shaping", async () => {
-      const made = await bundles.tick();
-      if (made.length) log(`bundles: ${JSON.stringify(made)}`);
       const reviewed = await review?.tick();
       if (reviewed) {
         log(`shaping review: ${JSON.stringify({ metrics: reviewed.metrics, filed: reviewed.filed })}`);
@@ -118,6 +120,10 @@ export function createBackground(opts: BackgroundOptions) {
     lane("crux review", async () => {
       const filed = await crux?.tick();
       if (filed) log(`crux review: ${filed}`);
+    }),
+    lane("rule proposals", async () => {
+      const filed = await ruleProposals?.tick();
+      if (filed) log(`rule proposal: ${filed}`);
     }),
     lane("comment orders", async () => {
       const filed = await orders?.tick();

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ClaimResult, EventType, Org, TaskEvent, Task } from "@swarm-board/core";
-import { ERRAND_LABEL, orgSkillExtra, PROPOSAL_LABEL } from "@swarm-board/cli";
+import { ERRAND_LABEL, orgSkillExtra, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL } from "@swarm-board/cli";
 import { DEFAULT_SLACK_PREFIX } from "@swarm-board/guard";
 import { DECISIONS_LABEL } from "./decisions-proposal.ts";
 import type { Person } from "./intake-sources.ts";
@@ -52,6 +52,17 @@ const JUDGMENT_PROPOSAL = [
   "- Do not commit anything: the rules are the human's own.",
   "- Submit the command's output (sb submit …).",
 ];
+
+/** How the agent of a rule proposal adds the rules (the person approved it by moving the task forward). */
+const RULE_PROPOSAL = [
+  "This task is a proposal of decision rules. The human moved it forward, which approves the candidates in its definition; their comments may drop some.",
+  "- Add them with sb rules adopt <the proposal id in the description>, leaving out the numbers the human dropped (--only 1,3). If they dropped all, run nothing.",
+  "- Change no files and commit nothing. If the human asks for other wording, say so in your output: the command adds only the proposed words.",
+  "- Submit the command's output (sb submit …).",
+];
+
+/** Proposals the runner files: their agent runs one sb command and edits nothing. */
+const COMMAND_ONLY = [PROPOSAL_LABEL, RULE_PROPOSAL_LABEL];
 
 /** For an agent on swarm-board itself: it may well run from the very checkout it was started in. */
 const systemDev = (inWorktree: boolean) => [
@@ -163,7 +174,7 @@ export function agentPrompt(input: {
   }
   // The runner makes a worktree only for the projects set so. Elsewhere only the agent can tell whether its work
   // edits what other work also edits, so the guide has the rule and the agent judges.
-  else if (task.project && task.project !== input.systemProject && !input.confined && !task.labels.includes(PROPOSAL_LABEL)) {
+  else if (task.project && task.project !== input.systemProject && !input.confined && !task.labels.some((l) => COMMAND_ONLY.includes(l))) {
     lines.push(
       "Your folder is the repository's own checkout, which other work may be using too. Before you change files of the repository itself, read 「repo の本体を直す時は worktree を作る」 in the guide and judge whether to work in a git worktree of your own.",
     );
@@ -245,8 +256,9 @@ export function agentPrompt(input: {
   if (task.labels.includes(ERRAND_LABEL)) lines.push(...ERRAND);
   if (input.decisionsProposal && task.labels.includes(DECISIONS_LABEL)) lines.push(...GBRAIN_DECISIONS);
   if (task.labels.includes(PROPOSAL_LABEL)) lines.push(...JUDGMENT_PROPOSAL);
-  // A judgement-rules proposal only runs sb judgment apply: it changes no code.
-  else if (task.project === input.systemProject) lines.push(...systemDev(Boolean(input.worktree)));
+  if (task.labels.includes(RULE_PROPOSAL_LABEL)) lines.push(...RULE_PROPOSAL);
+  // Such a proposal only runs its sb command: it changes no code.
+  if (!task.labels.some((l) => COMMAND_ONLY.includes(l)) && task.project === input.systemProject) lines.push(...systemDev(Boolean(input.worktree)));
   lines.push(...kindProcedures(task.labels, input.slackUserId, input.internalDomains, input.person, { orgsDir: input.orgsDir, key: input.org.key }));
   const project = task.project ? ` --project ${task.project}` : "";
   lines.push(

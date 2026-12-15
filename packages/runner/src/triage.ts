@@ -1,14 +1,14 @@
 // Triage (worker J): drafts the definition of tasks nobody defined, and judges their importance.
 // Medium and up go to the Inbox; Low goes to Backlog without asking. The reason stays in the history.
 import { loadOrgJudgment } from "./judgment-skill.ts";
-import { initiativeKeyOf, type Actor, type Definition, type Priority, type Store, type Task, type TaskEvent } from "@swarm-board/core";
-import { PROPOSAL_LABEL } from "@swarm-board/cli";
+import { choreLabel, initiativeKeyOf, type Actor, type Definition, type Priority, type Store, type Task, type TaskEvent } from "@swarm-board/core";
+import { PROPOSAL_LABEL, RULE_PROPOSAL_LABEL } from "@swarm-board/cli";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { parseJsonReply } from "./llm.ts";
 import { projectFacts } from "./project-choice.ts";
 import { openInitiatives, triagePrompt } from "./triage-prompt.ts";
-import { humanLines, isSplitParent, LABELS, MAX_HUMAN_LINES, paneLines, parseDefinition, parseShape, type Shape } from "./shape.ts";
+import { choreRunReason, humanLines, isSplitParent, LABELS, MAX_HUMAN_LINES, paneLines, parseDefinition, parseShape, type Shape } from "./shape.ts";
 
 export interface TriageOptions {
   store: Store;
@@ -38,7 +38,7 @@ export interface Judged {
 const TRIAGE: Actor = { kind: "system", name: "triage" };
 const LABEL: Record<number, string> = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
 /** A task whose triage failed is tried again after this long. */
-const NOT_JUDGED: string[] = ["decisions-proposal", LABELS.review, LABELS.bundle, PROPOSAL_LABEL];
+const NOT_JUDGED: string[] = ["decisions-proposal", LABELS.review, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL];
 const RETRY_MS = 30 * 60_000;
 const MAX = { reason: 200 };
 const RETRY_MODEL = "sonnet";
@@ -153,12 +153,13 @@ export function createTriage(opts: TriageOptions) {
     // A chore is High or Urgent only when its due date is near or someone outside / an executive is waiting.
     const capped = !personsPriority && !initiative && v.priority <= 2 && !shape.highBecause;
     const priority: Priority = capped ? 3 : v.priority;
-    const toBacklog = priority === 4 ? "Low なので聞かずに Backlog へ" : shape.size === "batch" && priority >= 3 ? `雑務(${shape.batchKind})なので束にまとめ、1 日 1 回まとめて見せる` : null;
+    // A chore runs at once, whatever its priority: the person hears only of what is left to them.
+    const chore = shape.size === "batch";
+    const toBacklog = priority === 4 && !chore ? "Low なので聞かずに Backlog へ" : null;
     const judged = { task: task.identifier, priority, backlog: !!toBacklog, size: shape.size, initiative };
     if (dryRun) return judged;
     const definition = needsDefinition ? v.definition : task.definition;
-    const bundled = shape.size === "batch" && priority >= 3;
-    const add = bundled && !task.labels.includes(LABELS.bundleOf(shape.batchKind!)) ? [LABELS.bundleOf(shape.batchKind!)] : [];
+    const add = chore && !task.labels.includes(choreLabel(shape.batchKind!)) ? [choreLabel(shape.batchKind!)] : [];
     await store.updateTask(
       task.id,
       {
@@ -179,8 +180,11 @@ export function createTriage(opts: TriageOptions) {
     const park = !!toBacklog && task.state.name !== "Backlog" && !putBackByPerson(await store.listEvents(task.id));
     if (park) await store.move(task.id, "Backlog", { comment: `${lines.join("\n")}\n(${toBacklog})`, actor: TRIAGE });
     else await store.comment(task.id, lines.join("\n"), TRIAGE);
-    const plain = !toBacklog && !bundled && shape.size === "single" && humanLines(definition) <= MAX_HUMAN_LINES;
-    if (plain && task.state.name === "Triage" && !redraft && v.route === "just-do") await gate(task, v.routeReason);
+    const few = humanLines(definition) <= MAX_HUMAN_LINES;
+    if (task.state.name === "Triage" && !redraft && few) {
+      if (chore) await gate(task, choreRunReason(shape.batchKind!));
+      else if (!toBacklog && v.route === "just-do") await gate(task, v.routeReason);
+    }
     return judged;
   }
 
@@ -209,8 +213,8 @@ export function createTriage(opts: TriageOptions) {
     return out;
   }
 
-  /** Tasks filed for the person to see as they are (the weekly decisions proposal, the shaping review, chore
-   * bundles): never judged or sent to Backlog. */
+  /** Tasks filed for the person to see as they are (the weekly decisions proposal, the shaping review): never
+   * judged or sent to Backlog. */
   const judgeable = (t: Task) => !t.labels.some((l) => NOT_JUDGED.includes(l));
   /** Due soonest first (no due date last), then the newest: a fresh request matters more than an old leftover. */
   const byUrgency = (a: Task, b: Task) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || b.createdAt.localeCompare(a.createdAt) || b.number - a.number;

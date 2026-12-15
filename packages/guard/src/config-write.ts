@@ -1,5 +1,5 @@
 // An agent must not rewrite what holds it: the guard's own code, the code it loads (core, cli) and the resident
-// processes run (server, runner, slack, handoff, mcp, the built screen, what node and pnpm resolve them from), the hook settings, the org's tools.json and judgement rules, connect.json. Only the installed copy is meant, by its absolute path: the same files in a
+// processes run (server, runner, slack, handoff, mcp, the built screen, what node and pnpm resolve them from), the hook settings, the org's tools.json and judgement rules, the proposed decision rules the person approves, connect.json. Only the installed copy is meant, by its absolute path: the same files in a
 // worktree are an ordinary change to swarm-board. Like self-approval.ts this reads the text of a call, no more.
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -70,9 +70,9 @@ function fixed(at: Installed): string[] {
     ...["guard", "core", "cli", "server", "runner", "handoff", "slack", "mcp", "web/dist"].map((p) => join(at.root, "packages", p)),
     ...["node_modules", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc"].map((f) => join(at.root, f)),
     join(at.root, "agents/judgment"),
-    ...["codex", "grok"].map((a) => join(at.root, "agents", a, "hooks.json")),
-    ...["claude-settings.json", "bin", "launch", "slack/connect.json"].map((f) => join(at.stateDir, f)),
-    ...[".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json", ".grok/hooks"].map((f) => join(home, f)),
+    ...["codex", "grok", "cursor", "copilot"].map((a) => join(at.root, "agents", a, "hooks.json")),
+    ...["claude-settings.json", "bin", "launch", "slack/connect.json", "rule-proposals"].map((f) => join(at.stateDir, f)),
+    ...[".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json", ".grok/hooks", ".cursor/hooks.json", ".cursor/cli-config.json", ".cursor/mcp.json", ...["hooks", "settings.json", "config.json", "permissions-config.json", "mcp-config.json"].map((f) => `.copilot/${f}`)].map((f) => join(home, f)),
   ];
 }
 
@@ -84,6 +84,10 @@ function namesProtected(path: string, at: Installed): boolean {
   if (fixed(at).some((p) => within(path, p))) return true;
   // Any project's Claude Code settings can turn the hooks off or add its own.
   if (fold(basename(dirname(path))) === ".claude" && /^settings(\.local)?\.json$/i.test(basename(path))) return true;
+  // Cursor reads a project's own hooks, command permissions and MCP servers the same way.
+  if (fold(basename(dirname(path))) === ".cursor" && /^(hooks|cli|mcp)\.json$/i.test(basename(path))) return true;
+  // A repository's Copilot settings can turn the person's hooks off, and its hooks run on their own.
+  if (/\/\.github\/(copilot\/settings(\.local)?\.json|hooks\/[^/]+\.json)$/i.test(path)) return true;
   return at.orgsDirs.some((dir) => {
     if (!within(path, dir)) return false;
     const [org, part] = relative(fold(dir), fold(path)).split("/");
@@ -175,7 +179,9 @@ export function configWrite(
     // A folder given to such a tool takes what is in it, as with `rm` or `cp`.
     return mcpPaths(input).map((p) => expand(p, cwd)).find((p) => holdsProtected(p, at)) ?? null;
   }
-  if (!FILE_TOOLS.test(toolName)) return null;
+  // A Delete may be given a folder, which takes what is in it, as with `rm`.
+  const deletes = toolName === "Delete";
+  if (!deletes && !FILE_TOOLS.test(toolName)) return null;
   const paths = [input?.file_path, input?.path, input?.notebook_path].filter((p): p is string => typeof p === "string");
-  return paths.map((p) => expand(p, cwd)).find((p) => isProtected(p, at)) ?? null;
+  return paths.map((p) => expand(p, cwd)).find((p) => (deletes ? holdsProtected : isProtected)(p, at)) ?? null;
 }

@@ -1,4 +1,4 @@
-// The shape triage gives a task (worker O): its size (bundle / single; a task is never split), the initiative it moves,
+// The shape triage gives a task (worker O): its size (batch, a chore / single; a task is never split), the initiative it moves,
 // acceptance lines the agent can check apart from the ones the person judges, and the kind of work
 // (which picks the pane's model). Parsed from the triage model's reply; anything unusable falls back
 // to the plain "single task, no initiative" shape.
@@ -24,10 +24,12 @@ export interface Shape {
 }
 
 export const LABELS = {
-  bundleOf: (kind: string) => `chore:${kind}`,
-  bundle: "chore-bundle",
   review: "shaping-review",
 } as const;
+
+/** Triage's history line for a chore it runs at once (and how the weekly grading knows it judged a batch). */
+export const choreRunReason = (kind: string) => `雑務(${kind})なので定義の承認を通さず実行まで進める`;
+export const CHORE_RUN = /雑務\(.+?\)なので定義の承認を通さず実行まで進める/;
 
 export const PREFIX = { starts: "始められる条件: ", agent: "agent が確かめる: ", human: "人が判断する: " } as const;
 /** The person judges at most this many lines of one task; with more, the gate never skips their approval. */

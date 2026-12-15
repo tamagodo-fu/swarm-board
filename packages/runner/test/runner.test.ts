@@ -6,7 +6,7 @@ import { addTaskFile, readRunVars } from "@swarm-board/cli";
 import { createRunner } from "../src/index.ts";
 import { byUrgency } from "../src/runner.ts";
 import type { Task } from "@swarm-board/core";
-import { mkProject, world, type World } from "./support.ts";
+import { cursorGuard, mkProject, world, type World } from "./support.ts";
 
 function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
   return createRunner({
@@ -95,6 +95,7 @@ describe("runner: starting Todo tasks", () => {
 
   it("keeps every task of every project in one swarm-board workspace, one tab per task, with the Chief of Staff's tab", async () => {
     const w = await world();
+    cursorGuard(w.home);
     mkProject(w.home, "src", "legal-app");
     mkProject(w.home, "src", "web-app");
     const a = await w.todo();
@@ -181,13 +182,14 @@ describe("runner: starting Todo tasks", () => {
     await w.todo();
     await w.todo();
     await w.todo();
+    cursorGuard(w.home);
 
     const report = await runnerFor(w).tick();
 
     expect(report.started.map((s) => s.agent)).toEqual(["claude-code", "codex", "grok"]);
     const commands = w.fakes.calls("herdr").filter((c) => c.args[1] === "run").map((c) => launchScript(c.args[3]!));
     expect(commands[1]).toMatch(/\bcodex\b/);
-    expect(commands[2]).toMatch(/\bgrok --session-id [0-9a-f-]{36}\b/);
+    expect(commands[2]).toContain("cursor-agent --model grok-4.7-high -- ");
   });
 
   it("keeps tasks in Todo beyond the concurrency limit", async () => {

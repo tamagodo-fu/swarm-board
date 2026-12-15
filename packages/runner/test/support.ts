@@ -73,6 +73,13 @@ export const claudeResult = (result: string) => ({ stdout: JSON.stringify({ type
 /** Text only the prompt that asks for a rewrite of the judgement skill has. */
 export const PROPOSING = "You improve the rules triage follows";
 
+/** The person's ~/.cursor/hooks.json with the guard in it, as the Cursor executors need. */
+export function cursorGuard(home: string): void {
+  mkdirSync(join(home, ".cursor"), { recursive: true });
+  const preToolUse = [{ command: "exec node /x/packages/guard/bin/sb-guard.ts cursor", failClosed: true }];
+  writeFileSync(join(home, ".cursor", "hooks.json"), JSON.stringify({ version: 1, hooks: { preToolUse } }));
+}
+
 export function mkProject(home: string, parent: string, name: string): string {
   const dir = join(home, parent, name);
   mkdirSync(dir, { recursive: true });

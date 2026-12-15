@@ -5,7 +5,7 @@ import { configWrite, type Installed } from "./config-write.ts";
 import { selfApproval, type BoardAddress } from "./self-approval.ts";
 import { isOutsideWrite } from "./outside-write.ts";
 import { careful } from "./careful.ts";
-import { hasPrefix, isHumanHandled, isSlackConnect, recordSlackSend, sentTo, DEFAULT_SLACK_PREFIX, slackMessage } from "./slack.ts";
+import { hasPrefix, isHumanHandled, isSlackConnect, recordSlackSend, sentTo, showsWholeCall, slackSendText, DEFAULT_SLACK_PREFIX, slackMessage, type SlackMessage } from "./slack.ts";
 import { waitForAnswer } from "./wait.ts";
 
 /** The JSON a Claude Code / Codex / Grok hook receives on stdin (fields we read). */
@@ -43,7 +43,8 @@ export interface GuardContext {
   autonomous?: boolean;
   /**
    * tools.json `slack.autoSend: true`: an agent may send internal Slack in the person's name, opening with
-   * `slackPrefix`, without asking. Otherwise (the default) every Slack send needs the person's permission.
+   * `slackPrefix`, without asking. Otherwise (the default) a message goes out only after the person approved it in
+   * review, and a scheduled one needs their permission.
    */
   slackAutoSend?: boolean;
   /** tools.json `slack.prefix`; default DEFAULT_SLACK_PREFIX. */
@@ -77,6 +78,8 @@ export async function handleHook(input: HookInput, ctx: GuardContext): Promise<H
   if (input.hook_event_name !== "PreToolUse" && input.hook_event_name !== "PermissionRequest") return null;
   const refused = await refusal(input, ctx);
   if (refused) return deny(input, refused);
+  const reviewed = reviewedSlackMessage(input, ctx);
+  if (reviewed) return reviewed.draft ? reviewedDraft(input, ctx, reviewed) : reviewedSend(input, ctx, reviewed);
   if (input.hook_event_name === "PermissionRequest") return permissionRequest(input, ctx);
   if (input.tool_name === "AskUserQuestion") return askUserQuestion(input, ctx);
   if (ctx.autonomous) return autonomousPreToolUse(input, ctx);
@@ -100,6 +103,36 @@ export function selfApprovalRefusal(input: HookInput, board: BoardAddress, insta
   const cwd = typeof input.cwd === "string" ? input.cwd : "/";
   const path = configWrite(input.tool_name, input.tool_input, cwd, installed);
   return path ? { note: `agent の書き込みを止めた(本人の設定): ${path}`, reason: OWN_FILES(path) } : null;
+}
+
+/** A Slack message sent or drafted now, in an org where the person reads every message first (no `slack.autoSend`). */
+function reviewedSlackMessage(input: HookInput, ctx: GuardContext): SlackMessage | null {
+  if (ctx.slackAutoSend) return null;
+  const msg = slackMessage(input.tool_name, input.tool_input);
+  return msg && msg.op !== "slack_schedule_message" ? msg : null;
+}
+
+/** Saving a draft sends nothing: no agent asks for it, Codex and the others included. */
+function reviewedDraft(input: HookInput, ctx: GuardContext, msg: SlackMessage): HookOutput {
+  const prefix = ctx.slackPrefix || DEFAULT_SLACK_PREFIX;
+  if (hasPrefix(msg.text, prefix)) return deny(input, DRAFT_PREFIX(prefix));
+  return input.hook_event_name === "PermissionRequest" ? { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } } : null;
+}
+
+const NOT_REVIEWED = (task: string, msg: SlackMessage, prefix: string, connect: boolean) =>
+  `swarm-board: a Slack message goes out only after the person approved it in review; no permission is asked here. Save it as a draft (slack_send_message_draft, same channel and thread_ts) written as the person themselves, without the line "${prefix}", then submit for review: sb submit ${task} --body - (the draft and where it goes) --send-kind ${connect ? "slack-external" : "slack-internal"} --send with exactly these lines:\n${slackSendText(msg, connect)}\nIf they approve the send, call slack_send_message again with the same channel, thread_ts and words and nothing else; it runs once. If they give feedback, redo the draft and submit again.`;
+
+/** Runs only the message the person approved in review, once; anything else is refused without asking them. */
+async function reviewedSend(input: HookInput, ctx: GuardContext, msg: SlackMessage): Promise<HookOutput> {
+  const task = await ctx.store.getTask(ctx.taskId);
+  const connect = !!ctx.stateDir && isSlackConnect(ctx.stateDir, msg.channel);
+  const approved = !!task?.sendPermitted && task.output?.send?.trim() === slackSendText(msg, connect).trim() && showsWholeCall(input.tool_input ?? {});
+  const prefix = ctx.slackPrefix || DEFAULT_SLACK_PREFIX;
+  const refused = () => deny(input, NOT_REVIEWED(task?.identifier ?? ctx.taskId, msg, prefix, connect));
+  if (!approved) return refused();
+  // The dialog's hook runs beside a call PreToolUse has judged: it does not use the permission a second time.
+  if (input.hook_event_name === "PermissionRequest") return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+  return (await ctx.store.useSendPermission(ctx.taskId, { agent: ctx.agent, runId: ctx.runId })) ? preToolUseAllow() : refused();
 }
 
 /** What is denied outright, with no ask: nothing the person could allow by reading it. */
@@ -154,10 +187,8 @@ function gateOf(input: HookInput, ctx: GuardContext): Gate {
     ? `a Slack message to a Slack Connect channel (${msg.channel}, people outside the company)`
     : `sending a Slack message (${msg.op}, channel=${msg.channel})`;
   const extra = connect ? { reason: CONNECT_REASON } : {};
-  if (!ctx.slackAutoSend) {
-    if (msg.draft) return hasPrefix(msg.text, prefix) ? { deny: DRAFT_PREFIX(prefix) } : null;
-    return finalStep(input, ctx, what, SLACK_DRAFT(prefix), extra);
-  }
+  // Without autoSend only a scheduled message gets here: drafts and sends are settled by the review.
+  if (!ctx.slackAutoSend) return finalStep(input, ctx, what, SLACK_DRAFT(prefix), extra);
   // The person answers this conversation now: a draft for them is fine, a send needs their approval.
   if (ctx.stateDir && isHumanHandled(ctx.stateDir, msg.channel, msg.threadTs)) {
     return msg.draft ? null : { send: { what, payload: permissionPayload(input), refused: denyMessage } };
@@ -187,7 +218,7 @@ async function autonomousPreToolUse(input: HookInput, ctx: GuardContext): Promis
   if ("deny" in gate) return preToolUseDeny(gate.deny);
   const { what, payload, refused } = gate.send;
   if (!DIALOG_MODES.has(String(input.permission_mode))) return outsideWrite(input, ctx, payload, refused);
-  if ((await ctx.store.checkGrant(ctx.taskId, "permission", payload)).ok) return preToolUseAllow();
+  if ((await usePermission(ctx, payload)).ok) return preToolUseAllow();
   const reason = `swarm-board: ${what} はあなたの許可が要ります。ここで答えるか、Inbox か Board のタスクで答えてください`;
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason } };
 }
@@ -229,13 +260,24 @@ async function outsideWrite(
   payload = permissionPayload(input),
   refused: (ask: Ask) => string | Promise<string> = denyMessage,
 ): Promise<HookOutput> {
-  const granted = await ctx.store.checkGrant(ctx.taskId, "permission", payload);
-  const answered = granted.ok ? null : await askHuman(input, ctx, "permission", payload);
-  if (granted.ok || allowedOnBoard(answered)) return preToolUseAllow();
+  const granted = await usePermission(ctx, payload);
+  if (granted.ok) return preToolUseAllow();
+  const answered = await askHuman(input, ctx, "permission", payload);
+  if (allowedOnBoard(answered)) return (await usePermission(ctx, payload, answered!.id)).ok ? preToolUseAllow() : preToolUseDeny(TAKEN_BACK);
   // No dialog is up on this path, so an ask closed "from the pane" was not closed by the person: nothing runs.
   if (answered?.answer?.via === "pane") return preToolUseDeny(STILL_WAITING);
   return preToolUseDeny(answered ? await refused(answered) : STILL_WAITING);
 }
+
+/**
+ * The guard runs a held call only under a permission that still holds when it decides, and records that it used it
+ * (the person can take an allow back by moving the task, or undo it, before the guard reads the answer).
+ */
+const usePermission = (ctx: GuardContext, payload: Record<string, unknown>, askId?: string) =>
+  ctx.store.usePermission(ctx.taskId, payload, { agent: ctx.agent, runId: ctx.runId, ...(askId ? { askId } : {}) });
+
+export const TAKEN_BACK =
+  "swarm-board: the person allowed this and then took the permission back (they moved the task or undid the answer). Do not run it. Stop here; the person decides what happens next.";
 
 /**
  * The only answer that lets a held call run. Closing an ask as "answered in the pane" takes no proof (a hook
@@ -326,12 +368,16 @@ async function permissionRequest(input: HookInput, ctx: GuardContext): Promise<H
     return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
   }
   const payload = send?.payload ?? permissionPayload(input);
-  const granted = await ctx.store.checkGrant(ctx.taskId, "permission", payload);
-  const answered = granted.ok ? null : await askHuman(input, ctx, "permission", payload);
+  const allow = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+  if ((await usePermission(ctx, payload)).ok) return allow;
+  const answered = await askHuman(input, ctx, "permission", payload);
   // Settled in the pane: the dialog has its answer already. Saying anything here would be a second one, and a
   // closed ask must never turn into an "allow" (closing it is open to whoever can run this hook).
   if (answered?.answer?.via === "pane") return null;
-  if (granted.ok || allowedOnBoard(answered)) return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+  if (allowedOnBoard(answered)) {
+    if ((await usePermission(ctx, payload, answered!.id)).ok) return allow;
+    return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: TAKEN_BACK } } };
+  }
   const message = answered && send ? await send.refused(answered) : denyMessage(answered);
   return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message } } };
 }

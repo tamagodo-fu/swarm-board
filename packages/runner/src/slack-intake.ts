@@ -12,7 +12,7 @@ import { loadOrgJudgment } from "./judgment-skill.ts";
 import { parseJsonReply } from "./llm.ts";
 import { readSlackSends } from "@swarm-board/guard";
 import { namesOf, type Person } from "./intake-sources.ts";
-import { createReplyHandler, parseReply as parseSlackReply, sendOf, watched, type Reply } from "./slack-replies.ts";
+import { createReplyHandler, isOthersReply, keyOfLink, parseReply as parseSlackReply, replyKey, sendOf, watched, type Reply, type Watched } from "./slack-replies.ts";
 import type { SlackIntakeJob } from "./org-config.ts";
 
 export interface SlackIntakeOptions extends SlackIntakeJob {
@@ -45,17 +45,18 @@ const TOOLS = [
 ];
 
 /** Step d: conversations an agent sent into as the person; their replies go back to that task. */
-const watchStep = (userId: string, conversations: ReturnType<typeof watched>) =>
+const watchStep = (userId: string, conversations: Watched[]) =>
   conversations.length
     ? `
    d. Replies in these conversations, where the person's account posted earlier (read them even when every search is empty):
 ${conversations.map((c) => `      ${JSON.stringify(c)}`).join("\n")}
       For one with a thread_ts read it with slack_read_thread; for a DM (no thread_ts) read the channel with slack_read_channel, oldest = after_ts.
       Put every message newer than after_ts that is not from the person (<@${userId}>) and not from a bot into "replies":
-      {"url": "<permalink of the reply>", "thread_ts": "<thread_ts>" | null, "text": "<the reply, verbatim>"}. Do not judge them.`
+      {"url": "<permalink of the reply>", "thread_ts": "<thread_ts>" | null, "text": "<the reply, verbatim>", "user": "<user id of its author>", "bot": true | false}.
+      Copy user from the message as the tool returned it. Do not judge them. With no such message, add nothing to "replies".`
     : "";
 
-const promptFor = (rules: string, userId: string, since: number, selfSince: number, now: string, conversations: ReturnType<typeof watched> = [], person?: Person) => `You collect the Slack messages that wait on one person (Slack user_id ${userId}, "the person"). Read only: send and change nothing. Now: ${now}.${person ? `\nPeople write the person as: ${namesOf(person).join(" / ")}. Any other name is someone else.` : ""}
+const promptFor = (rules: string, userId: string, since: number, selfSince: number, now: string, conversations: Watched[] = [], person?: Person) => `You collect the Slack messages that wait on one person (Slack user_id ${userId}, "the person"). Read only: send and change nothing. Now: ${now}.${person ? `\nPeople write the person as: ${namesOf(person).join(" / ")}. Any other name is someone else.` : ""}
 
 1. Search with mcp__claude_ai_Slack__slack_search_public_and_private, sort "timestamp", include_context false; follow the cursor until there are no more:
    a. after "${since}" (Unix time), keywords ["<@${userId}>"] (mentions of the person)
@@ -125,7 +126,7 @@ interface Stamp {
   processed?: string[];
   /** The old job's state was read (once). */
   legacyRead?: boolean;
-  /** Replies to the agent's messages already handed to their task (link without query → when). */
+  /** Replies to the agent's messages already handed to their task ("<channel>/<ts digits>" → when; a link in older stamps). */
   replies?: Record<string, string>;
 }
 
@@ -201,9 +202,12 @@ export function createSlackIntake(opts: SlackIntakeOptions) {
     });
     // Replies to the agent's own messages belong to the task that sent them, not to a new task.
     const sends = readSlackSends(opts.stateDir);
-    const replies = repliesIn(text).filter((r) => !stamp.replies?.[r.url.split("?")[0]!]);
+    // Keyed by channel and ts: the model writes the same reply's link with one host or another, or none.
+    const handled = (m: Record<string, string> = {}) => Object.fromEntries(Object.entries(m).map(([k, at]) => [keyOfLink(k), at]));
+    const before = handled(stamp.replies);
+    const replies = repliesIn(text).filter((r) => !before[replyKey(r.channel, r.ts)] && isOthersReply(r, opts.userId, conversations));
     const linked = await handleReplies(replies);
-    writeStamp({ replies: { ...keepRecent(readStamp().replies ?? {}, started), ...Object.fromEntries(linked.map((r) => [r.url.split("?")[0]!, started.toISOString()])) } });
+    writeStamp({ replies: { ...keepRecent(handled(readStamp().replies), started), ...Object.fromEntries(linked.map((r) => [replyKey(r.channel, r.ts), started.toISOString()])) } });
     const isReply = (url: string) => {
       const r = parseSlackReply({ url, text: "-" });
       return !!r && !!sendOf(sends, r);

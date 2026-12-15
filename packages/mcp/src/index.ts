@@ -20,7 +20,7 @@ const state = z.enum(STATE_NAMES as [string, ...string[]]);
 type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
-  const server = new McpServer({ name: "swarm-board", version: "0.4.3" });
+  const server = new McpServer({ name: "swarm-board", version: "0.5.0" });
   const claimed = new Map<string, string>();
   const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
@@ -126,6 +126,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       to: z.string().optional().describe("Destination in words"),
       send: z.string().optional().describe("A send still to do: destination and exact content. Approving the output lets an agent do exactly this"),
       sent: z.boolean().optional().describe("The approved send is done and seen to have arrived: the task is Done"),
+      done: z.boolean().optional().describe("A chore (label chore:<kind>) found already done, or finished within the chore rules: the task is Done without review"),
       sendKind: z.enum(SEND_KINDS).optional().describe("Where `send` goes (default other)"),
       // Kept in the schema so a caller that still sends it is told why, instead of having it dropped.
       effects: z.array(z.unknown()).optional().describe("Not available yet: refused"),

@@ -57,15 +57,50 @@ const real = (p: string) => {
   }
 };
 
-/** Whether the CLI still has the session for this folder. */
+interface Account {
+  accountUuid?: string;
+  organizationUuid?: string;
+}
+
+const parsed = <T>(text: string): T | null => {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+};
+
+const textOf = (path: string): string => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
+
+/** Whether Claude Code would hold the resume at "This session belongs to another account": a dialog nobody answers in
+ * the runner's pane, whose default is Exit. Claude Code's own files, not a documented format: when either side cannot
+ * be read, the answer is no and the session is resumed. */
+function ofAnotherAccount(env: Env, transcript: string): boolean {
+  const config = join(env.CLAUDE_CONFIG_DIR || (env.HOME ?? ""), ".claude.json");
+  const now = parsed<{ oauthAccount?: Account }>(textOf(config))?.oauthAccount;
+  const owner = textOf(transcript)
+    .split("\n")
+    .filter((line) => line.includes('"session-owner"'))
+    .map((line) => parsed<Account & { type?: string }>(line))
+    .findLast((entry) => entry?.type === "session-owner");
+  if (!now?.accountUuid || !owner?.accountUuid) return false;
+  return owner.accountUuid !== now.accountUuid || owner.organizationUuid !== now.organizationUuid;
+}
+
+/** Whether the CLI still has the session for this folder, and would go on in it. */
 function sessionKept(env: Env, agent: string, cwd: string, sessionId: string): boolean {
   const home = env.HOME ?? "";
   // https://code.claude.com/docs/en/sessions: projects/<cwd, non-alphanumerics as ->/<id>.jsonl
   if (agent === "claude-code") {
-    return existsSync(join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects", real(cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`));
+    const transcript = join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects", real(cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
+    return existsSync(transcript) && !ofAnotherAccount(env, transcript);
   }
-  // ~/.grok/docs/user-guide/17-sessions.md: sessions/<URL-encoded cwd>/<id>/
-  if (agent === "grok") return existsSync(join(env.GROK_HOME || join(home, ".grok"), "sessions", encodeURIComponent(real(cwd)), sessionId));
   // codex: its id was found in its own session files, and `codex resume` fails at once when they are gone.
   return agent === "codex";
 }
@@ -96,7 +131,7 @@ function findCodexSession(env: Env, cwd: string, identifier: string, since: stri
 }
 
 /** The session of the task's last run, when this run can go on in it: same agent, same folder, equally confined,
- * and still kept by the CLI. `since` is when that run started. */
+ * still kept by the CLI, and of the account signed in now. `since` is when that run started. */
 export function resumableSession(o: {
   env: Env;
   stateDir: string;

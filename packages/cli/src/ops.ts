@@ -1,5 +1,5 @@
 // Operations shared by the CLI and the MCP server. Each returns plain JSON-able values.
-import {
+import { cruxFacts,
   progressOf,
   STATE_NAMES,
   SwarmBoardError,
@@ -387,6 +387,14 @@ export async function getInitiative(ctx: OpsContext, key: string) {
   const updates = await ctx.store.listInitiativeUpdates(initiative.orgId, key);
   const tasks = await ctx.store.listTasks(initiative.orgId, { initiative: key });
   return { ...initiative, progress: progressOf(tasks), updates };
+}
+
+/** `goals` are initiative keys; an unknown one is refused, so a renamed goal is not reported as "no task". */
+export async function cruxReviewFacts(ctx: OpsContext, goals: string[], date?: string) {
+  if (date !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)))) throw new SwarmBoardError("validation", "--date must be YYYY-MM-DD");
+  const org = await resolveOrg(ctx);
+  for (const key of goals) await mustInitiative(ctx, key);
+  return cruxFacts(await ctx.store.listTasks(org.id), goals, { now: new Date(), date });
 }
 
 export async function createInitiative(ctx: OpsContext, input: InitiativeInput) {

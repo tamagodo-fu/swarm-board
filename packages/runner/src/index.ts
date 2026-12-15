@@ -1,4 +1,5 @@
 export { createDecisionLoop, type DecisionLoopOptions } from "./decision-loop.ts";
+export { answeredQuestions, claudeRuleProposer, createRuleProposals, keepRuleCandidates, type AskedQuestion, type RuleProposer, type RuleProposerInput } from "./rule-proposal.ts";
 export {
   claudeDecisionProposer,
   DECISIONS_LABEL,
@@ -21,7 +22,7 @@ export { createInitiativeImport } from "./initiative-import.ts";
 export { createDelivery, type Delivered, type DeliveryOptions, type Message, type MessageTo } from "./deliver.ts";
 export { answerOpenAsk, ASK_NOTICE } from "./ask-answer.ts";
 export { EFFORT_LINE, MODEL_LINE } from "./pane-model.ts";
-export { createMessageSink, type MessageTarget, type OutgoingMessage, type SinkOptions, type SinkResult } from "./sink.ts";
+export { createChiefOfStaffIntake, createMessageSink, type MessageTarget, type OutgoingMessage, type SinkOptions, type SinkResult } from "./sink.ts";
 export { AUTO_CLOSE_TOOLS, createAutoClose, type AutoCloseOptions, type AutoCloseReport } from "./auto-close.ts";
 export { createSlackIntake, type SlackIntakeOptions, type SlackIntakeReport } from "./slack-intake.ts";
 export { createSourceIntake, type SourceIntakeJob, type SourceIntakeOptions, type SourceIntakeReport, type SourceName } from "./source-intake.ts";
@@ -29,7 +30,6 @@ export { chiefOfStaffOf, jobsFor, type OrgConfig } from "./org-config.ts";
 export { DEFAULT_PROJECT_ROOTS } from "./workdir.ts";
 export { run } from "./exec.ts";
 export { isSplitParent } from "./shape.ts";
-export { createBundles, type Bundle, type BundleOptions } from "./bundles.ts";
 export { fileAgentImprovement, IMPROVE_LABEL } from "./agent-improve.ts";
 export { createShapingReview, type ReviewMetrics, type ReviewResult, type ShapingReviewOptions } from "./shaping-review.ts";
 export { agentPrompt, feedbackSinceSubmission, slackRepliesSinceSubmission } from "./prompt.ts";

@@ -2,8 +2,8 @@ import { statSync } from "node:fs";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { addChatFile, askAboutTask, defaultStateDir, addTaskFile, arrangedInbox, chiefOfStaffStatePath, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, type TaskFile } from "@swarm-board/cli";
-import { answerOpenAsk, ASK_NOTICE, createMessageSink, EFFORT_LINE, MODEL_LINE, SEND_REVOKED_NOTICE } from "@swarm-board/runner";
+import { addChatFile, askAboutTask, defaultStateDir, addTaskFile, arrangedInbox, chiefOfStaffStatePath, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, wakeRunner, type TaskFile } from "@swarm-board/cli";
+import { answerOpenAsk, ASK_NOTICE, createChiefOfStaffIntake, createMessageSink, EFFORT_LINE, MODEL_LINE, SEND_REVOKED_NOTICE } from "@swarm-board/runner";
 import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
 import { Live } from "./live.ts";
@@ -102,6 +102,9 @@ export function createApp(opts: AppOptions): App {
   const { store } = opts;
   const sink: MessageSink | null =
     opts.sink ?? (opts.env && opts.stateDir ? createMessageSink({ store, env: opts.env, stateDir: opts.stateDir }) : null);
+  /** Without a sink of the caller's: a line to the Chief of Staff gets its quick answer here at once (the rest waits for
+   * the runner's Chief of Staff). */
+  const intake = !opts.sink && opts.env && opts.stateDir ? createChiefOfStaffIntake({ store, env: opts.env, stateDir: opts.stateDir }) : null;
   /** The ledger already has what was said or done, so a pane that cannot be reached does not fail the request. */
   const deliver = async (msg: OutgoingMessage): Promise<Delivery> => {
     const ledgerOnly: Delivery = { delivered: "ledger" };
@@ -341,8 +344,15 @@ export function createApp(opts: AppOptions): App {
     if (toRaw === "chief-of-staff") {
       await store.addOrgMessage(o.id, { id, author: "you", body: text });
       const msg = newMessage({ orgId: o.id, kind: "say", to: { kind: "chief-of-staff" }, body: text, model: optString(b.model, "model") ?? null });
-      // A sink given by the caller hears these too; the default one leaves them to the runner's Chief of Staff.
-      await opts.sink?.send(msg);
+      // A sink given by the caller hears these too. Else the quick answer runs now, after the reply (it takes seconds),
+      // and what it hands on is left to the runner's Chief of Staff.
+      // Then the runner is woken: what was handed on does not wait for its next look.
+      const stateDir = opts.stateDir;
+      if (opts.sink) await opts.sink.send(msg);
+      else if (intake && stateDir)
+        void intake(o.id, msg.model)
+          .catch((err: unknown) => console.error(`swarm-board: the quick answer failed: ${err instanceof Error ? err.message : String(err)}`))
+          .finally(() => wakeRunner(stateDir));
       return c.json({ ...msg, delivered: "chief-of-staff" }, 202);
     }
     const t = (await store.getTask(toRaw)) ?? fail404(`task ${toRaw}`);

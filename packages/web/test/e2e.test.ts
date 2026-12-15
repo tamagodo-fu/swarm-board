@@ -512,17 +512,6 @@ describe("task shaping on the board", () => {
     expect(task.asks[0]!.status).toBe("open");
     expect((await h.store.listEvents(task.id)).at(-1)!.body).toBe("pane のモデル: opus");
   });
-
-  it("marks a chore bundle on its card with the number of chores in it", async () => {
-    await start();
-    const bundle = await h.store.createTask(s.orgId, { title: "雑務の束: 共有の承認(2 件)", labels: ["chore-bundle", "bundle:共有の承認"] });
-    for (const n of [1, 2]) await h.store.createTask(s.orgId, { title: `共有 ${n}`, parentId: bundle.id, state: "Backlog" });
-    await go("board");
-
-    const c = card(bundle.identifier);
-    await c.waitFor();
-    expect(await c.locator(tid("bundle")).textContent()).toBe("雑務の束 · 2 件");
-  });
 });
 
 describe("agent text is shown as text", () => {

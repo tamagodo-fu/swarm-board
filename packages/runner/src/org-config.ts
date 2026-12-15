@@ -45,6 +45,8 @@ export interface OrgConfig {
   internalDomains?: string[];
   /** Weekly (Monday 09:00 Japan time): file the week's important decisions as candidates for gbrain `decisions/`. Off by default; needs the gbrain MCP server. */
   decisionsProposal?: { enabled?: boolean; model?: string };
+  /** Daily: answered questions of the same kind (three or more) are filed as proposed decision rules. On by default. */
+  ruleProposals?: { enabled?: boolean; model?: string };
   /** `import.command` prints initiatives as JSON (run at start, then hourly, in the org folder). `updates`: the weekly
    * draft of each Active initiative's update, for the person to approve (on unless `enabled: false`). */
   initiatives?: { import?: { command: string }; updates?: { enabled?: boolean; model?: string; hour?: number } };
@@ -115,6 +117,7 @@ export function jobsFor(cfg: OrgConfig) {
     commentOrders: cfg.commentOrders?.enabled === false ? null : { systemProject: cfg.systemProject, model: cfg.commentOrders?.model },
     initiativeDrafts: cfg.initiatives?.updates?.enabled === false ? null : { model: cfg.initiatives?.updates?.model, hour: cfg.initiatives?.updates?.hour },
     decisionsProposal: cfg.decisionsProposal?.enabled ? { model: cfg.decisionsProposal.model } : null,
+    ruleProposals: cfg.ruleProposals?.enabled === false ? null : { model: cfg.ruleProposals?.model },
     cruxReview: cfg.cruxReview?.enabled ? { hour: cfg.cruxReview.hour, project: cfg.cruxReview.project } : null,
     problems,
   };

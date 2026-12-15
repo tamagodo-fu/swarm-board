@@ -4,7 +4,7 @@
 import type { Definition, Priority, Task, TaskEvent } from "@swarm-board/core";
 import { EFFORT_LINE, MODEL_LINE, type Effort, type PaneModel } from "./pane-model.ts";
 import { isEffort } from "./pane-model.ts";
-import type { Size } from "./shape.ts";
+import { CHORE_RUN, type Size } from "./shape.ts";
 
 /** Triage's judgements, the Chief of Staff's (answer key: chief-of-staff-cases.ts), the weekly report's (weekly-cases.ts),
  * and intake / auto close / decisions proposal (ledger-cases.ts). */
@@ -80,7 +80,8 @@ function said(judged: TaskEvent, window: TaskEvent[]): TriageSaid {
   return {
     priority: LEVEL[JUDGED.exec(judged.body)![1]!]!,
     initiative: initiativeLine ?? null,
-    size: judged.body.includes("束にまとめ") ? "batch" : "single",
+    // Chores were bundled once; now triage runs them at once.
+    size: judged.body.includes("束にまとめ") || mine.some((e) => CHORE_RUN.test(e.body)) ? "batch" : "single",
     route: mine.some((e) => e.body.startsWith("関所:") || e.type === "approved_definition") ? "just-do" : "define",
     model: model === "sonnet" || model === "opus" ? model : null,
     effort: isEffort(effort) ? effort : null,

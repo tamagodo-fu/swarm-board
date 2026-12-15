@@ -62,7 +62,7 @@ function toolArgs(access: ToolAccess | undefined): string[] {
   ];
 }
 
-export async function callModel(choice: ModelChoice, prompt: string, resume: string | null, env: Env, cwd: string, access?: ToolAccess): Promise<LlmReply> {
+export async function callModel(choice: ModelChoice, prompt: string, resume: string | null, env: Env, cwd: string, access?: ToolAccess, timeoutMs = TIMEOUT_MS): Promise<LlmReply> {
   assertNoApiKey(env);
   const session = resume ? ["--resume", resume] : ["--session-id", randomUUID()];
   const model = choice.model ? ["--model", choice.model] : [];
@@ -71,7 +71,7 @@ export async function callModel(choice: ModelChoice, prompt: string, resume: str
   const args = ["-p", ...session, ...model, ...fallback, "--output-format", "json", ...toolArgs(access), ...(access?.connectors ? [] : ["--strict-mcp-config"]), ...(input === undefined ? ["--", prompt] : [])];
   // Without MCP_CONNECTION_NONBLOCKING=false, claude -p starts before the connectors are there.
   const own = access?.connectors ? { ...env, MCP_CONNECTION_NONBLOCKING: "false" } : env;
-  return claudeResult(await run("claude", args, own, { cwd, timeoutMs: TIMEOUT_MS, input }));
+  return claudeResult(await run("claude", args, own, { cwd, timeoutMs, input }));
 }
 
 /** The answer in `claude -p --output-format json` stdout. */

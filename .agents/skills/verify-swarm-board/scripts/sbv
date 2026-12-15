@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# sbv: start, check and stop a throwaway swarm-board server for verification.
+# It never touches the person's resident server, runner, Slack bot or ledger: every instance has its own
+# SQLite ledger, state folder, orgs folder and a port the OS picks.
+#
+#   sbv launch [--build]      start one; prints RUN=<dir>. --build rebuilds packages/web/dist first.
+#   sbv doctor <run>          read-only: is this instance worth driving?
+#   sbv sb <run> <args…>      run `sb` against the instance's ledger (seed, then check side effects)
+#   sbv url <run>             print the instance's base URL
+#   sbv stop <run>            stop the server this run started, delete its ledger and state; keep the evidence
+#
+# <run> is the directory `launch` printed. Evidence goes to <run>/evidence/ under the evidence root
+# ($SBV_EVIDENCE_ROOT, default <repo>/.claude/tmp/verify-swarm-board), which `stop` leaves in place.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../../../.." && pwd)"
+[ -f "$repo/packages/server/src/main.ts" ] || { echo "sbv: cannot find the repo from $here" >&2; exit 1; }
+root="${SBV_EVIDENCE_ROOT:-$repo/.claude/tmp/verify-swarm-board}"
+
+die() { echo "sbv: $*" >&2; exit 1; }
+
+# The instance's environment. env -i would drop PATH and HOME; instead every ledger variable is set or cleared.
+instance_env() {
+  local run="$1"
+  echo env -u SWARM_BOARD_DATABASE_URL -u SWARM_BOARD_PG_SCHEMA -u SWARM_BOARD_AGENT_PORT -u SWARM_BOARD_LEDGER_COMMAND \
+    -u SWARM_BOARD_TASK \
+    "SWARM_BOARD_DB=$run/state/board.db" \
+    "SWARM_BOARD_STATE_DIR=$run/state" \
+    "SWARM_BOARD_ORGS_DIR=$run/state/orgs"
+}
+
+need_run() {
+  [ -n "${1:-}" ] || die "give the run directory that launch printed"
+  [ -f "$1/server.pid" ] || die "$1 is not a run directory (no server.pid)"
+}
+
+cmd_launch() {
+  local build=0
+  [ "${1:-}" = "--build" ] && build=1
+  if [ $build = 1 ] || [ ! -f "$repo/packages/web/dist/index.html" ]; then
+    (cd "$repo" && pnpm --filter @swarm-board/web build) >&2
+  elif [ -n "$(find "$repo/packages/web/src" -newer "$repo/packages/web/dist/index.html" -type f -print -quit)" ]; then
+    echo "sbv: warning: packages/web/src is newer than dist; pass --build to see your change on screen" >&2
+  fi
+  local run
+  run="$root/$(date +%Y%m%d-%H%M%S)-$$"
+  mkdir -p "$run/state/orgs" "$run/evidence"
+  # shellcheck disable=SC2046
+  cd "$repo"
+  # shellcheck disable=SC2046
+  nohup $(instance_env "$run") SWARM_BOARD_PORT=0 node packages/server/src/main.ts >"$run/server.log" 2>&1 &
+  echo $! >"$run/server.pid"
+  local url="" i
+  for i in $(seq 1 100); do
+    url="$(sed -nE 's#^swarm-board: (http://127\.0\.0\.1:[0-9]+) \(db: .*#\1#p' "$run/server.log" | head -1)"
+    [ -n "$url" ] && break
+    kill -0 "$(cat "$run/server.pid")" 2>/dev/null || { cat "$run/server.log" >&2; die "server exited during start"; }
+    sleep 0.1
+  done
+  [ -n "$url" ] || { cat "$run/server.log" >&2; die "no ready line in 10s"; }
+  echo "$url" >"$run/url"
+  # Ready means the API answers from the new ledger and the screen is served, not just that the port is open.
+  curl -fsS "$url/api/orgs" >/dev/null || die "API not answering at $url"
+  curl -fsS "$url/" | grep -q '<div id="root"' || die "the screen is not served at $url (build packages/web)"
+  echo "RUN=$run"
+  echo "URL=$url"
+}
+
+cmd_doctor() {
+  local run="${1:-}"; need_run "$run"
+  local pid url ok=1
+  pid="$(cat "$run/server.pid")"; url="$(cat "$run/url" 2>/dev/null || true)"
+  if kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -q 'packages/server/src/main.ts'; then
+    echo "ok   process $pid is this run's server"
+  else
+    echo "FAIL process $pid is gone or is not the server"; ok=0
+  fi
+  local port="${url##*:}"
+  if [ -n "$port" ] && lsof -nP -a -p "$pid" -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "ok   port $port is held by $pid"
+  else
+    echo "FAIL port ${port:-?} is not held by $pid"; ok=0
+  fi
+  if grep -q "(db: $run/state/board.db)" "$run/server.log"; then
+    echo "ok   ledger is $run/state/board.db (not the resident one)"
+  else
+    echo "FAIL the server did not report this run's ledger"; ok=0
+  fi
+  if curl -fsS "$url/api/orgs" >/dev/null 2>&1; then echo "ok   GET /api/orgs"; else echo "FAIL GET /api/orgs"; ok=0; fi
+  if [ -n "$(find "$repo/packages/web/src" -newer "$repo/packages/web/dist/index.html" -type f -print -quit)" ]; then
+    echo "warn packages/web/dist is older than src: the screen is not your latest change"
+  else
+    echo "ok   web build is current"
+  fi
+  [ $ok = 1 ]
+}
+
+cmd_sb() {
+  local run="${1:-}"; need_run "$run"; shift
+  # shellcheck disable=SC2046
+  cd "$repo" && exec $(instance_env "$run") node packages/cli/src/bin.ts "$@"
+}
+
+cmd_stop() {
+  local run="${1:-}"; need_run "$run"
+  local pid; pid="$(cat "$run/server.pid")"
+  if kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -q 'packages/server/src/main.ts'; then
+    kill "$pid"
+    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  fi
+  rm -rf "$run/state"
+  rm -f "$run/server.pid" "$run/url"
+  echo "stopped; evidence kept in $run/evidence (server log: $run/server.log)"
+}
+
+case "${1:-}" in
+  launch) shift; cmd_launch "$@" ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  sb) shift; cmd_sb "$@" ;;
+  url) shift; need_run "${1:-}"; cat "$1/url" ;;
+  stop) shift; cmd_stop "$@" ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

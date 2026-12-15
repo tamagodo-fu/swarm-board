@@ -8,7 +8,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { ArrowUpIcon } from "@heroicons/react/24/outline";
 import { type KeyboardEvent } from "react";
-import { useInstructionDraft } from "./drafts.ts";
+import { useMessageDraft } from "./drafts.ts";
 import { ChatClip, Chips } from "./chat-files.tsx";
 import { currentItem, later, logLine, S, sayToChiefOfStaff, set, taskById } from "./store.ts";
 import { agentOf, openAsk } from "./view.ts";
@@ -28,15 +28,16 @@ function targets(): Target[] {
     .forEach((t) => xs.push({ id: t.id, label: agentOf(t), sub: t.title, stat: openAsk(t) ? "あなた待ちで停止中" : "作業中" }));
   return xs;
 }
-const MODELS = ["Fable 5.2", "Opus 5.5", "Sonnet 5.5"];
+// 「自動」: a light model answers a simple question on the spot, the Chief of Staff the rest (runner chief-of-staff-quick.ts).
+const MODELS = ["自動", "Fable 5.2", "Opus 5.5", "Sonnet 5.5"];
 
-export function Compose({ scope }: { scope: string | null }) {
-  const draft = useInstructionDraft("compose", scope);
+export function Compose({ orgId }: { orgId: string | null }) {
+  const draft = useMessageDraft(orgId);
   // Always to the Chief of Staff: it routes a line about a task ("EX-8 に〜と伝えて") to that task's agent.
   const tg = targets()[0]!;
   const toChiefOfStaff = true;
 
-  const submit = () => draft.submit(async (isCurrent) => {
+  const submit = () => draft.submit(async () => {
     const body = draft.value.trim();
     const files = S.attached;
     if (!body && !files.length) return false;
@@ -48,7 +49,7 @@ export function Compose({ scope }: { scope: string | null }) {
     }
     // shown at once as a bubble; the server saves it (GET /conversation) and the Chief of Staff answers there
     const sent = await sayToChiefOfStaff(body, files);
-    if (!sent && isCurrent() && scope === S.inboxTurn) set({ attached: [...files, ...S.attached] });
+    if (!sent && S.org?.id === orgId) set({ attached: [...files, ...S.attached] });
     return sent;
   });
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -63,7 +64,7 @@ export function Compose({ scope }: { scope: string | null }) {
         label="メッセージ"
         isLabelHidden
         rows={2}
-        isDisabled={scope === null}
+        isDisabled={orgId === null}
         value={draft.value}
         onChange={draft.update}
         {...({ onKeyDown } as object)}

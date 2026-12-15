@@ -1,6 +1,7 @@
 // Agent / runner side: leases, runs, submitting for review, asks, handoffs.
 import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
+import { CHORE_LABELER, isChore } from "../chores.ts";
 import { contentHash } from "../hash.ts";
 import type { AskKind, ClaimOptions, ClaimResult, Handoff, Lease, Run, RunRef, SubmitInput, Task } from "../types.ts";
 import { addMs, agentActor, appendEvent, type Ctx, insert, newId, SYSTEM, toJson, update, updateTaskRow } from "./context.ts";
@@ -185,6 +186,20 @@ export function agentApi(ctx: Ctx) {
           );
           if (!t.output?.send || !approved) fail("invalid_transition", `${t.identifier} has no approved send (the permission may have been taken back): submit it for review instead, and say whether anything went out`);
         }
+        if (input.done) {
+          if (!isChore(t)) fail("invalid_transition", `${t.identifier} is not a chore: submit it for the person's review`);
+          // The labels as they are now must be triage's: the last change to them is its own.
+          const updates = await tx.all<{ data: string; actor_kind: string; actor_name: string }>(
+            "SELECT data, actor_kind, actor_name FROM events WHERE task_id = ? AND type = 'updated' ORDER BY seq",
+            [t.id],
+          );
+          const last = updates.filter((e) => ((JSON.parse(e.data) as { fields?: string[] }).fields ?? []).includes("labels")).at(-1);
+          if (!last || last.actor_kind !== CHORE_LABELER.kind || last.actor_name !== CHORE_LABELER.name) {
+            fail("invalid_transition", `triage did not label ${t.identifier} a chore: submit it for the person's review`);
+          }
+          if ((input.output ?? t.output)?.send) fail("invalid_transition", `${t.identifier} has a send still to do: submit it for the person's review`);
+          if (t.asks.some((a) => a.kind === "permission" && a.status === "denied")) fail("invalid_transition", `the person refused a permission on ${t.identifier}: submit it for their review`);
+        }
         await update(tx, "leases", l.id, { released_at: now, release_reason: "submitted" });
         await update(tx, "runs", l.runId, { status: "ended", ended_at: now });
         // This submission replaces the earlier sends, failed ones included. With an executor, approved ones are already on their way.
@@ -222,14 +237,14 @@ export function agentApi(ctx: Ctx) {
           extra.output = toJson(rest);
         }
         if (input.premises !== undefined) extra.premises = toJson(input.premises);
-        await setState(ctx, tx, t, input.sent ? "Done" : "In Review", undefined, extra);
+        await setState(ctx, tx, t, input.sent || input.done ? "Done" : "In Review", undefined, extra);
         await appendEvent(ctx, tx, {
           orgId: t.orgId,
           taskId: t.id,
           type: "submitted",
           actor: agentActor(agent),
           body: input.note ?? "",
-          data: { effects: (input.effects ?? []).length, ...(input.sent ? { sent: true } : {}) },
+          data: { effects: (input.effects ?? []).length, ...(input.sent ? { sent: true } : {}), ...(input.done ? { done: true } : {}) },
         });
         return mustTask(ctx, tx, t.id);
       });

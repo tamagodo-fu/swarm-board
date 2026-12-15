@@ -28,6 +28,17 @@ const order = (ids: string[]) =>
   h.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.getAttribute("data-testid")), ids.map(tid).join(","));
 
 describe("Inbox chat with the Chief of Staff", () => {
+  it("asks with 「自動」 (a quick answer first) unless you pick a model", async () => {
+    h = await open(async (store) => (s = await seed(store)));
+    const page = h.page;
+    await page.locator(tid("current")).waitFor();
+    const sent = page.waitForRequest((r) => r.url().endsWith("/api/messages") && r.method() === "POST");
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await box.fill("EX-1 は?");
+    await box.press("Meta+Enter");
+    expect(JSON.parse((await sent).postData() ?? "{}").model).toBe("自動");
+  });
+
   it("breaks the line on Enter and says so in the placeholder; only Cmd+Enter sends", async () => {
     h = await open(async (store) => (s = await seed(store)));
     const page = h.page;

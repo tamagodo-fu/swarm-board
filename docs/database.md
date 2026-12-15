@@ -51,7 +51,7 @@ erDiagram
   }
   runs {
     text id PK
-    text agent "claude-code / codex / grok"
+    text agent "claude-code / codex / grok / cursor-carbon / cursor-neon / copilot-carbon / copilot-neon"
     text herdr_pane
     text session_id
     text status

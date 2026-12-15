@@ -30,6 +30,8 @@
 //   autoClose   { enabled, hours, limit, model }              12:00 / 19:00 (Japan): close tasks found finished outside
 //   shapingReview { enabled, hour, model }                    weekly, due Wednesdays (Japan): grade the judgement rules, and file
 //                                                             the skills and prompts improvement from what the person said
+//   ruleProposals { enabled, model }                          daily (on unless enabled: false): proposed decision rules
+//                                                             from answered questions of the same kind
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
 //   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
 //   runner      { maxConcurrent, agents, elsewhere, only, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit }
@@ -57,7 +59,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { ledgerFromEnv, markResident, moveChatFiles, moveChiefOfStaffFiles } from "@swarm-board/cli";
+import { ledgerFromEnv, markResident, moveChatFiles, moveChiefOfStaffFiles, waitForWake } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
@@ -234,6 +236,7 @@ async function main() {
       initiativeDrafts: jobs.initiativeDrafts,
       cruxReview: jobs.cruxReview,
       shapingReview: jobs.shapingReview,
+      ruleProposals: jobs.ruleProposals,
       commentOrders: jobs.commentOrders,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
       log: (m) => log(`[${key}] ${m}`),
@@ -260,7 +263,8 @@ async function main() {
   for (;;) {
     for (const loop of loops) await loop().catch((e: unknown) => log(`ERROR ${e instanceof Error ? e.message : String(e)}`));
     if (values.once) break;
-    await new Promise((r) => setTimeout(r, interval));
+    // A line to the Chief of Staff (the server, the Slack bot) cuts the wait short.
+    await waitForWake(stateDir, interval);
   }
   await store.close();
 }

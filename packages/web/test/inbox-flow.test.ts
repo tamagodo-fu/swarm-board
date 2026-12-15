@@ -34,25 +34,61 @@ const pickWorking = async () => {
 };
 
 describe("the one-at-a-time flow after you pick a task yourself", () => {
-  it("keeps a message while the current decision refreshes and drops it when the task or decision changes", async () => {
+  it("keeps what you are typing, its files and the cursor when the card on screen is replaced", async () => {
     const page = await start();
-    const current = page.locator(tid("current"));
     const box = page.getByRole("textbox", { name: "メッセージ" });
-    await box.fill("この判断についての指示");
+    const shown = (await page.locator(`${tid("current")} ${tid("ref")}`).textContent())!.split(" ")[0]!;
+    await page.locator(tid("chat-file-input")).setInputFiles({ name: "memo.txt", mimeType: "text/plain", buffer: Buffer.from("memo") });
+    await box.fill("書きかけの指示");
+
+    // answered somewhere else (Slack, a pane): another card takes the head of the flow
+    await h.store.move((await h.store.getTask(shown))!.id, "Done");
+    await expect.poll(() => page.locator(`${tid("current")} ${tid("ref")}`).textContent()).not.toContain(`${shown} `);
+
+    expect(await box.inputValue()).toBe("書きかけの指示");
+    expect(await box.evaluate((e) => e === document.activeElement)).toBe(true);
+    expect(await page.locator(tid("chat-chip")).count()).toBe(1);
+  });
+
+  it("keeps what you are typing when a question arrives while nothing waited on you", async () => {
+    let working = "";
+    h = await open(async (store) => {
+      const org = await store.createOrg({ key: "EX", name: "Example" });
+      const t = await store.createTask(org.id, { title: "調べもの", state: "Todo" });
+      await store.claimTask(t.id, { agent: "claude-code" });
+      working = t.id;
+    });
+    const page = h.page;
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await page.locator(tid("task-row")).waitFor();
+    await box.fill("書きかけの指示");
+
+    await h.store.openAsk(working, { agent: "claude-code", kind: "question", payload: { question: "どちらにしますか?", options: [{ label: "A" }] } });
+    await page.locator(tid("current")).waitFor();
+
+    expect(await box.inputValue()).toBe("書きかけの指示");
+    expect(await box.evaluate((e) => e === document.activeElement)).toBe(true);
+  });
+
+  it("keeps an unsent message across a reload, a pick, a decision and another view", async () => {
+    const page = await start();
+    const box = page.getByRole("textbox", { name: "メッセージ" });
+    await box.fill("あとで送る指示");
     await page.reload();
-    await current.waitFor();
-    expect(await box.inputValue()).toBe("この判断についての指示");
+    await page.locator(tid("current")).waitFor();
+    expect(await box.inputValue()).toBe("あとで送る指示");
 
     const picked = await otherWaiting();
     await page.locator(tid("inbox-row"), { hasText: picked }).click();
     const card = page.locator(tid("chat-card"), { hasText: picked });
-    await card.waitFor();
-    expect(await box.inputValue()).toBe("");
-
-    await box.fill("選んだタスクへの指示");
     await card.getByRole("button", { name: "完了済み" }).click();
     await page.locator(tid("chat-result")).waitFor();
-    await expect.poll(() => box.inputValue()).toBe("");
+    expect(await box.inputValue()).toBe("あとで送る指示");
+
+    await page.locator(tid("current")).getByRole("button", { name: "経緯を開く" }).click();
+    await page.locator(tid("detail")).waitFor();
+    await page.goBack();
+    await expect.poll(() => box.inputValue()).toBe("あとで送る指示");
   });
 
   it("brings the next item under the result once you decide the one you picked", async () => {

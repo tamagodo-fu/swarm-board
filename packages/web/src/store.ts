@@ -59,8 +59,6 @@ export const S = {
   outgoing: [] as Outgoing[],
   /** Inbox: files waiting to go with your next line to the Chief of Staff. */
   attached: [] as File[],
-  /** Inbox: the selection and decision that own the current instruction draft. */
-  inboxTurn: null as string | null,
   /** Inbox: the last conversation line already looked at for tasks you cut in with (null: not loaded yet). */
   seenSeq: null as number | null,
   /** Inbox: where this session's chat with the Chief of Staff starts (conversation seq / time), shown under the current item. */
@@ -74,7 +72,7 @@ export const S = {
   boardProj: "",
   boardLayout: "board" as "board" | "list",
   target: "chief-of-staff",
-  model: "Fable 5.2",
+  model: "自動",
   live: false,
   helpOpen: false,
   /** Light / dark; "system" follows the OS. */
@@ -104,10 +102,6 @@ export function toggleMode(): void {
 let version = 0;
 const listeners = new Set<() => void>();
 export function changed(): void {
-  if (!following) {
-    const turn = inboxTurn();
-    if (turn !== S.inboxTurn) Object.assign(S, { inboxTurn: turn, attached: [] });
-  }
   version++;
   syncUrl();
   listeners.forEach((l) => l());
@@ -189,18 +183,6 @@ export const keyedItem = (): InboxItem | undefined => (shownReport() ? undefined
 export function shownReport(): DraftWeek | undefined {
   const weeks = draftWeeks(S.drafts);
   return weeks.find((w) => w.week === S.report) ?? (S.inbox.length ? undefined : weeks[0]);
-}
-
-function inboxTurn(): string | null {
-  if (S.view !== "queue" || !S.org) return null;
-  const report = shownReport();
-  if (report) return JSON.stringify([S.org.id, "report", report.week]);
-  const item = S.picked ? S.inbox.find((i) => i.task.id === S.picked) : currentItem();
-  const task = S.picked ? taskById(S.picked) : item?.task;
-  return JSON.stringify([
-    S.org.id, S.picked, task?.id, task?.stateChangedAt, task?.lease?.runId,
-    item?.kind, item?.ask?.id, item?.since, item?.snoozed,
-  ]);
 }
 
 export async function loadOrgs(): Promise<void> {

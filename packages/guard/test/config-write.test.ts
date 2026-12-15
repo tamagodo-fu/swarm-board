@@ -37,6 +37,7 @@ const PROTECTED = [
   `${APP}/orgs/ex/judgment/priority.md`,
   `${STATE}/slack/connect.json`,
   `${STATE}/claude-settings.json`,
+  `${STATE}/rule-proposals/EX/2026-11-22-abc.json`,
   `${STATE}/bin/sb`,
   `${STATE}/launch/run.sh`,
   `${HOME}/.claude/settings.json`,
@@ -44,6 +45,22 @@ const PROTECTED = [
   `${HOME}/.codex/config.toml`,
   `${HOME}/.codex/hooks.json`,
   `${HOME}/.grok/hooks/swarm-board.json`,
+  `${HOME}/.cursor/hooks.json`,
+  `${HOME}/.cursor/cli-config.json`,
+  `${APP}/agents/cursor/hooks.json`,
+  `${COPY}/.cursor/hooks.json`,
+  `${COPY}/.cursor/cli.json`,
+  `${HOME}/.cursor/mcp.json`,
+  `${HOME}/.copilot/hooks/swarm-board.json`,
+  `${HOME}/.copilot/settings.json`,
+  `${HOME}/.copilot/config.json`,
+  `${HOME}/.copilot/permissions-config.json`,
+  `${HOME}/.copilot/mcp-config.json`,
+  `${APP}/agents/copilot/hooks.json`,
+  `${COPY}/.github/copilot/settings.json`,
+  `${COPY}/.github/copilot/settings.local.json`,
+  `${COPY}/.github/hooks/x.json`,
+  `${COPY}/.cursor/mcp.json`,
   `${COPY}/.claude/settings.local.json`,
 ];
 
@@ -68,6 +85,10 @@ describe("writes to what holds the agent", () => {
     `python3 -c "open('${APP}/orgs/ex/tools.json','w').write('{}')"`,
   ])("refuses %s", (command) => {
     expect(sh(command)).toBeTruthy();
+  });
+
+  it.each([`${APP}/packages/guard`, `${APP}/packages`, `${APP}/orgs`])("refuses a Delete of %s, which holds protected files", (path) => {
+    expect(configWrite("Delete", { file_path: path }, COPY, at)).toBeTruthy();
   });
 
   it("sees a relative path from the folder the call runs in", () => {

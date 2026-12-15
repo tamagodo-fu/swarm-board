@@ -45,6 +45,19 @@ export function resumeOrFresh(resume: string, fresh: string, marker: string): st
 
 export const DEFAULT_AGENTS = ["claude-code", "codex", "grok"] as const;
 
+/** Executors that run in the Cursor CLI, and the model each one is. The cursor-* ones are not in DEFAULT_AGENTS:
+ * they get only the tasks delegated to them by name. */
+export const CURSOR_MODELS: Record<string, string> = { grok: "grok-4.7-high", "cursor-carbon": "gemini-4-carbon-high", "cursor-neon": "gemini-4-neon-high" };
+
+/** Executors that run in the Copilot CLI, and the model each one is. Not in DEFAULT_AGENTS, like the Cursor ones. */
+export const COPILOT_MODELS: Record<string, string> = { "copilot-carbon": "gemini-4-carbon", "copilot-neon": "gemini-4-neon" };
+
+// What would put the pane on another account, another provider, another settings folder (and so without the guard's
+// hook), or let every tool run.
+const COPILOT_UNSET = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_HOME", "COPILOT_ALLOW_ALL", "COPILOT_PROVIDER_BASE_URL"]
+  .map((name) => `-u ${name}`)
+  .join(" ");
+
 export function launchFor(agent: string, input: LaunchInput): Launch {
   const prompt = shq(input.prompt);
   switch (agent) {
@@ -65,11 +78,16 @@ export function launchFor(agent: string, input: LaunchInput): Launch {
       if (input.resume) return { command: [NO_KEY, "codex", "resume", ...set, "--", shq(input.resume), prompt].join(" "), sessionId: input.resume };
       return { command: [NO_KEY, "codex", ...set, "--", prompt].join(" "), sessionId: null };
     }
-    case "grok": {
-      const sessionId = input.resume ?? randomUUID();
-      const flag = input.resume ? "--resume" : "--session-id";
-      return { command: `${NO_KEY} grok ${flag} ${shq(sessionId)} -- ${prompt}`, sessionId };
-    }
+    case "grok":
+    case "cursor-carbon":
+    case "cursor-neon":
+      // No --force: Cursor's own permissions still decide what runs, beside the guard hook.
+      return { command: `${NO_KEY} -u CURSOR_API_KEY cursor-agent --model ${CURSOR_MODELS[agent]} -- ${prompt}`, sessionId: null };
+    case "copilot-carbon":
+    case "copilot-neon":
+      // No --allow-all: Copilot's own permissions still decide what runs. --no-auto-update keeps the installed
+      // version, whose hooks were checked. Questions go to the board (`sb ask`), not to the pane.
+      return { command: `${NO_KEY} ${COPILOT_UNSET} copilot --model ${COPILOT_MODELS[agent]} --no-ask-user --no-auto-update -i ${prompt}`, sessionId: null };
     default:
       throw new Error(`unknown agent profile: ${agent}`);
   }

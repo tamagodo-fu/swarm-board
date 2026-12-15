@@ -109,21 +109,36 @@ describe("triage: shaping a task around the Initiatives and the agent's reach", 
     expect(await history(w, odd.id)).not.toContain("pane の effort");
   });
 
-  it("puts a chore of a recurring kind into its kind's bundle in Backlog instead of the Inbox", async () => {
+  it("runs a chore of a recurring kind at once, without the person's approval and without waiting for a bundle", async () => {
     const w = await world();
-    const t = await w.store.createTask(w.org.id, { title: "Drive の共有リクエストを承認" });
-    judges(w, "Drive の共有", verdict({ size: "batch", batchKind: "共有の承認" }));
+    const t = await w.store.createTask(w.org.id, { title: "Drive の共有リクエストを承認", attachments: [{ url: "https://example.slack.com/archives/C1/p1", title: "Slack" }] });
+    judges(w, "Drive の共有", verdict({ size: "batch", batchKind: "共有の承認", route: "define" }));
 
     await triage(w);
 
-    expect((await w.store.getTask(t.id))!).toMatchObject({ state: { name: "Backlog" }, labels: ["chore:共有の承認"] });
+    expect((await w.store.getTask(t.id))!).toMatchObject({ state: { name: "Todo" }, labels: ["chore:共有の承認"] });
+    expect(await history(w, t.id)).toMatch(/雑務\(共有の承認\)なので.*実行まで進める/);
     expect(await inbox(w)).toEqual([]);
   });
 
-  it("keeps an urgent chore in the Inbox on its own even when it is of a bundled kind", async () => {
+  it("runs an urgent chore and a Low one at once too", async () => {
     const w = await world();
-    const t = await w.store.createTask(w.org.id, { title: "今日締切の研修" });
-    judges(w, "今日締切の研修", verdict({ size: "batch", batchKind: "研修の受講", priority: 1, highBecause: "due" }));
+    const src = [{ url: "https://example.slack.com/archives/C1/p2", title: "Slack" }];
+    const urgent = await w.store.createTask(w.org.id, { title: "今日締切の承認", attachments: src });
+    const low = await w.store.createTask(w.org.id, { title: "急がない承認", attachments: src });
+    judges(w, "今日締切の承認", verdict({ size: "batch", batchKind: "申請の承認", priority: 1, highBecause: "due" }));
+    judges(w, "急がない承認", verdict({ size: "batch", batchKind: "申請の承認", priority: 4 }));
+
+    await triage(w);
+
+    expect((await w.store.getTask(urgent.id))!.state.name).toBe("Todo");
+    expect((await w.store.getTask(low.id))!.state.name).toBe("Todo");
+  });
+
+  it("leaves a chore the person would judge in three ways in Triage", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, { title: "判断の多い承認", attachments: [{ url: "https://example.slack.com/archives/C1/p3", title: "Slack" }] });
+    judges(w, "判断の多い承認", verdict({ size: "batch", batchKind: "申請の承認", definition: { ...DEF, humanChecks: ["金額が妥当か", "相手が正しいか", "時期が妥当か"] } }));
 
     await triage(w);
 

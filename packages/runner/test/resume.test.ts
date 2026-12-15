@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { addTaskFile, resumeOrFresh } from "@swarm-board/cli";
 import { createRunner } from "../src/index.ts";
 import { lastAgentText } from "../src/run-outputs.ts";
-import { launchScripts, mkProject, world, type World } from "./support.ts";
+import { cursorGuard, launchScripts, mkProject, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
 const runnerFor = (w: World) =>
@@ -15,8 +15,11 @@ const put = (path: string, text: string) => {
   writeFileSync(path, text);
 };
 /** The session as Claude Code keeps it for the folder. */
-const claudeSession = (w: World, cwd: string, id: string) =>
-  put(join(w.home, ".claude", "projects", realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`), "");
+const claudeSession = (w: World, cwd: string, id: string, text = "") =>
+  put(join(w.home, ".claude", "projects", realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`), text);
+/** The account Claude Code is signed in with, and a transcript's line that says whose session it is. */
+const signedIn = (w: World, accountUuid: string) => put(join(w.home, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid, organizationUuid: `org-of-${accountUuid}` } }));
+const ownedBy = (accountUuid: string) => `${JSON.stringify({ type: "session-owner", accountUuid, organizationUuid: `org-of-${accountUuid}` })}\n`;
 
 /** One run, submitted and sent back with feedback. */
 async function sentBack(w: World, delegate: string) {
@@ -76,14 +79,46 @@ describe("runner: a task that starts again resumes the earlier session", () => {
     expect(launchScripts(w).at(-1)).not.toContain("--resume");
   });
 
+  // Claude Code holds such a resume at "This session belongs to another account", and nobody answers in the pane.
+  it("claude: starts a new session when the earlier one belongs to an account that is no longer signed in", async () => {
+    const w = await world();
+    const { dir, runner, first, sendBack } = await sentBack(w, "claude-code");
+    claudeSession(w, dir, first.sessionId!, ownedBy("account-a"));
+    signedIn(w, "account-b");
+    await sendBack();
+    await runner.tick();
+    expect(launchScripts(w).at(-1)).not.toContain("--resume");
+  });
+
+  it("claude: resumes a session whose latest owner is the signed-in account", async () => {
+    const w = await world();
+    const { dir, runner, first, sendBack } = await sentBack(w, "claude-code");
+    claudeSession(w, dir, first.sessionId!, ownedBy("account-a") + ownedBy("account-b"));
+    signedIn(w, "account-b");
+    await sendBack();
+    await runner.tick();
+    expect(launchScripts(w).at(-1)).toContain(`claude --resume ${first.sessionId}`);
+  });
+
+  it("claude: resumes as before when the signed-in account cannot be read", async () => {
+    const w = await world();
+    const { dir, runner, first, sendBack } = await sentBack(w, "claude-code");
+    claudeSession(w, dir, first.sessionId!, ownedBy("account-a"));
+    mkdirSync(join(w.home, ".claude.json")); // there, and reading it fails
+    await sendBack();
+    await runner.tick();
+    expect(launchScripts(w).at(-1)).toContain(`claude --resume ${first.sessionId}`);
+  });
+
   it("starts a new session when the agent changed", async () => {
     const w = await world();
     const { dir, t, runner, first, sendBack } = await sentBack(w, "claude-code");
     claudeSession(w, dir, first.sessionId!);
     await sendBack();
     await w.store.updateTask(t.id, { delegate: "grok" });
+    cursorGuard(w.home);
     await runner.tick();
-    expect(launchScripts(w).at(-1)).toContain("grok --session-id");
+    expect(launchScripts(w).at(-1)).toContain("cursor-agent --model grok-4.7-high");
     expect(launchScripts(w).at(-1)).not.toContain("--resume");
   });
 
@@ -98,13 +133,14 @@ describe("runner: a task that starts again resumes the earlier session", () => {
     expect(launchScripts(w).at(-1)).not.toContain("--resume");
   });
 
-  it("grok: --resume with the earlier id", async () => {
+  it("grok: runs in the Cursor CLI, which starts anew each run", async () => {
     const w = await world();
-    const { dir, runner, first, sendBack } = await sentBack(w, "grok");
-    mkdirSync(join(w.home, ".grok", "sessions", encodeURIComponent(realpathSync(dir)), first.sessionId!), { recursive: true });
+    cursorGuard(w.home);
+    const { runner, first, sendBack } = await sentBack(w, "grok");
+    expect(first.sessionId).toBeFalsy();
     await sendBack();
     await runner.tick();
-    expect(launchScripts(w).at(-1)).toContain(`grok --resume ${first.sessionId} -- `);
+    expect(launchScripts(w).at(-1)).not.toContain("--resume");
   });
 
   it("codex: finds the id in its session files and resumes it", async () => {

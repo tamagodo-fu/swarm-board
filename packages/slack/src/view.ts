@@ -86,6 +86,7 @@ const agentOf = (t: Task) => t.delegate ?? t.lease?.agent ?? "agent";
 /** What the item waits on, in one line (the screen's intro). */
 function waitingFor(item: InboxItem): string {
   const t = item.task;
+  if (item.stale) return "納品前レビューが 72 時間を超えました。進めるか、止める(アーカイブ)かを選んでください。";
   if (item.kind === "review") {
     if (!t.output) return "レビュー待ちです(output はありません)。";
     return `${agentOf(t)} の output ができました。${t.output.to ? "外に出す前に見てください。" : "レビューしてください。"}`;
@@ -138,6 +139,7 @@ function buttons(item: InboxItem, key: string): Block[] {
   }
   // an output with a send still to do: the button says whether approving sends it (the org's setting)
   const go = item.kind === "review" && item.task.output?.send ? (item.task.sendsOnApproval === false ? "承認(送るのは自分)" : "承認して送る") : "進める";
+  if (item.stale) return [button(go, "sb_go", key, "primary"), button("止める", "sb_archive", key, "danger")];
   return [
     button(go, "sb_go", key, "primary"),
     button("コメントして進める", "sb_go_comment", key),

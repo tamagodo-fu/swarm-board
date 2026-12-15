@@ -36,6 +36,14 @@ describe("kind procedures", () => {
     expect(prompt).not.toContain("{{");
   });
 
+  it("puts the chore procedure into the first prompt of a chore (label chore:<kind>)", async () => {
+    const prompt = await firstPrompt(await world(), ["kind=reply", "chore:共有の承認"]);
+    expect(prompt).toContain("雑務の手順");
+    expect(prompt).toContain("--done");
+    expect(prompt).not.toContain("{{");
+    expect(prompt).not.toContain("name: swarm-board-chore");
+  });
+
   it("adds no procedure to other tasks", async () => {
     const prompt = await firstPrompt(await world(), ["kind=reply"]);
     expect(prompt).not.toContain("の手順");

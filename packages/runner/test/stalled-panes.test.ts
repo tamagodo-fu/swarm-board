@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRunner } from "../src/index.ts";
 import { holdModel } from "../src/model-limits.ts";
-import { DEF, launchScripts, mkProject, world, type World } from "./support.ts";
+import { cursorGuard, DEF, launchScripts, mkProject, world, type World } from "./support.ts";
 
 function runnerFor(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
   return createRunner({
@@ -115,6 +115,7 @@ describe("runner: a pane stopped on a usage limit", () => {
 
   it("hands a stopped Claude task to Codex when both Claude models are limited", async () => {
     const w = await world();
+    cursorGuard(w.home);
     const options = { agents: ["claude-code"], codexOnClaudeLimit: true, maxConcurrent: 1 };
     const { tasks: [t], runner } = await started(w, 1, options);
     w.fakes.setAgent("w9:p1", "claude", "idle");
@@ -171,6 +172,7 @@ describe("runner: a pane stopped on a usage limit", () => {
 
   it("starts on Grok when Codex is limited too, then returns through Codex to Claude", async () => {
     const w = await world();
+    cursorGuard(w.home);
     mkProject(w.home, "src", "legal-app");
     const stateDir = join(w.fakes.root, "state");
     const claudeUntil = new Date(w.clock.now.getTime() + 2 * 3_600_000);

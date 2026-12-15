@@ -1,6 +1,6 @@
 // In Claude Code panes the guard leaves permissions to Claude Code (~/.claude/settings.json). It only holds the
-// sends that go out in the person's name (mail, publishing, Slack Connect and, by default, every Slack send) until
-// the person allows that exact content. With tools.json `slack.autoSend: true`, internal Slack goes without asking,
+// sends that go out in the person's name (mail, publishing, Slack Connect, scheduled Slack) until the person allows
+// that exact content; by default a Slack message goes out only after a review (slack-review.test.ts). With tools.json `slack.autoSend: true`, internal Slack goes without asking,
 // but must open with the AI line, and conversations the person took over still ask.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +71,6 @@ describe("Claude Code panes: a send in the person's name waits for their permiss
     ["mail send", mail("本文")],
     ["mail reply", pre("mcp__claude_ai_Gmail__reply", { messageId: "m1", body: "本文" })],
     ["mail forward", pre("mcp__claude_ai_Gmail__forward", { messageId: "m1", to: ["a@example.com"] })],
-    ["Slack send", pre(SEND, { channel_id: "C1", message: "本文" })],
     ["Slack schedule", pre(SCHEDULE, { channel_id: "C1", message: "本文", post_at: 1 })],
   ])("%s: asks with the tool, destination and text, and runs once allowed", async (_name, input) => {
     const { board, guard } = await setup();
@@ -116,9 +115,9 @@ describe("Claude Code panes: a send in the person's name waits for their permiss
     expect((await comments(board)).join("\n")).toContain("送信は許可されなかった");
   });
 
-  it("a rejected Slack send is told to save a Slack draft", async () => {
+  it("a rejected Slack scheduled send is told to save a Slack draft", async () => {
     const { board, stateDir, guard } = await setup();
-    const { out } = await answered(board, guard(pre(SEND, { channel_id: "C1", message: "本文" }), WAIT), "reject");
+    const { out } = await answered(board, guard(pre(SCHEDULE, { channel_id: "C1", message: "本文" }), WAIT), "reject");
     expect(out.permissionDecisionReason).toContain("slack_send_message_draft");
     expect(out.permissionDecisionReason).toContain("sb submit");
     expect(readSlackSends(stateDir)).toEqual([]);
@@ -137,7 +136,7 @@ describe("Claude Code panes: a send in the person's name waits for their permiss
   ])("a Slack Connect send asks %s, and says people outside the company will read it", async (_name, env) => {
     const { board, stateDir, guard } = await setup(env);
     connectChannel(stateDir, "CEXT1");
-    const { ask, out } = await answered(board, guard(pre(SEND, { channel_id: "CEXT1", message: OK_TEXT }), WAIT), "go");
+    const { ask, out } = await answered(board, guard(pre(SCHEDULE, { channel_id: "CEXT1", message: OK_TEXT }), WAIT), "go");
     expect(ask.payload).toMatchObject({ tool_input: { channel_id: "CEXT1", message: OK_TEXT } });
     expect(String(ask.payload.reason)).toContain("Slack Connect");
     expect(out).toMatchObject({ permissionDecision: "allow" });

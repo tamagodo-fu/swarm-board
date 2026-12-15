@@ -84,6 +84,24 @@ export const initiativeCommands: Record<string, Command> = {
       return { value: u, text: `${u.initiativeKey}\t${HEALTH[u.health]}\n` };
     },
   },
+  "crux facts": {
+    usage: "[<initiative key>…] [--date YYYY-MM-DD] [--json]   (for the weekly crux review: the open kr-task of each goal named, Done over the 7 days before the date, and what waits in In Review)",
+    options: { date: text },
+    run: async (a) => {
+      const f = await ops.cruxReviewFacts(a.ctx, a.positionals, str(a, "date"));
+      const pct = (n: number) => (f.done.total ? `${Math.round((n / f.done.total) * 100)}%` : "—");
+      const goals = f.goals.map((g) => `${g.key}\t${g.tasks.length ? g.tasks.map((t) => `${t.identifier} (${t.state}${t.dueDate ? `, 期日 ${t.dueDate}` : ""}) ${t.title}`).join(" / ") : "無い"}\n`).join("");
+      return {
+        value: f,
+        text:
+          goals +
+          `Done ${f.done.from}..${f.done.to}: ${f.done.total} 件\n` +
+          `Done のうち Initiative 付き: ${pct(f.done.withInitiative)} (${f.done.withInitiative}/${f.done.total})\n` +
+          `Done のうち run が 2 回以上: ${pct(f.done.rerun)} (${f.done.rerun}/${f.done.total})\n` +
+          `In Review: ${f.review.waiting} 件(72 時間超 ${f.review.over72h} 件)\n`,
+      };
+    },
+  },
   "initiatives drafts": {
     usage: "[--json]   (updates the Chief of Staff drafted, waiting for you)",
     run: async (a) => {

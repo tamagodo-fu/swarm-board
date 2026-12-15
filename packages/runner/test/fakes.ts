@@ -208,6 +208,7 @@ const DEFAULT_REPLIES: Record<string, Array<{ prefix: string; stdout?: string; e
   ],
   codex: [],
   grok: [],
+  "cursor-agent": [],
 };
 
 // Every temp root this test file made; removed once the file's tests are done.

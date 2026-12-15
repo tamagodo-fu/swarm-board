@@ -40,6 +40,20 @@ function latestPane(task: Task, runningOnly: boolean): string | null {
   return runs[0]?.herdrPane ?? null;
 }
 
+/** What the server does with a line to the Chief of Staff: the quick answer at once, the rest left to the runner
+ * (which runs the Chief of Staff; the server does not). */
+export function createChiefOfStaffIntake(opts: SinkOptions) {
+  const chiefs = new Map<string, ReturnType<typeof createChiefOfStaff>>();
+  return (orgId: string, model: string | null): Promise<void> => {
+    let c = chiefs.get(orgId);
+    if (!c) {
+      c = createChiefOfStaff({ ...opts, org: orgId });
+      chiefs.set(orgId, c);
+    }
+    return c.take({ model });
+  };
+}
+
 export function createMessageSink(opts: SinkOptions) {
   const { store } = opts;
   const herdr = opts.herdr ?? createHerdr(opts.env);

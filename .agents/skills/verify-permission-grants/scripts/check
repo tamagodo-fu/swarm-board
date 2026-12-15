@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Checks the permission model (TLC) and replays it against the real guard and ledger.
+# Run from anywhere: .agents/skills/verify-permission-grants/scripts/check
+# Exit 0: the rules hold in the model and the code, and each broken variant is caught.
+# Exit 1: something broke (read the lines marked FAIL).
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+skill="$(cd "$here/.." && pwd)"
+repo="$(cd "$skill/../../.." && pwd)"
+model="$skill/model"
+out="${VERIFY_PERMISSION_OUT:-$repo/.claude/tmp/verify-permission-grants}"
+mkdir -p "$out"
+
+# TLC, pinned: the 1.8.0 release jar and its SHA-256.
+TLA_VERSION=1.8.0
+TLA_SHA256=28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b
+jar="${XDG_CACHE_HOME:-$HOME/.cache}/swarm-board-tla/tla2tools-$TLA_VERSION.jar"
+if [ ! -f "$jar" ]; then
+  mkdir -p "$(dirname "$jar")"
+  curl -fsSL -o "$jar.part" "https://github.com/tlaplus/tlaplus/releases/download/v$TLA_VERSION/tla2tools.jar" || { echo "FAIL could not download TLC"; exit 1; }
+  mv "$jar.part" "$jar"
+fi
+echo "$TLA_SHA256  $jar" | shasum -a 256 -c --status || { echo "FAIL $jar is not the pinned TLC $TLA_VERSION (delete it and rerun)"; exit 1; }
+command -v java >/dev/null || { echo "FAIL java is not on PATH (Java 11 or later)"; exit 1; }
+
+code=0
+tlc() { # <config> -> writes $out/<config>.out, prints the verdict word
+  rm -rf "$out/$1.states"
+  (cd "$model" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers 1 -noGenerateSpecTE -metadir "$out/$1.states" -config "$1.cfg" PermissionGrants.tla) >"$out/$1.out" 2>&1
+  if grep -q "Model checking completed. No error has been found" "$out/$1.out"; then echo "holds"
+  elif grep -q "is violated" "$out/$1.out"; then grep -o "Invariant [A-Za-z]* is violated" "$out/$1.out" | head -1 | awk '{print "violated:" $2}'
+  else echo "error"; fi
+}
+states() { grep -oE "[0-9,]+ distinct states found" "$out/$1.out" | tail -1; }
+
+r="$(tlc safety)"
+if [ "$r" = holds ]; then echo "PASS         model rules (OnlyAllowedContent, NotAfterTakeBack, RanStaysAllowed): $(states safety)"
+else echo "FAIL         model rules: $r (see $out/safety.out)"; code=1; fi
+
+# Each check the rules rest on, removed in turn: the rule it guards must break, or the check can no longer fail.
+for b in any-content:OnlyAllowedContent no-use-check:NotAfterTakeBack undo-ignores-use:RanStaysAllowed; do
+  cfg="broken-${b%%:*}"; rule="${b##*:}"
+  r="$(tlc "$cfg")"
+  if [ "$r" = "violated:$rule" ]; then echo "PASS         the model catches $cfg ($rule breaks)"
+  else echo "FAIL         $cfg was not caught ($r): $rule can no longer fail"; code=1; fi
+done
+
+(cd "$repo" && node "$here/replay.ts")
+rc=$?
+[ $rc = 0 ] || code=1
+
+# Drift: the covered code changed after the commit the model was last confirmed against.
+sync="$(sed -n 's/^Sync commit: `\([0-9a-f]*\)`.*/\1/p' "$skill/SKILL.md")"
+covered="$(sed -n 's/^- `\(packages\/[^`]*\)`.*/\1/p' "$skill/SKILL.md" | sort -u)"
+if [ -n "$sync" ] && [ -n "$covered" ]; then
+  # shellcheck disable=SC2086
+  changed="$(cd "$repo" && { git diff --name-only "$sync" -- $covered; git diff --name-only -- $covered; } | sort -u)"
+  if [ -n "$changed" ]; then
+    echo "DRIFT        covered code changed since $sync; read the diff against the model before trusting a pass:"
+    echo "$changed" | sed 's/^/               /'
+  else
+    echo "SYNC         covered code unchanged since $sync"
+  fi
+fi
+echo "outputs: $out"
+exit $code

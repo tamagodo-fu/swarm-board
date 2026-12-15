@@ -61,6 +61,14 @@ async function checkStillReversible(tx: Sql, ev: { taskId: string; seq: number }
     const e = await tx.get<R>("SELECT status FROM effects WHERE id = ?", [id]);
     if (e && ["executing", "executed", "failed"].includes(e.status)) fail("cannot_undo", "the send has already started");
   }
+  // A permission the guard already used: what it allowed has run, and undoing the answer would only hide that.
+  const grantIds = new Set([...u.created, ...u.before.map(([t, r]) => [t, r.id as string] as [string, string])].filter(([t]) => t === "grants").map(([, id]) => id));
+  if (grantIds.size) {
+    const used = await tx.all<R>("SELECT data FROM events WHERE task_id = ? AND type = 'permission_used' AND seq > ?", [ev.taskId, ev.seq]);
+    if (used.some((r) => grantIds.has(fromJson<{ grantId?: string }>(r.data, {}).grantId ?? ""))) {
+      fail("cannot_undo", "the agent already ran what this permission allowed");
+    }
+  }
 }
 
 /** Rows recorded before a column was renamed (migration 004) are restored under its new name. */

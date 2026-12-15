@@ -72,7 +72,7 @@ export function Options({ t, comment = "", keys = true }: { t: Task; comment?: s
  * `isDocked`: in a long card, the comment and the buttons stick to the bottom of the screen (the options of a
  * question stay in the card: they can be as tall as the screen).
  */
-export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: { t: Task; withLater: boolean; keys?: boolean; isDocked?: boolean; end?: ReactNode }) {
+export function ActionBar({ t, withLater, keys = true, isDocked = false, isStale = false, end }: { t: Task; withLater: boolean; keys?: boolean; isDocked?: boolean; isStale?: boolean; end?: ReactNode }) {
   const hint = (k: string) => (keys ? <Kbd keys={k} /> : undefined);
   const [comment, setComment] = useDraft(draftKey("comment", t.id));
   const has = !!comment.trim();
@@ -101,12 +101,18 @@ export function ActionBar({ t, withLater, keys = true, isDocked = false, end }: 
           <TextArea label="コメント" isLabelHidden rows={2} placeholder="コメント(任意)" value={comment} onChange={setComment} {...({ onKeyDown } as object)} />
         </WithClip>
         <HStack gap={1} wrap="wrap" vAlign="center">
-          <Button variant="primary" size="sm" label={toSend && !has ? approveLabel(sends) : goLabel(t, has)} isDisabled={isQuestion && !has} onClick={() => go()} endContent={keys ? <SubmitHint /> : undefined} {...({ "data-testid": "go" } as object)} />
+          <Button variant="primary" size="sm" label={toSend && !has ? approveLabel(sends) : isStale && !has ? "進める" : goLabel(t, has)} isDisabled={isQuestion && !has} onClick={() => go()} endContent={keys ? <SubmitHint /> : undefined} {...({ "data-testid": "go" } as object)} />
           {toSend && !has ? <Button size="sm" label={approveLabel(!sends)} tooltip={sends ? "送らずに承認する(自分で送る)" : "承認して、agent に送らせる"} onClick={() => go(!sends)} {...({ "data-testid": "go-other" } as object)} /> : null}
-          <Button size="sm" label={isPermission ? "許可しない" : "棄却"} tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
-          <Button size="sm" label="完了済み" tooltip={toSend ? (sends ? "承認して、agent が下の送信をしてから Done にする" : "承認して Done にする(送らないので自分で送る)") : "もう終わっている(外で済んだ)ので Done にする"} onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
-          <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
-          {withLater ? <Button size="sm" variant="ghost" label="後回し" onClick={() => void later(t, comment)} endContent={hint("l")} /> : null}
+          {isStale ? (
+            <Button size="sm" label="止める" tooltip="この仕事をやめる(アーカイブ)" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
+          ) : (
+            <>
+              <Button size="sm" label={isPermission ? "許可しない" : "棄却"} tooltip="進めない。次の手は agent が考え、必要ならあなたに聞く" onClick={() => void act(t, "reject", comment)} endContent={hint("r")} />
+              <Button size="sm" label="完了済み" tooltip={toSend ? (sends ? "承認して、agent が下の送信をしてから Done にする" : "承認して Done にする(送らないので自分で送る)") : "もう終わっている(外で済んだ)ので Done にする"} onClick={() => void act(t, "done", comment)} endContent={hint("d")} />
+              <Button size="sm" label="アーカイブ" onClick={() => void act(t, "archive", comment)} endContent={hint("x")} />
+              {withLater ? <Button size="sm" variant="ghost" label="後回し" onClick={() => void later(t, comment)} endContent={hint("l")} /> : null}
+            </>
+          )}
           {end ? <><StackItem size="fill" />{end}</> : null}
         </HStack>
       </VStack>

@@ -409,6 +409,7 @@ export type EventType =
   | "submitted"
   | "ask_opened"
   | "ask_answered"
+  | "permission_used"
   | "effect_executed"
   | "effect_failed"
   | "dependency_resolved"
@@ -528,6 +529,8 @@ export interface InboxItem {
   /** Since when it has been waiting on you. */
   since: string;
   snoozed: boolean;
+  /** A review left waiting more than 72 h: stock. It comes first and asks to go on or to stop. */
+  stale: boolean;
 }
 
 // ---------- human actions ----------
@@ -585,6 +588,9 @@ export interface SubmitInput {
   premises?: string[];
   /** The approved send is done and seen to have arrived: Done instead of In Review. Refused without an approval. */
   sent?: boolean;
+  /** A chore (label `chore:<kind>`) found already done, or finished within the chore rules: Done without review.
+   * Refused for any other task, with a send still to do, or once the person refused a permission on it. */
+  done?: boolean;
   /** Short note for history. */
   note?: string;
 }
@@ -742,6 +748,17 @@ export interface Store {
 
   // grants
   checkGrant(taskId: string, scope: string, content: unknown): Promise<GrantCheck>;
+  /**
+   * The guard is about to let a held call run under the person's permission: checks, in one transaction, that a
+   * permission grant for exactly this content still holds, and records its use (event permission_used). After
+   * that, undoing the answer that gave it is refused: what it allowed has run.
+   */
+  usePermission(taskId: string, content: unknown, use: { agent: string; askId?: string; runId?: string | null }): Promise<GrantCheck>;
+  /**
+   * The guard is about to let the send the person approved in review (`output.send`) run: true once per approval,
+   * while it still holds, and recorded like `usePermission`. A send that failed needs a new submission.
+   */
+  useSendPermission(taskId: string, use: { agent: string; runId?: string | null }): Promise<boolean>;
   listGrants(taskId: string): Promise<Grant[]>;
 
   // effects (executor side)

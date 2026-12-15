@@ -59,7 +59,7 @@ describe("reshape: one pass of the new shaping over the Triage and Backlog tasks
   it("takes at most `limit` tasks, and skips tasks filed for the person as they are or already under a parent", async () => {
     const w = await world();
     await board(w);
-    const parent = await w.store.createTask(w.org.id, { title: "雑務の束: 共有の承認(1 件)", labels: ["chore-bundle"], definition: OLD });
+    const parent = await w.store.createTask(w.org.id, { title: "triage の週次の見直し", labels: ["shaping-review"], definition: OLD });
     await w.store.createTask(w.org.id, { title: "佐藤さんの Drive 共有リクエスト", parentId: parent.id, labels: ["chore:共有の承認"], state: "Backlog" });
 
     expect(await triage(w).reshape({ limit: 1 })).toHaveLength(1);

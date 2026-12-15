@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { createChiefOfStaff } from "../src/index.ts";
 import { holdModel } from "../src/model-limits.ts";
-import { DEF, valuesOf, world, type World } from "./support.ts";
+import { cursorGuard, DEF, valuesOf, world, type World } from "./support.ts";
 
 function chiefOfStaffFor(w: World, extra: Partial<Parameters<typeof createChiefOfStaff>[0]> = {}) {
   return createChiefOfStaff({
@@ -55,32 +55,22 @@ describe("chief-of-staff", () => {
     expect(await chiefOfStaff.catchUp()).toEqual([]);
   });
 
-  it("answers on Grok when Codex is limited too, then uses Claude once that limit lifts", async () => {
+  it("hands nothing to another model when Codex is limited too", async () => {
     const w = await world();
     const stateDir = join(w.fakes.root, "state");
     const chiefOfStaff = chiefOfStaffFor(w, { codexOnClaudeLimit: true });
     const until = new Date(w.clock.now.getTime() + 60_000);
     for (const model of ["sonnet", "opus", "codex"]) holdModel(stateDir, model, until);
-    const say = "Grok is covering.";
-    w.fakes.reply("grok", "-p", {
-      stdout: JSON.stringify({ text: JSON.stringify({ order: [], say, route: { kind: "none" } }) }),
-    });
+    cursorGuard(w.home);
+    chiefOfStaffReplies(w, { order: [], say: "Claude answered." });
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "What is waiting?" });
 
-    expect((await chiefOfStaff.catchUp()).map((reply) => reply.say)).toEqual([say]);
-    const grok = w.fakes.calls("grok").at(-1)!;
-    expect(grok.args).toEqual(expect.arrayContaining(["-p", "--output-format", "json", "--permission-mode", "plan"]));
-    expect(grok.args).toContain("--disallowed-tools");
-    expect(grok.args[grok.args.indexOf("--disallowed-tools") + 1]).toContain("Bash");
+    expect((await chiefOfStaff.catchUp()).map((reply) => reply.say)).toEqual(["Claude answered."]);
+    expect(w.fakes.calls("cursor-agent")).toHaveLength(0);
+    expect(w.fakes.calls("grok")).toHaveLength(0);
     expect(w.fakes.calls("codex")).toHaveLength(0);
-    expect(w.fakes.calls("claude").filter((c) => c.args.includes("-p"))).toHaveLength(0);
-
-    w.clock.advance(61_000);
-    chiefOfStaffReplies(w, { order: [], say: "Claude is back." });
-    await w.store.addOrgMessage(w.org.id, { author: "you", body: "And now?" });
-    expect((await chiefOfStaff.catchUp()).map((reply) => reply.say)).toEqual(["Claude is back."]);
-    expect(w.fakes.calls("claude").filter((c) => c.args.includes("-p")).length).toBeGreaterThan(0);
   });
+
   it("is told of the card the Slack DM showed, as context apart from your words", async () => {
     const w = await world();
     const { a } = await twoWaiting(w);

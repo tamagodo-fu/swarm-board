@@ -4,7 +4,7 @@
 // .agents/skills/swarm-board-improve/SKILL.md (label `kind=improve-agents`). One task at a time, and only when the
 // person's words are on two tasks or more since the last one.
 import { join } from "node:path";
-import { ERRAND_LABEL, PROPOSAL_LABEL } from "@swarm-board/cli";
+import { ERRAND_LABEL, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL } from "@swarm-board/cli";
 import type { Store, Task, TaskEvent } from "@swarm-board/core";
 import { jst } from "./handover-prompt.ts";
 import { EFFORT_LINE, MODEL_LINE } from "./pane-model.ts";
@@ -28,7 +28,7 @@ const MAX_CHARS = 400;
 const FIRST_LOOKBACK_MS = 14 * 24 * 3600_000;
 /** Words that say the work was not as wanted. A plain comment counts only on a task that has one of these. */
 const CORRECTIONS = new Set(["feedback", "rejected", "stopped", "approved_output", "approved_definition"]);
-const SKIPPED = [IMPROVE_LABEL, PROPOSAL_LABEL, LABELS.review, ERRAND_LABEL];
+const SKIPPED = [IMPROVE_LABEL, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL, LABELS.review, ERRAND_LABEL];
 
 const DEFINITION = {
   outcome: "本人の指摘が繰り返さないように、原因になった agent の skill かプロンプトが直り、使われている。直すものが無ければ、その根拠が分かる。",

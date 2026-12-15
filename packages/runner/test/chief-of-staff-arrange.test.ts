@@ -132,3 +132,20 @@ describe("the Chief of Staff arranges the Inbox (arrangeInbox)", () => {
     expect(call.args.at(-1)).toContain("新しい並べ方の規則");
   });
 });
+
+describe("a review waiting more than 72 h", () => {
+  it("is shown first whatever order the Chief of Staff keeps", async () => {
+    const w = await world();
+    const old = await w.todo({ title: "古い納品" });
+    await w.store.claimTask(old.id, { agent: "claude-code" });
+    await w.store.submitForReview(old.id, "claude-code", { output: { body: "done" } });
+    const fresh = await w.store.createTask(w.org.id, { title: "新しい定義", definition: DEF, priority: 1 });
+    replies(w, [fresh.identifier, old.identifier]);
+    await chiefOfStaffFor(w).run({ kind: "event" });
+    expect(await shown(w)).toEqual([fresh.identifier, old.identifier]);
+
+    w.clock.advance(73 * 3600_000);
+
+    expect(await shown(w)).toEqual([old.identifier, fresh.identifier]);
+  });
+});

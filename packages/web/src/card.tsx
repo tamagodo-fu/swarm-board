@@ -45,7 +45,6 @@ export function CardBody({ t, menu }: { t: Task; menu?: ReactNode }) {
       <HStack gap={1} wrap="wrap">
         {initiative ? <Token size="sm" label={`◎ ${initiative.name}`} /> : <Token size="sm" color="gray" label="No Initiative" />}
         {t.delegate || t.lease ? <Token size="sm" color={AGENT_COLOR[agentOf(t)] ?? "default"} label={agentOf(t)} /> : null}
-        {t.labels.includes("chore-bundle") ? <Token size="sm" color="yellow" label={`雑務の束 · ${t.children.length} 件`} {...({ "data-testid": "bundle" } as object)} /> : null}
         {menu ? <><StackItem size="fill" />{menu}</> : null}
       </HStack>
     </VStack>

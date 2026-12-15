@@ -1,6 +1,6 @@
 ---
 name: swarm-board-setup
-description: swarm-board を clone した後の導入を最後まで手伝う。前提の確認、最初の Org の作成(sb init)、sb を PATH に通す、server と runner の起動と動作確認、agent 用の skill の配置、Codex・Grok の hook、常駐(launchd・systemd)までを順に進める。「セットアップして」「インストールして」「動かない」「起動できない」と言われた時に使う。
+description: swarm-board を clone した後の導入を最後まで手伝う。前提の確認、最初の Org の作成(sb init)、sb を PATH に通す、server と runner の起動と動作確認、agent 用の skill の配置、Codex・Grok・Cursor の hook、常駐(launchd・systemd)までを順に進める。「セットアップして」「インストールして」「動かない」「起動できない」と言われた時に使う。
 ---
 
 # swarm-board のセットアップ
@@ -9,7 +9,7 @@ description: swarm-board を clone した後の導入を最後まで手伝う。
 
 ## 守ること
 
-- シェルの設定ファイル(`~/.zshrc` など)、`~/.claude`、`~/.agents`、`~/.codex`、`~/.grok`、`~/Library/LaunchAgents` に書く前に、書く内容を見せて本人の了承を取る。
+- シェルの設定ファイル(`~/.zshrc` など)、`~/.claude`、`~/.agents`、`~/.codex`、`~/.grok`、`~/.cursor`、`~/.copilot`、`~/Library/LaunchAgents` に書く前に、書く内容を見せて本人の了承を取る。
 - `ANTHROPIC_API_KEY` を設定させない。Claude Code はサブスクリプションのログインで使う。キーがあると runner は agent を起動しない。
 - 値(Org のキー、社内ドメイン、置き場所)は本人に聞く。推測で埋めない。
 - 以下で `<repo>` はこのリポジトリの絶対パス(`git rev-parse --show-toplevel`)。
@@ -22,7 +22,7 @@ pnpm --version
 herdr --version
 claude --version
 printenv ANTHROPIC_API_KEY   # 何も出ないこと
-command -v codex grok gh     # 任意
+command -v codex cursor-agent gh     # 任意
 ```
 
 足りないものは、導入の方法を示して本人に入れてもらう。
@@ -46,7 +46,7 @@ cd <repo> && pnpm install
 
 1. Org のキー(英大文字で始まる 10 文字まで。タスクの番号は `KEY-1` の形になる)
 2. 表示名
-3. 使う agent(手順 1 で見つかった `claude-code`・`codex`・`grok` から)
+3. 使う agent(手順 1 で見つかった `claude-code`・`codex`・`grok`・`cursor-carbon`・`cursor-neon`・`copilot-carbon`・`copilot-neon` から)
 4. 社内のメールドメイン(agent が「社外の人が関わるか」を判断するのに使う。空なら本人のメールのドメイン)
 5. リポジトリを置くフォルダ(タスクの project と同じ名前のフォルダを、ここから探す。既定 `~/src`)
 
@@ -136,13 +136,34 @@ node packages/runner/bin/sb-runner.ts --org ACME
 3. http://127.0.0.1:4517 の Inbox に定義の下書きが届いたら、進める。runner が herdr に新しい tab を開き、Claude Code が作業を始めることを確かめる。
 4. output が Inbox に届いたら、承認か FB を返す。
 
-## 5. 使う人だけ: Codex と Grok の hook
+## 5. 使う人だけ: Codex・Cursor(Grok を含む)・Copilot の hook
 
-Codex や Grok を agent に使う時は、外への書き込みを止める guard の hook を登録する。Claude Code は runner が自動で登録するので要らない。
+Codex・Cursor・Grok・Copilot を agent に使う時は、外への書き込みを止める guard の hook を登録する。Claude Code は runner が自動で登録するので要らない。
 
-- `agents/codex/hooks.json` と `agents/grok/hooks.json` の `__NODE__` を `command -v node` の絶対パスに、`__SWARM_BOARD_REPO__` を `<repo>` に置き換える。
+- `agents/codex/hooks.json`・`agents/grok/hooks.json`・`agents/cursor/hooks.json`・`agents/copilot/hooks.json` の `__NODE__` を `command -v node` の絶対パスに、`__SWARM_BOARD_REPO__` を `<repo>` に置き換える。
 - Codex: 置き換えた内容を `~/.codex/hooks.json` の `hooks` に足す(既存の hook は消さない)。
-- Grok: 置き換えたファイルを `~/.grok/hooks/swarm-board.json` に置く。
+- 手で `grok` の CLI を使う人だけ: 置き換えた `agents/grok/hooks.json` を `~/.grok/hooks/swarm-board.json` に置く。runner は `grok` の CLI を起動しない。
+- Cursor: 置き換えた内容を `~/.cursor/hooks.json` の `hooks` に足す(`version` は 1、既存の hook は消さない)。この hook が無い間、runner は Cursor の実行先を起動しない。
+- Copilot: 置き換えたファイルを `~/.copilot/hooks/swarm-board.json` に置く。runner は次のどれかに当たると Copilot の実行先を起動しない: この hook が無いか `timeoutSec` が 3600 未満、`~/.copilot/settings.json` か作業 folder の repo の設定(`.github/copilot/settings*.json`・`.claude/settings*.json`)が `disableAllHooks` か `disabledHooks` で hook を止めている、これらが読めない。
+
+Cursor の CLI(`cursor-agent`)で動く実行先は `grok`・`cursor-carbon`・`cursor-neon` の 3 つで、使うモデルは `packages/cli/src/launch.ts` の `CURSOR_MODELS` にある。
+
+- 事前に `cursor-agent login` を済ませ、`cursor-agent models` にモデルが出ることを確かめる。所属する組織がそのモデルを認めているかは、本人が確かめる。
+- `cursor-carbon` と `cursor-neon` を起動するのは、タスクの担当(delegate)に名前を指定した時と、`tools.json` の `runner.agents` に足した時だけ。`grok` は既定の順番と、利用上限の代役にも入る。
+- Cursor の CLI には X(Twitter)を検索するツールが無い。`WebFetch` と `WebSearch` は hook を通らず、Cursor の許可設定だけが判定する。
+- 新しい folder(タスクごとの worktree を含む)では、pane に「この workspace を信頼するか」の確認が出るので、本人が答える。
+- runner は `--force` を付けない。shell や MCP の実行は、hook とは別に Cursor の許可設定が判定し、許可に無いものは pane で本人に尋ねる。
+- 前の回の session は再開せず、毎回新しい session で始める。
+
+Copilot の CLI(`copilot`)で動く実行先は `copilot-carbon` と `copilot-neon` の 2 つで、使うモデルは `packages/cli/src/launch.ts` の `COPILOT_MODELS` にある。
+
+- 事前に `copilot login` で使うアカウントにサインインする。pane では token の環境変数と `COPILOT_HOME` を外し、保存されたサインインと `~/.copilot` を使う。所属する組織がそのモデルと使い方を認めているか、利用量の扱い(AI クレジット)は、本人が確かめる。
+- 起動するのは、タスクの担当(delegate)に名前を指定した時と、`tools.json` の `runner.agents` に足した時だけ。
+- 新しい folder(タスクごとの worktree を含む)では、pane に folder を信頼するかの確認が出るので、本人が答える。
+- runner は `--allow-all` を付けない。shell・ファイルの変更・MCP の実行は、hook とは別に Copilot の許可が判定し、許可に無いものは pane で本人に尋ねる。
+- Copilot の CLI は、hook が時間切れになると、また hook の出力が JSON でないと、呼び出しを実行する。guard は時間切れの前に自分から止める。`timeoutSec` は変えない。
+- guard が中身を調べられない組み込みツール(動いている shell への入力、workflow、schedule など)は拒否する。
+- hook の挙動は CLI の版で変わりうるので、runner は `--no-auto-update` を付ける。版を上げた時は、拒否した呼び出しが実行されないことを確かめ直す。
 
 ## 6. 使う人だけ: 常駐させる(macOS)
 

@@ -237,7 +237,7 @@ function Body({ t }: { t: Task }) {
 
 /** For tasks that do not wait on you: tell the agent something, stop it, archive. */
 function Instruct({ t, scope }: { t: Task; scope: string }) {
-  const draft = useInstructionDraft("instruct", scope);
+  const draft = useInstructionDraft(scope);
   const say = () => {
     const body = draft.value.trim();
     if (!body) return toast("指示を書いてください");

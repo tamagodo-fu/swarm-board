@@ -8,6 +8,7 @@ import { backupCommands } from "./backup-commands.ts";
 import * as reports from "./reports.ts";
 import { initiativeCommands } from "./initiative-commands.ts";
 import * as judgment from "./judgment.ts";
+import { adoptRules } from "./rule-proposals.ts";
 import { orgSkillExtra } from "./skills.ts";
 import { defaultStateDir } from "./artifacts.ts";
 import { resolve } from "node:path";
@@ -209,9 +210,9 @@ const agentCommands: Record<string, Command> = {
   },
   submit: {
     usage:
-      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT [--send-kind slack-internal|slack-external|email-internal|email-external|github|other] | --sent] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission)",
+      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT [--send-kind slack-internal|slack-external|email-internal|email-external|github|other] | --sent | --done] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission; --done: a chore found done or finished within the chore rules is Done without review)",
     // --effect is still parsed so it is refused with the reason, not as an unknown option.
-    options: { agent: one, body: one, to: one, send: one, "send-kind": one, sent: flag, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
+    options: { agent: one, body: one, to: one, send: one, "send-kind": one, sent: flag, done: flag, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
     run: async (a) => {
       if (list(a, "effect")) throw new SwarmBoardError("validation", ops.NO_EFFECTS);
       const raw = str(a, "body");
@@ -224,6 +225,7 @@ const agentCommands: Record<string, Command> = {
       const t = await ops.submit(a.ctx, need(a, 0, "task"), agentOf(a), {
         output: body === undefined ? null : { body, ...(to ? { to } : {}), ...(send ? { send } : {}), ...(kind ? { sendKind: ops.sendKind(kind) } : {}) },
         sent: a.values.sent === true,
+        done: a.values.done === true,
         premises: list(a, "premise"),
         note: str(a, "note"),
       }, { artifacts: list(a, "artifact"), stateDir: defaultStateDir(a.io.env), claims: claimsOf(a) });
@@ -410,6 +412,15 @@ const reportCommands: Record<string, Command> = {
       const warning = a.io.env.SWARM_BOARD_ORGS_DIR ? null : "SWARM_BOARD_ORGS_DIR is not set: the org's additions cannot be seen";
       const text = [...(warning ? [`warning: ${warning}`] : []), extra ? `# ${name} の Org での追記 (${extra.file})\n${extra.body}\n` : `${name}: この Org の追記は無い\n`].join("\n");
       return { value: { name, file: extra?.file ?? null, body: extra?.body ?? null, warning }, text };
+    },
+  },
+  "rules adopt": {
+    usage: "<proposal id> [--only 1,3] [--json]   (adds the decision rules of a proposal the person went ahead with; --only: those numbers)",
+    options: { only: one },
+    run: async (a) => {
+      const only = str(a, "only")?.split(",").map(Number);
+      const added = await adoptRules(a.ctx, defaultStateDir(a.io.env), need(a, 0, "proposal id"), only);
+      return { value: added, text: added.map((h) => `added [${h.project}] ${h.text}\n`).join("") };
     },
   },
   "judgment apply": {

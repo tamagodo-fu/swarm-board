@@ -1,3 +1,4 @@
+import { waitForWake } from "@swarm-board/cli";
 import { describe, expect, it } from "vitest";
 import { actionIds, button, ME, setup, STRANGER, working } from "./support.ts";
 
@@ -9,6 +10,15 @@ const said = (text: string, user = ME) => ({ user, text, ts: `9${++n}.000` });
 const lastPost = (slack: Awaited<ReturnType<typeof setup>>["slack"]) => slack.posted.at(-1)!;
 
 describe("a text in the DM goes to the Chief of Staff", () => {
+  it("wakes the runner, so the Chief of Staff (or its quick answer) does not wait for the runner's next look", async () => {
+    const { inbox, stateDir } = await setup();
+    const woken = waitForWake(stateDir, 5_000);
+
+    await inbox.handleMessage(said("EX-1 はどうなってる?"));
+
+    expect(await woken).toBe(true);
+  });
+
   it("with a card shown, hands over the words with the card as context and leaves the task alone", async () => {
     const { inbox, slack, store, org, triage } = await setup();
     await triage("Aさんへの返信");

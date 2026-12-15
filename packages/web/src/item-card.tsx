@@ -36,6 +36,7 @@ export function CardTitle({ t }: { t: Task }) {
 function ask(i: InboxItem): string {
   const t = i.task;
   const ag = agentOf(t);
+  if (i.stale) return `納品前レビューが 72 時間を超えました · 進めるか、止めるか${t.output?.send ? (t.sendsOnApproval === false ? "(進めても送りません)" : "(進めると下の送信をします)") : ""}`;
   if (i.kind === "review") {
     if (!t.output) return "output はありません。このまま完了にしてよいか";
     if (t.output.send) return `${ag} の output ができました · ${t.sendsOnApproval === false ? "承認しても送りません。下の送信は自分でします" : "承認すると agent が下の送信をします"}`;
@@ -91,6 +92,7 @@ export function ItemCard({ i, inChat = false }: { i: InboxItem; inChat?: boolean
           t={t}
           withLater
           isDocked
+          isStale={i.stale}
           keys={i === keyedItem()}
           end={<Button variant="ghost" size="sm" label="経緯を開く" onClick={() => void openInBoard(t.id)} />}
         />

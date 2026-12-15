@@ -233,7 +233,7 @@ function Waiting() {
       <ChatMessageBubble variant="ghost">
         <HStack gap={2} vAlign="center">
           <Spinner size="sm" />
-          <Text color="secondary">Chief of Staff が調べています…(DB を見るので数十秒かかります)</Text>
+          <Text color="secondary">Chief of Staff が調べています…(簡単な質問は数秒、それ以外は数十秒かかります)</Text>
         </HStack>
       </ChatMessageBubble>
     </ChatMessage>
@@ -311,7 +311,7 @@ function Conversation() {
           </VStack>
         </LayoutContent>
       }
-      footer={<LayoutFooter hasDivider><Compose key={S.inboxTurn} scope={S.inboxTurn} /></LayoutFooter>}
+      footer={<LayoutFooter hasDivider><Compose key={S.org?.id} orgId={S.org?.id ?? null} /></LayoutFooter>}
     />
   );
 }

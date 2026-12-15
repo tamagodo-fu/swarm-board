@@ -36,7 +36,7 @@ Google Calendar の list_events で、本人と参加者全員が空いている
 
 ### 4. 全員が空いている枠がある場合
 
-予定の作成は、実行のゲートで本人の承認を取ります。ツールを直接呼ぶと、swarm-board がその内容のまま本人に承認を求めます。拒否されたら、その内容は実行しません。Slack の返信は下書き(slack_send_message_draft)までにし、本人が確認して自分の名で送ります。
+予定の作成は、実行のゲートで本人の承認を取ります。ツールを直接呼ぶと、swarm-board がその内容のまま本人に承認を求めます。拒否されたら、その内容は実行しません。Slack の返信は下書き(slack_send_message_draft)にしてレビューに出し、承認の前には送りません(swarm-board-work の「Slack は下書きをレビューに出す」)。
 
 1. いちばん早い枠に予定を作ります(create_event)。題は「<用件>(<依頼者の名前> / {{PERSON_NAME}})」、参加者は全員、Google Meet を付けます。説明欄に「日程調整 agent が作成。元の依頼: <Slack のリンク>」と書きます。
 2. 作成できたら、依頼のスレッドへの返信を下書きに保存します(slack_send_message_draft、thread_ts を付ける)。

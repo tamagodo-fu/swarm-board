@@ -81,6 +81,35 @@ describe("triage gate: just-do or define", () => {
     expect(await bodies(w, t.id)).toMatch(/メール.*define/);
   });
 
+  it("keeps a chore that came from mail in Triage too: the person sees it once before an agent acts on it", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, {
+      title: "共有ドライブへのアクセス権リクエストに対応",
+      description: "🔍 検知元: Gmail / 2026-11-22\n🔗 source: https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJ654321",
+      attachments: [{ url: "https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJ654321", title: "Gmail" }],
+    });
+    judges(w, "アクセス権リクエスト", { size: "batch", batchKind: "共有の承認" });
+
+    await triageFor(w);
+
+    expect((await w.store.getTask(t.id))!).toMatchObject({ state: { name: "Triage" }, labels: ["chore:共有の承認"] });
+    expect(await bodies(w, t.id)).toMatch(/メール.*define/);
+  });
+
+  it("does not skip the person for a chore they took back to Triage", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, { title: "戻される承認", attachments: SOURCE });
+    judges(w, "戻される承認", { size: "batch", batchKind: "申請の承認" });
+    await triageFor(w);
+    expect((await w.store.getTask(t.id))!.state.name).toBe("Todo");
+
+    await w.store.undo(w.org.id);
+    await w.store.act(t.id, "reject", { comment: "これは自分でやる" });
+    await triageFor(w);
+
+    expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
+  });
+
   it("does not skip the person for a task they took back to Triage (undo), even when judged just-do again", async () => {
     const w = await world();
     const t = await w.store.createTask(w.org.id, { title: "取り消される雑務", attachments: SOURCE });

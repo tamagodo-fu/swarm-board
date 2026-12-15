@@ -1,0 +1,27 @@
+name: ci
+
+# The same command as on your machine: pnpm check (no company or personal values, isolated tests, types, tests).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: pnpm check
+        env:
+          # one regex a line: the company and person names that must not be published (scripts/check-private.ts)
+          SWARM_BOARD_PRIVATE_WORDS: ${{ secrets.SWARM_BOARD_PRIVATE_WORDS }}
+        run: pnpm check

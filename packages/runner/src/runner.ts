@@ -14,7 +14,9 @@ import { claudeWorkersHeld, heldUntil } from "./model-limits.ts";
 import { choosePaneModel, launchedLine, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
 import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from "./pane-watch.ts";
 import { paneCommand, splitSecrets } from "./pane-secrets.ts";
-import { DEFAULT_AGENTS, launchFor } from "./profiles.ts";
+import { copilotGuardProblem, copilotHooked } from "./copilot-guard.ts";
+import { cursorGuardInstalled } from "./cursor-guard.ts";
+import { COPILOT_MODELS, CURSOR_MODELS, DEFAULT_AGENTS, launchFor } from "./profiles.ts";
 import { isSplitParent } from "./shape.ts";
 import { createPaneTalk } from "./pane-talk.ts";
 import { recordRunOutputs } from "./run-outputs.ts";
@@ -228,10 +230,13 @@ export function createRunner(opts: RunnerOptions) {
     !!task.project &&
     (opts.projects?.[task.project]?.worktree ?? task.project === (opts.systemProject ?? REPO_NAME));
 
-  /** The task's delegate, else the least busy agent in the default order. */
-  function pickAgent(task: Task, counts: Map<string, number>): string {
+  /** The task's delegate, else the least busy agent in the default order. Without the guard hook the order leaves out
+   * the Cursor and Copilot executors: a claim would put one's name on the task, and every later start would fail the same way.
+   * Null: no executor is left. */
+  function pickAgent(task: Task, counts: Map<string, number>): string | null {
     if (task.delegate && !opts.only?.includes(task.delegate)) return task.delegate;
-    return [...agents].sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0]!;
+    const usable = agents.filter((a) => (!(a in CURSOR_MODELS) || cursorGuardInstalled(home)) && (!(a in COPILOT_MODELS) || copilotHooked(home)));
+    return usable.sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0] ?? null;
   }
 
   /** Variables every pane of the org gets: the org, the ledger, the state dir and a PATH with sb. */
@@ -267,7 +272,6 @@ export function createRunner(opts: RunnerOptions) {
     try {
       const opened = await ensureChiefOfStaffTab(herdr, { workspace: ws, org, stateDir: opts.stateDir, env, vars: orgVars(org), projectRoots: opts.projectRoots, fallback });
       if (opened?.provider === "codex") alert("chief of staff: Claude Code reached its usage limit, switched chat to Codex");
-      if (opened?.provider === "grok") alert("chief of staff: Claude Code and Codex reached their usage limits, switched chat to Grok");
     } catch (err) {
       alert(`could not open the Chief of Staff's tab: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -296,6 +300,9 @@ export function createRunner(opts: RunnerOptions) {
     let place: HerdrPlace | null = null;
     const varsFile = join(opts.stateDir, "launch", `${claim.run.id}.vars.sh`);
     try {
+      if (agent in CURSOR_MODELS && !cursorGuardInstalled(home)) {
+        throw new Error(`${agent}: the guard hook is not in ~/.cursor/hooks.json (see swarm-board-setup), so nothing would hold its sends`);
+      }
       const vars: Record<string, string> = { ...orgVars(org), SWARM_BOARD_TASK: task.id, SWARM_BOARD_RUN: claim.run.id, SWARM_BOARD_AGENT: agent };
       if (opts.slackAutoSend) vars.SWARM_BOARD_SLACK_AUTO_SEND = "1";
       if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
@@ -306,6 +313,9 @@ export function createRunner(opts: RunnerOptions) {
       writeRunVars(opts.stateDir, claim.run.id, open, secret);
       await closeEarlierTabs(herdr, opts.stateDir, task, alert);
       const worktree = usesWorktree(task) ? await ensureWorktree(env, opts.stateDir, dir, task) : undefined;
+      // The folder's own settings count too, so this waits for the worktree.
+      const unheld = agent in COPILOT_MODELS ? copilotGuardProblem(home, worktree?.path ?? dir) : null;
+      if (unheld) throw new Error(`${agent}: ${unheld} (see swarm-board-setup), so nothing would hold its sends`);
       place = await openTab(task, worktree?.path ?? dir, open);
       rememberTab(opts.stateDir, { tab: place.tab, taskId: task.id, runId: claim.run.id });
       const events = await store.listEvents(task.id);
@@ -397,7 +407,7 @@ export function createRunner(opts: RunnerOptions) {
   function limitStandIn(preferred: string, held: boolean, intake: boolean): "codex" | "grok" | null {
     if (!held || preferred !== "claude-code" || intake || opts.codexOnClaudeLimit !== true) return null;
     if (!heldUntil(opts.stateDir, "codex", now())) return "codex";
-    if (!heldUntil(opts.stateDir, "grok", now())) return "grok";
+    if (cursorGuardInstalled(home) && !heldUntil(opts.stateDir, "grok", now())) return "grok";
     return null;
   }
 
@@ -477,6 +487,10 @@ export function createRunner(opts: RunnerOptions) {
         continue;
       }
       const preferred = intake && !task.delegate ? "claude-code" : pickAgent(task, counts);
+      if (!preferred) {
+        report.skipped.push({ task: task.identifier, reason: "launch_failed" });
+        continue;
+      }
       const model = await modelFor(task, preferred);
       const standIn = limitStandIn(preferred, model === "held", intake);
       if (model === "held" && !standIn) {

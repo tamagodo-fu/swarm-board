@@ -51,6 +51,8 @@ export function runGuard(
     const child = spawn(process.execPath, [BIN, ...args], {
       env: {
         PATH: process.env.PATH ?? "",
+        // the test's HOME (test-isolation.ts); without it the guard reads the account's real one
+        HOME: process.env.HOME ?? "",
         SWARM_BOARD_DB: board.dbPath,
         SWARM_BOARD_TASK: board.taskId,
         SWARM_BOARD_RUN: board.runId,

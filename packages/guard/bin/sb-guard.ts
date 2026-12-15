@@ -1,11 +1,15 @@
 #!/usr/bin/env node
-// Hook entry for Claude Code / Codex / Grok: `sb-guard <claude|codex|grok>` reads the hook JSON on stdin.
+// Hook entry for Claude Code / Codex / Grok / Cursor / Copilot: `sb-guard <claude|codex|grok|cursor|copilot>` reads the hook JSON on stdin.
 // Env: SWARM_BOARD_DB (or SWARM_BOARD_DATABASE_URL), SWARM_BOARD_TASK, SWARM_BOARD_RUN, SWARM_BOARD_AGENT, HERDR_PANE_ID.
+import { fromCopilot, toCopilot, unreadTool } from "../src/copilot.ts";
+import { fromCursor, toCursor } from "../src/cursor.ts";
 import { watchDismissal } from "../src/dismissed.ts";
 import { boardAddress, installedFiles, openStoreFromEnv } from "../src/env.ts";
-import { deny, handleHook, selfApprovalRefusal, type HookInput } from "../src/hook.ts";
+import { deny, handleHook, selfApprovalRefusal, type HookInput, type HookOutput } from "../src/hook.ts";
 
-const AGENT_OF: Record<string, string> = { claude: "claude-code", codex: "codex", grok: "grok" };
+const AGENT_OF: Record<string, string> = { claude: "claude-code", codex: "codex", grok: "grok", cursor: "cursor", copilot: "copilot" };
+/** The Copilot CLI runs the call when its hook times out (agents/copilot/hooks.json: 3600 s), so block before that. */
+const COPILOT_HARD_MS = 3_550_000;
 
 async function readStdin(): Promise<string> {
   let s = "";
@@ -17,16 +21,38 @@ async function main(): Promise<number> {
   const dialect = process.argv[2] ?? "claude";
   const env = process.env;
   const taskId = env.SWARM_BOARD_TASK;
+  const cursor = dialect === "cursor";
+  const copilot = dialect === "copilot";
+  if (copilot) {
+    setTimeout(() => {
+      process.stderr.write("sb-guard: out of the hook's time\n");
+      process.exit(2);
+    }, Number(env.SWARM_BOARD_GUARD_HARD_MS || COPILOT_HARD_MS)).unref();
+  }
+  const reply = (event: string, out: HookOutput) => {
+    const answer = cursor ? toCursor(event, out) : dialect === "copilot" ? toCopilot(out) : out;
+    if (answer) process.stdout.write(JSON.stringify(answer));
+  };
   // Outside a swarm-board run there is nothing to guard: let the agent's own flow decide.
-  if (!taskId && !env.SWARM_BOARD_AGENT) return 0;
-  const input = JSON.parse(await readStdin()) as HookInput;
+  if (!taskId && !env.SWARM_BOARD_AGENT) {
+    reply("PreToolUse", null);
+    return 0;
+  }
+  const raw: unknown = JSON.parse(await readStdin());
+  const input = cursor ? fromCursor(raw) : copilot ? fromCopilot(raw as HookInput) : (raw as HookInput);
+  // By the CLI's own name: the translated name of an MCP tool may have no hyphen.
+  const unread = copilot && input.hook_event_name === "PreToolUse" ? unreadTool(raw as HookInput) : null;
+  if (unread) {
+    reply(input.hook_event_name, deny(input, unread));
+    return 0;
+  }
   const board = boardAddress(env);
   // Before the ledger is opened: the person may answer the pane's dialog while it opens.
   const dismissed = taskId && dialect === "claude" && input.hook_event_name === "PermissionRequest" ? watchDismissal() : undefined;
   if (!taskId) {
     // An agent's pane without a task: there is nothing to ask on, but it still may not take the person's place.
     const refused = input.hook_event_name === "PreToolUse" || input.hook_event_name === "PermissionRequest" ? selfApprovalRefusal(input, board, installedFiles(env)) : null;
-    if (refused) process.stdout.write(JSON.stringify(deny(input, refused.reason)));
+    reply(input.hook_event_name, refused ? deny(input, refused.reason) : null);
     return 0;
   }
   const store = await openStoreFromEnv(env);
@@ -50,7 +76,7 @@ async function main(): Promise<number> {
       slackAutoSend: env.SWARM_BOARD_SLACK_AUTO_SEND === "1",
       slackPrefix: env.SWARM_BOARD_SLACK_PREFIX || undefined,
     });
-    if (out) process.stdout.write(JSON.stringify(out));
+    reply(input.hook_event_name, out);
     return 0;
   } finally {
     await store.close();
@@ -61,7 +87,7 @@ main().then(
   (code) => process.exit(code),
   (err: unknown) => {
     process.stderr.write(`sb-guard: ${err instanceof Error ? err.message : String(err)}\n`);
-    // Exit 2 = blocking error for PreToolUse in Claude Code / Codex: fail closed.
+    // Exit 2 = blocking error for PreToolUse in Claude Code / Codex / Cursor / Copilot: fail closed.
     process.exit(2);
   },
 );

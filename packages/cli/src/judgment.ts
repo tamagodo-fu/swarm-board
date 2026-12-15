@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SwarmBoardError } from "@swarm-board/core";
-import { getTask, resolveOrg, type OpsContext } from "./ops.ts";
+import { approvedTask } from "./approved.ts";
+import { resolveOrg, type OpsContext } from "./ops.ts";
 
 /** The shipped template folder (`sb` and the runner run from the repository). */
 export const DEFAULT_JUDGMENT_DIR = join(import.meta.dirname, "..", "..", "..", "agents", "judgment");
@@ -159,14 +160,7 @@ export async function applyProposal(ctx: OpsContext, stateDir: string, id: strin
   const p = loadProposals(stateDir, org.key).find((x) => x.id === id);
   if (!p) throw new SwarmBoardError("not_found", `no judgment proposal ${id}`);
   if (p.status !== "open") throw new SwarmBoardError("invalid_transition", `proposal ${id} is ${p.status}`);
-  const task = await getTask(ctx, p.task);
-  const events = await ctx.store.listEvents(task.id);
-  // The person's latest decision that was not undone must be a go, and the task must still stand on it.
-  const undone = new Set(events.flatMap((e) => (e.type === "undo" && e.undoesEventId ? [e.undoesEventId] : [])));
-  const decisions = events.filter((e) => e.actor.kind === "human" && !undone.has(e.id) && ["approved_definition", "rejected", "archived", "restored"].includes(e.type));
-  if (decisions.at(-1)?.type !== "approved_definition" || task.state.name === "Canceled" || task.state.name === "Triage") {
-    throw new SwarmBoardError("invalid_transition", `the person has not approved ${task.identifier}`);
-  }
+  await approvedTask(ctx, p.task);
   const dir = resolve(to ?? p.dir);
   if (dir === resolve(p.template)) throw new SwarmBoardError("validation", `${dir} is the shipped template; it is never written`);
   const current = readOrgSkillFiles(p.template, dir);

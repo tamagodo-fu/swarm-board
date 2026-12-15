@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "command": "if [ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ]; then cat >/dev/null; else exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts copilot; fi",
+        "timeoutSec": 3600
+      }
+    ],
+    "PostToolUse": [
+      {
+        "type": "command",
+        "command": "if [ -z \"$SWARM_BOARD_TASK$SWARM_BOARD_AGENT\" ]; then cat >/dev/null; else exec __NODE__ __SWARM_BOARD_REPO__/packages/guard/bin/sb-guard.ts copilot; fi",
+        "timeoutSec": 15
+      }
+    ]
+  }
+}

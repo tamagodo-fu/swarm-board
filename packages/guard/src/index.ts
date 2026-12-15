@@ -7,6 +7,7 @@ export {
   isHumanHandled,
   markHumanHandled,
   readSlackSends,
+  slackSendText,
   DEFAULT_SLACK_PREFIX,
   type HumanHandled,
   type SlackSend,

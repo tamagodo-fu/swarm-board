@@ -45,6 +45,15 @@ describe("answer key: what the person's handling says triage should have judged"
     expect(c!.input.task).toMatchObject({ initiative: null, definition: null, priority: 0 });
   });
 
+  it("a chore triage ran at once was judged a batch", async () => {
+    const w = await world();
+    const t = await judged(w, "共有リクエスト", { size: "batch", batchKind: "共有の承認" });
+
+    const [c] = await cases(w, t.id);
+
+    expect(c!.triage).toMatchObject({ size: "batch", route: "just-do" });
+  });
+
   it("the person's new priority and Initiative are the answer", async () => {
     const w = await world();
     await withInitiative(w);

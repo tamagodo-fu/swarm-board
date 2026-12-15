@@ -29,11 +29,13 @@ export function writeChiefOfStaffOrder(stateDir: string, orgKey: string, state: 
   renameSync(`${path}.tmp`, path);
 }
 
-/** `items` (in the ledger's order) in `order`: what it does not name follows, and put-off items stay last. */
+/** `items` (in the ledger's order) in `order`: what it does not name follows, put-off items stay last, and reviews
+ * left waiting more than 72 h stay first, as the ledger has them, whatever the order says. */
 export function inOrder(items: InboxItem[], order: string[]): InboxItem[] {
   const at = new Map(order.map((id, i) => [id, i]));
   const rank = (i: InboxItem) => at.get(i.task.identifier) ?? order.length;
-  return [...items.filter((i) => !i.snoozed).sort((a, b) => rank(a) - rank(b)), ...items.filter((i) => i.snoozed)];
+  const waiting = items.filter((i) => !i.snoozed && !i.stale).sort((a, b) => rank(a) - rank(b));
+  return [...items.filter((i) => i.stale), ...waiting, ...items.filter((i) => i.snoozed)];
 }
 
 /** The Inbox as the person sees it. */

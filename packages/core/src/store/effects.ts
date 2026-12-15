@@ -3,7 +3,7 @@ import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { contentHash } from "../hash.ts";
 import type { Effect, GrantCheck } from "../types.ts";
-import { appendEvent, type Ctx, SYSTEM, toJson, update } from "./context.ts";
+import { agentActor, appendEvent, type Ctx, SYSTEM, toJson, update } from "./context.ts";
 import { mustTask } from "./load.ts";
 import { toEffect, toGrant } from "./rows.ts";
 import { setState } from "./transition.ts";
@@ -18,19 +18,46 @@ export function effectApi(ctx: Ctx) {
     return r ? toEffect(r) : fail("not_found", `effect ${id}`);
   }
 
+  async function grantCheck(tx: Sql, taskId: string, scope: string, content: unknown): Promise<GrantCheck> {
+    const t = await mustTask(ctx, tx, taskId);
+    const grants = (await tx.all<R>("SELECT * FROM grants WHERE task_id = ? AND scope = ? ORDER BY created_at DESC", [t.id, scope])).map(toGrant);
+    const hash = contentHash(content);
+    const now = ctx.now();
+    const same = grants.filter((g) => g.contentHash === hash);
+    const valid = same.find((g) => !g.revokedAt && g.expiresAt > now);
+    if (valid) return { ok: true, grant: valid };
+    if (same.some((g) => !g.revokedAt)) return { ok: false, reason: "expired" };
+    if (same.length) return { ok: false, reason: "revoked" };
+    if (grants.length) return { ok: false, reason: "content_changed" };
+    return { ok: false, reason: "no_grant" };
+  }
+
   return {
     async checkGrant(taskId: string, scope: string, content: unknown): Promise<GrantCheck> {
-      const t = await db.transaction((tx) => mustTask(ctx, tx, taskId));
-      const grants = (await db.all<R>("SELECT * FROM grants WHERE task_id = ? AND scope = ? ORDER BY created_at DESC", [t.id, scope])).map(toGrant);
-      const hash = contentHash(content);
-      const now = ctx.now();
-      const same = grants.filter((g) => g.contentHash === hash);
-      const valid = same.find((g) => !g.revokedAt && g.expiresAt > now);
-      if (valid) return { ok: true, grant: valid };
-      if (same.some((g) => !g.revokedAt)) return { ok: false, reason: "expired" };
-      if (same.length) return { ok: false, reason: "revoked" };
-      if (grants.length) return { ok: false, reason: "content_changed" };
-      return { ok: false, reason: "no_grant" };
+      return db.transaction((tx) => grantCheck(tx, taskId, scope, content));
+    },
+    async usePermission(taskId: string, content: unknown, use: { agent: string; askId?: string; runId?: string | null }): Promise<GrantCheck> {
+      return db.transaction(async (tx) => {
+        const check = await grantCheck(tx, taskId, "permission", content);
+        if (!check.ok) return check;
+        const t = await mustTask(ctx, tx, taskId);
+        const data = { grantId: check.grant.id, ...(use.askId ? { askId: use.askId } : {}), ...(use.runId ? { runId: use.runId } : {}) };
+        await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "permission_used", actor: agentActor(use.agent), data });
+        return check;
+      });
+    },
+    async useSendPermission(taskId: string, use: { agent: string; runId?: string | null }): Promise<boolean> {
+      return db.transaction(async (tx) => {
+        const t = await mustTask(ctx, tx, taskId);
+        if (!t.sendPermitted) return false;
+        const check = await grantCheck(tx, taskId, "output", t.output);
+        if (!check.ok) return false;
+        const used = await tx.all<R>("SELECT data FROM events WHERE task_id = ? AND type = 'permission_used'", [t.id]);
+        if (used.some((e) => JSON.parse(e.data).grantId === check.grant.id)) return false;
+        const data = { grantId: check.grant.id, ...(use.runId ? { runId: use.runId } : {}) };
+        await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "permission_used", actor: agentActor(use.agent), data });
+        return true;
+      });
     },
     async listGrants(taskId: string) {
       const t = await db.transaction((tx) => mustTask(ctx, tx, taskId));

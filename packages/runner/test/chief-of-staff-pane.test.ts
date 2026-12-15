@@ -92,7 +92,8 @@ describe("the Chief of Staff's tab is open: it answers the Inbox and Slack", () 
 
     await chiefOfStaff(w).onLedgerChange();
 
-    const calls = w.fakes.calls("claude").filter((c) => c.args.includes("-p"));
+    // The quick answer saw it first, before handing it to the chat; the ledger change's run does not.
+    const calls = w.fakes.calls("claude").filter((c) => c.args.includes("-p") && !c.args.includes("claude-haiku-5-5"));
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.filter((c) => c.args.at(-1)!.includes("これは pane が答える"))).toEqual([]);
   });

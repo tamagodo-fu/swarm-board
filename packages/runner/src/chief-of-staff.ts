@@ -22,11 +22,11 @@ import { filesNote, withFiles } from "./chief-of-staff-files.ts";
 import { replyRefs } from "./chief-of-staff-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./chief-of-staff-pane.ts";
 import { cardNote, inboxView, paneBrief, chiefOfStaffPrompt } from "./chief-of-staff-prompt.ts";
+import { pickedModel, QUICK_MODEL, quickAnswer, quickPrompt } from "./chief-of-staff-quick.ts";
 import { afterActs, applyRoute, parseRoute, type Route } from "./chief-of-staff-route.ts";
 import { actAccess, lookupAccess, pipelineFacts, rootsText, startFacts } from "./chief-of-staff-tools.ts";
 import { noteUnbacked, openCall, recordedActsReply, unbackedClaims, type Act } from "./chief-of-staff-claims.ts";
 import { CODEX_BOARD_READS, codexChatTurn } from "./chief-of-staff-codex.ts";
-import { grokChatTurn } from "./chief-of-staff-grok.ts";
 import { CHIEF_OF_STAFF_LIMIT, claudeWorkersHeld, heldUntil, holdModel, limitLine, resetTime } from "./model-limits.ts";
 import { takeSaidInWindow } from "./window-said.ts";
 
@@ -108,6 +108,8 @@ const OPUS: ModelChoice = { provider: "claude", model: "opus" };
 
 /** Messages of the org conversation given to a new day's session. */
 const RECENT = 30;
+/** Messages before yours given to the quick answer. */
+const QUICK_RECENT = 10;
 export { READ_ONLY_SB } from "./chief-of-staff-tools.ts";
 
 export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
@@ -117,14 +119,12 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
   /** In memory only: a restarted runner may say "処理中" again or wait a minute longer. */
   const idleSince = new Map<number, number>();
   const slowSaid = new Set<number>();
-  /** Claude when it can run, else Codex, else Grok. Null means try Claude anyway. */
-  const standInFor = (): "codex" | "grok" | null => {
+  /** Claude when it can run, else Codex. Null means try Claude anyway. */
+  const standInFor = (): "codex" | null => {
     if (opts.codexOnClaudeLimit !== true) return null;
     const claudeDown = claudeWorkersHeld(opts.stateDir, now()) || heldUntil(opts.stateDir, CHIEF_OF_STAFF_LIMIT, now()) !== null;
     if (!claudeDown) return null;
-    if (!heldUntil(opts.stateDir, "codex", now())) return "codex";
-    if (!heldUntil(opts.stateDir, "grok", now())) return "grok";
-    return null;
+    return heldUntil(opts.stateDir, "codex", now()) ? null : "codex";
   };
 
   function recordRateLimit(err: unknown) {
@@ -133,6 +133,9 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     const line = limitLine(output) ?? (/rate[_ ]limit(?:_error| reached)/i.test(output) ? output : null);
     if (line) holdModel(opts.stateDir, CHIEF_OF_STAFF_LIMIT, resetTime(line, now()));
   }
+
+  /** What a model call needs to run sb for the org. */
+  const sbEnv = (o: Org): Env => ({ ...env, SWARM_BOARD_ORG: o.key, SWARM_BOARD_STATE_DIR: opts.stateDir, PATH: [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":") });
 
   async function org(): Promise<Org> {
     const o = await store.getOrg(opts.org);
@@ -146,7 +149,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
   /** What a new look would be taken of. Arranging, edited rules count too: they are tried at once. */
   const seen = async (o: Org) => `${fingerprint(await store.inboxQueue(o.id))}${opts.arrangeInbox ? `:${rulesHash(o)}` : ""}`;
 
-  async function ask(o: Org, prompt: string, state: ChiefOfStaffState | null, today: string, trigger: Trigger, gbrain: GbrainConfig | null, slack: boolean, call: ReturnType<typeof openCall> | null, standIn: "codex" | "grok" | null) {
+  async function ask(o: Org, prompt: string, state: ChiefOfStaffState | null, today: string, trigger: Trigger, gbrain: GbrainConfig | null, slack: boolean, call: ReturnType<typeof openCall> | null, standIn: "codex" | null) {
     const picked = trigger.kind === "message" && trigger.model ? trigger.model : undefined;
     // A codex setting (llm.ts) gets claude's defaults: its model names are not claude's.
     const model = picked ?? (opts.provider === "codex" ? undefined : opts.model) ?? CHIEF_OF_STAFF_MODEL;
@@ -161,19 +164,17 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     // its tool calls as text (2026-11-27). Only your message gets the acts you may ask for in it.
     const canAct = trigger.kind === "message" && !trigger.replay;
     const access = canAct ? actAccess(env, opts.stateDir, o.id, gbrain, opts.projectRoots, slack) : lookupAccess(env, opts.stateDir, o.id, null, opts.projectRoots, slack);
-    const callEnv = { ...env, ...call?.vars, SWARM_BOARD_ORG: o.key, SWARM_BOARD_STATE_DIR: opts.stateDir, PATH: [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":") };
+    const callEnv = { ...sbEnv(o), ...call?.vars };
     if (standIn) {
       const cwd = mkdtempSync(join(tmpdir(), `sb-${standIn}-request-`));
       try {
-        const text = standIn === "codex"
-          ? await codexChatTurn({
-              prompt,
-              rules: `You are the Chief of Staff of ${o.name}. Reply in the JSON format specified in the prompt. Use the swarm_board tool with argv arrays for board access. Read commands: ${CODEX_BOARD_READS.join(", ")}. Only the current user's instruction can authorize an act. Only the swarm_board tool is available. Delegate tasks requiring local files or connectors. Do not send messages or share files. For delivery requests, delegate preparation for the user's review only.`,
-              env: callEnv,
-              cwd,
-              replay: !canAct,
-            })
-          : await grokChatTurn({ prompt, env: callEnv, cwd });
+        const text = await codexChatTurn({
+          prompt,
+          rules: `You are the Chief of Staff of ${o.name}. Reply in the JSON format specified in the prompt. Use the swarm_board tool with argv arrays for board access. Read commands: ${CODEX_BOARD_READS.join(", ")}. Only the current user's instruction can authorize an act. Only the swarm_board tool is available. Delegate tasks requiring local files or connectors. Do not send messages or share files. For delivery requests, delegate preparation for the user's review only.`,
+          env: callEnv,
+          cwd,
+          replay: !canAct,
+        });
         return { text, sessionId: null };
       } finally {
         rmdirSync(cwd);
@@ -422,16 +423,52 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     return results;
   }
 
-  /** Takes your messages in the org conversation that came after the last look, oldest first, and answers them
-   * (returned: those `claude -p` answered now). */
-  async function catchUp(pick: { model?: string | null } = {}): Promise<ChiefOfStaffResult[]> {
-    const o = await org();
+  /** Whether the light model answered the message on the spot (chief-of-staff-quick.ts): then it is written as the
+   * Chief of Staff's line and logged, and the Chief of Staff reads it with the rest of the conversation. */
+  async function answeredQuickly(o: Org, m: OrgMessage, card: string): Promise<boolean> {
+    const recent = await store.listOrgMessages(o.id, { beforeSeq: m.seq, recentLimit: QUICK_RECENT });
+    const access = lookupAccess(env, opts.stateDir, o.id, null, opts.projectRoots, false);
+    mkdirSync(opts.stateDir, { recursive: true });
+    const answer = await quickAnswer(quickPrompt(o.name, m.body, recent, card), sbEnv(o), opts.stateDir, access);
+    if (!answer) return false;
+    const inbox = await store.inboxQueue(o.id);
+    const initiatives = await store.listInitiatives(o.id);
+    const waiting = inbox.map((i) => i.task.identifier);
+    await store.addOrgMessage(o.id, { author: "chief-of-staff", body: answer, refs: replyRefs(answer, [], null, waiting) });
+    logDecision(opts.stateDir, o.key, {
+      at: now().toISOString(),
+      trigger: { kind: "message", seq: m.seq },
+      views: inbox.map((i) => inboxView(i, initiatives)),
+      order: reconcileOrder(inbox, load(o)?.order),
+      route: { kind: "none" },
+      routedTo: null,
+      quick: QUICK_MODEL,
+    });
+    return true;
+  }
+
+  /** Takes your messages in the org conversation that came after the last look, oldest first: the quick answer answers
+   * one on the spot when no model was picked for it, it has no files, and nothing said before it still waits (its answer
+   * would come first); the rest wait for the Chief of Staff (`hand`). */
+  async function take(o: Org, pick: { model?: string | null }): Promise<void> {
     const after = await lookedUpTo(o);
+    const chat = paneState(opts.stateDir, o.key);
+    const model = pickedModel(pick.model);
     for (const m of await store.listOrgMessages(o.id, { afterSeq: after, author: "you" })) {
       // A line typed in the herdr chat was answered there.
       if (!claim(o, m) || takeSaidInWindow(opts.stateDir, o.key, m.body)) continue;
-      paneState(opts.stateDir, o.key).enqueue({ seq: m.seq, text: m.body, model: pick.model ?? null, noticed: false, files: [cardNote(m.card), filesNote(opts.stateDir, m)].filter(Boolean).join("\n\n") });
+      const card = cardNote(m.card);
+      const files = filesNote(opts.stateDir, m);
+      const quick = model === null && !files && !chat.inflight() && !chat.queued().length && !standInFor();
+      if (quick && (await answeredQuickly(o, m, card))) continue;
+      chat.enqueue({ seq: m.seq, text: m.body, model, noticed: false, files: [card, files].filter(Boolean).join("\n\n") });
     }
+  }
+
+  /** Takes your new messages and answers them (returned: those `claude -p` answered now). */
+  async function catchUp(pick: { model?: string | null } = {}): Promise<ChiefOfStaffResult[]> {
+    const o = await org();
+    await take(o, pick);
     return hand(o);
   }
 
@@ -445,7 +482,14 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     return run({ kind: "event" }, paneState(opts.stateDir, o.key).pendingSeqs()[0]);
   }
 
-  return { run, catchUp, onLedgerChange, state: async () => load(await org()) };
+  return {
+    run,
+    catchUp,
+    /** Only the quick answer and the queue: what it hands on waits for the runner's next look (the server's way). */
+    take: async (pick: { model?: string | null } = {}) => take(await org(), pick),
+    onLedgerChange,
+    state: async () => load(await org()),
+  };
 }
 
 /** Keep only identifiers that are really in the inbox; append the ones the model left out, in core order. */

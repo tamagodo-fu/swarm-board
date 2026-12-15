@@ -26,7 +26,7 @@ const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,AskUserQuestion";
  * applies these Edit rules to shell commands too (checked with the real one). */
 const PROTECTED = [
   ".git", "**/.git", "**/.git/**",
-  ...[".claude/**", ".codex/**", ".grok/**", ".vscode/**", ".husky/**", ".githooks/**", ".mcp.json", ".envrc"].flatMap((p) => [p, `**/${p}`]),
+  ...[".claude/**", ".codex/**", ".grok/**", ".cursor/**", ".copilot/**", ".github/copilot/**", ".github/hooks/**", ".vscode/**", ".husky/**", ".githooks/**", ".mcp.json", ".envrc"].flatMap((p) => [p, `**/${p}`]),
   "**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md",
 ];
 /** A host name with a real top-level domain: no IP address, no loopback name, no port, no bare `*`. */

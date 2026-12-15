@@ -11,12 +11,12 @@ const call = (hook_event_name: string, extra: Record<string, unknown> = {}) => (
   cwd: "/tmp",
   permission_mode: "auto",
   hook_event_name,
-  tool_name: "mcp__claude_ai_Slack__slack_send_message",
+  tool_name: "mcp__claude_ai_Slack__slack_schedule_message",
   tool_input: SEND,
   ...extra,
 });
 const output = (stdout: string) => (stdout ? JSON.parse(stdout).hookSpecificOutput : null);
-const env = (board: Board) => ({ PATH: process.env.PATH ?? "", SWARM_BOARD_DB: board.dbPath, SWARM_BOARD_TASK: board.taskId, SWARM_BOARD_RUN: board.runId, SWARM_BOARD_GUARD_POLL_MS: "50" });
+const env = (board: Board) => ({ PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", SWARM_BOARD_DB: board.dbPath, SWARM_BOARD_TASK: board.taskId, SWARM_BOARD_RUN: board.runId, SWARM_BOARD_GUARD_POLL_MS: "50" });
 const askOf = async (board: Board, id: string) => (await board.store.getAsk(id))!;
 
 describe("PreToolUse of a send in a Claude Code pane", () => {

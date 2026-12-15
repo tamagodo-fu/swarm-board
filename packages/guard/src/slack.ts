@@ -7,8 +7,8 @@ import { join } from "node:path";
 
 /**
  * With tools.json `slack.autoSend: true`, every Slack message an agent sends opens with one line (`slack.prefix`,
- * else this one), so the reader knows it is not the person typing. By default every send needs the person's
- * permission, and a draft must not carry the line (the person sends it).
+ * else this one), so the reader knows it is not the person typing. By default a message goes out only after the
+ * person approved it in review, and a draft must not carry the line (the person may send it themselves).
  */
 export const DEFAULT_SLACK_PREFIX = "AIアシスタントによる代理の連絡です";
 
@@ -26,8 +26,10 @@ export interface SlackMessage {
 
 /** The Slack message a tool call carries, or null when it is not one. */
 export function slackMessage(toolName: string | undefined, input: Record<string, unknown> | undefined): SlackMessage | null {
-  const [, server = "", op = ""] = (toolName ?? "").split("__");
-  if (!/slack/i.test(server) || !MESSAGE_OPS.has(op)) return null;
+  // Codex's app tools are named mcp__codex_apps__slack__<op>: the server is everything between the ends.
+  const parts = (toolName ?? "").split("__");
+  const op = parts.at(-1)!;
+  if (!/slack/i.test(parts.slice(1, -1).join("__")) || !MESSAGE_OPS.has(op)) return null;
   const str = (x: unknown) => (typeof x === "string" ? x : "");
   return {
     op,
@@ -36,6 +38,24 @@ export function slackMessage(toolName: string | undefined, input: Record<string,
     text: str(input?.message ?? input?.text),
     draft: op === "slack_send_message_draft",
   };
+}
+
+/**
+ * How an `sb submit --send` names one Slack message: the person approves these words, and only they go out.
+ * `connect`: the channel is shared with other companies, and the person is told so in what they approve.
+ */
+export const slackSendText = (m: Pick<SlackMessage, "channel" | "threadTs" | "text">, connect = false) =>
+  `Slack channel_id=${m.channel}${m.threadTs ? ` thread_ts=${m.threadTs}` : ""}${connect ? " (Slack Connect: 社外の人がいる)" : ""}\n\n${m.text}`;
+
+/**
+ * Whether the call posts nothing but what `slackSendText` shows: any other argument (reply_broadcast, blocks) would
+ * change what goes out, a second spelling of the channel or the text may be the one the tool reads, and a value that
+ * is not a string may be read by the tool in a way this text does not show.
+ */
+export function showsWholeCall(input: Record<string, unknown>): boolean {
+  const twice = (a: string, b: string) => a in input && b in input;
+  const known = ["channel_id", "channel", "thread_ts", "message", "text"];
+  return !twice("channel_id", "channel") && !twice("message", "text") && Object.entries(input).every(([k, v]) => (known.includes(k) ? v == null || typeof v === "string" : !v));
 }
 
 export const hasPrefix = (text: string, prefix: string) => text.trimStart().startsWith(prefix);

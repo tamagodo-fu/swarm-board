@@ -24,7 +24,7 @@ describe("the person's name comes from intake.person", () => {
     w.fakes.reply("claude", "-p", { stdout: JSON.stringify({ type: "result", result: '{"objection": false, "reason": "ok"}' }) });
 
     await createReplyHandler({ store: w.store, env: w.fakes.env, stateDir, person: PERSON })([
-      { url: "https://example.slack.com/archives/D9/p1795586200000200", channel: "D9", ts: "1795586200.000200", threadTs: null, text: "了解です" },
+      { url: "https://example.slack.com/archives/D9/p1795586200000200", channel: "D9", ts: "1795586200.000200", threadTs: null, text: "了解です", user: "USATO" },
     ]);
 
     expect(w.fakes.calls("claude")[0]!.args.at(-1)).toContain("架空花子 / 架空 / はなこ");

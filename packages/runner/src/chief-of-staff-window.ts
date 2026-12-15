@@ -43,7 +43,6 @@ const MAX_LINE = 1000;
 
 const HOOK_BIN = fileURLToPath(new URL("../bin/sb-chief-of-staff-hook.ts", import.meta.url));
 const CODEX_CHAT_BIN = fileURLToPath(new URL("../bin/sb-chief-of-staff-codex.ts", import.meta.url));
-const GROK_CHAT_BIN = fileURLToPath(new URL("../bin/sb-chief-of-staff-grok.ts", import.meta.url));
 
 /** The final step stays the human's (as the guard rules for agents): the chat never pushes, publishes, deploys or deletes. */
 const DENY = ["Bash(rm *)", "Bash(git push *)", "Bash(npm publish *)", "Bash(pnpm publish *)", "Bash(vercel *)", "Bash(gcloud *)", "Bash(firebase *)"];
@@ -408,16 +407,14 @@ interface ChatTab {
   tab: string;
   pane: string;
   sessionId: string;
-  provider?: "codex" | "grok";
+  provider?: "codex";
   /** When the Claude Code hold that opened this fallback chat ends. Absent on chats opened before it was recorded. */
   until?: string;
   handoff?: { replay: number | null };
 }
 
-function pickStandIn(stateDir: string, now: Date): "codex" | "grok" | null {
-  if (!heldUntil(stateDir, "codex", now)) return "codex";
-  if (!heldUntil(stateDir, "grok", now)) return "grok";
-  return null;
+function pickStandIn(stateDir: string, now: Date): "codex" | null {
+  return heldUntil(stateDir, "codex", now) ? null : "codex";
 }
 
 interface ChatFallback {
@@ -509,11 +506,11 @@ export async function ensureChiefOfStaffTab(
     // never opened
   }
   let handoff = o.fallback ? before?.handoff : undefined;
-  let standIn: "codex" | "grok" | null = null;
+  let standIn: "codex" | null = null;
   let replaceClaude = false;
   let limitUntil = before?.until;
   if (before) {
-    const marker = before.provider === "grok" ? GROK_CHAT_BIN : before.provider === "codex" ? CODEX_CHAT_BIN : chatSettingsPath(o.stateDir, o.org.key);
+    const marker = before.provider ? CODEX_CHAT_BIN : chatSettingsPath(o.stateDir, o.org.key);
     const running = await chatRunsIn(herdr, before.pane, marker);
     if (running && before.provider && o.fallback) {
       const now = o.fallback.now;
@@ -522,12 +519,6 @@ export async function ensureChiefOfStaffTab(
       if (Number.isFinite(untilMs) && untilMs <= now.getTime()) {
         replaceClaude = true;
         handoff = undefined;
-      } else if (before.provider === "grok" && Number.isFinite(untilMs) && !heldUntil(o.stateDir, "codex", now)) {
-        standIn = "codex";
-        handoff = { replay: null };
-      } else if (before.provider === "codex" && Number.isFinite(untilMs) && heldUntil(o.stateDir, "codex", now) && !heldUntil(o.stateDir, "grok", now)) {
-        standIn = "grok";
-        handoff = { replay: null };
       } else {
         if (before.handoff) saveTab({ ...before, handoff: undefined });
         return null;
@@ -583,7 +574,7 @@ export async function ensureChiefOfStaffTab(
   const provider = replaceClaude ? null : standIn ?? (handoff ? (before?.provider ?? "codex") : null);
   const launch = provider ? {
     sessionId: randomUUID(),
-    command: `${orgs}${CALL_ENV}=${shq(callDir(o.stateDir, o.org.key))} ${[process.execPath, provider === "grok" ? GROK_CHAT_BIN : CODEX_CHAT_BIN, ...(handoff && handoff.replay !== null ? [String(handoff.replay)] : [])].map(shq).join(" ")}`,
+    command: `${orgs}${CALL_ENV}=${shq(callDir(o.stateDir, o.org.key))} ${[process.execPath, CODEX_CHAT_BIN, ...(handoff && handoff.replay !== null ? [String(handoff.replay)] : [])].map(shq).join(" ")}`,
   } : chiefOfStaffChatLaunch(o);
   const opened: ChatTab = { tab: place.tab, pane: place.pane, sessionId: launch.sessionId, ...(provider ? { provider, ...(limitUntil ? { until: limitUntil } : {}) } : {}) };
   saveTab({ ...opened, ...(provider && handoff ? { handoff } : {}) });

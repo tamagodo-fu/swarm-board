@@ -11,7 +11,7 @@ import { createHerdr } from "../src/herdr.ts";
 import { chatTabPath, paneState } from "../src/chief-of-staff-pane.ts";
 import { holdModel } from "../src/model-limits.ts";
 import { onWindowPrompt, onWindowStop, chiefOfStaffHookCommand } from "../src/chief-of-staff-window.ts";
-import { mkProject, valuesOf, world, type World } from "./support.ts";
+import { cursorGuard, mkProject, valuesOf, world, type World } from "./support.ts";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
@@ -123,8 +123,9 @@ describe("the Chief of Staff's tab runs a Claude Code chat", () => {
     expect(paneState(stateDir(w), "EX").session()).toBeNull();
   });
 
-  it("opens the chat on Grok when Codex is limited too, then returns it to Claude", async () => {
+  it("leaves the chat on Claude when Codex is limited too", async () => {
     const w = await world();
+    cursorGuard(w.home);
     mkProject(w.home, "src", "legal-app");
     await w.todo();
     holdModel(stateDir(w), "codex", new Date(w.clock.now.getTime() + 48 * 3_600_000));
@@ -142,17 +143,8 @@ describe("the Chief of Staff's tab runs a Claude Code chat", () => {
 
     await runner.tick();
 
-    const grokTab = JSON.parse(readFileSync(chatTabPath(stateDir(w), "EX"), "utf8")) as { pane: string; provider?: string; until?: string };
-    expect(grokTab.provider).toBe("grok");
-    expect(w.fakes.calls("herdr").some((c) => c.args.at(-1)?.includes("EX-grok.sh"))).toBe(true);
-    const grokBin = fileURLToPath(new URL("../bin/sb-chief-of-staff-grok.ts", import.meta.url));
-    w.fakes.setProcess(grokTab.pane, [process.execPath, grokBin]);
-
-    w.clock.advance(24 * 3_600_000);
-    await runner.tick();
-
-    expect(chats(w).length).toBeGreaterThan(1);
     expect(JSON.parse(readFileSync(chatTabPath(stateDir(w), "EX"), "utf8")).provider).toBeUndefined();
+    expect(chats(w)).toHaveLength(1);
   });
 
   it("checks a large active transcript for rate limits without reading its history", async () => {

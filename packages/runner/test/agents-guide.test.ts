@@ -14,4 +14,7 @@ describe(".agents/skills/swarm-board-work: one guide, for every agent kind", () 
   it("names the acceptance prefixes triage writes, so the agent can find its lines", () => {
     for (const prefix of Object.values(PREFIX)) expect(read()).toContain(prefix.trim());
   });
+  it("tells the agent to give a document for a human decision one purpose, with the conclusion and the decision asked for first", () => {
+    expect(read()).toMatch(/判断を求める資料は、1 つの資料に 1 つの用途/);
+  });
 });

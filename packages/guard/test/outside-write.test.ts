@@ -10,7 +10,7 @@ function preToolUse(tool_name: string, tool_input: Record<string, unknown>) {
 }
 
 const PR_CREATE = preToolUse("Bash", { command: "gh pr create --title fix --body done" });
-const SLACK_POST = preToolUse("mcp__claude_ai_Slack__slack_send_message", { channel: "C1", text: "hello" });
+const SLACK_POST = preToolUse("mcp__claude_ai_Slack__slack_schedule_message", { channel: "C1", text: "hello" });
 const CUA = "mcp__cua_repl__js";
 const SLACK_UPLOAD_URL = "mcp__codex_apps__slack__slack_get_file_upload_url";
 const SLACK_COMPLETE_UPLOAD = "mcp__codex_apps__slack__slack_complete_file_upload";
