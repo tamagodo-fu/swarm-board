@@ -71,8 +71,9 @@ interface Verdict {
   shape: Shape;
   /** The project folder for a task that has none (null: none, or it has one). */
   project: string | null;
-  /** The gate: "just-do" skips the person's approval. Anything unclear is "define". */
-  route: "just-do" | "define";
+  /** The gate: "just-do" skips the person's approval. Anything unclear is "define". "explore" waits for the person like
+   * "define", and the task is labelled so its agent shows a first draft early and lets the goal settle from the feedback. */
+  route: "just-do" | "define" | "explore";
   routeReason: string;
 }
 
@@ -85,7 +86,7 @@ function parseVerdict(text: string, needsDefinition: boolean, initiativeKeys: re
   const definition = parseDefinition(r.definition);
   if (needsDefinition && !definition) throw new Error("no usable definition in the reply");
   const routeReason = typeof r.routeReason === "string" ? cut(r.routeReason.split("\n")[0]!, MAX.reason) : "";
-  return { definition, priority: p, reason, shape: parseShape(r, initiativeKeys), project: typeof r.project === "string" && projects.includes(r.project) ? r.project : null, route: r.route === "just-do" && routeReason ? "just-do" : "define", routeReason };
+  return { definition, priority: p, reason, shape: parseShape(r, initiativeKeys), project: typeof r.project === "string" && projects.includes(r.project) ? r.project : null, route: (r.route === "just-do" || r.route === "explore") && routeReason ? r.route : "define", routeReason };
 }
 
 /** The gate's own Triage → Todo moves are logged with this opening (it also marks "already skipped once"). */
@@ -109,6 +110,9 @@ function heldBack(task: Task, events: TaskEvent[]): string | null {
   return null;
 }
 
+/** The label of a task whose goal settles while it is being made (procedure: .agents/skills/swarm-board-explore). */
+export const EXPLORE_LABEL = "kind=explore";
+
 export function createTriage(opts: TriageOptions) {
   const { store } = opts;
   const now = opts.now ?? (() => new Date());
@@ -121,6 +125,7 @@ export function createTriage(opts: TriageOptions) {
     return o;
   }
   const orgId = async () => (await org()).id;
+  const settledFromExplore = async (task: Task) => !!task.parentId && !!(await store.getTask(task.parentId))?.labels.includes(EXPLORE_LABEL);
 
   /** Null when the task changed while the model was thinking (the next tick looks again). */
   async function judge(task: Task, pass: Pass = {}): Promise<Judged | null> {
@@ -160,6 +165,8 @@ export function createTriage(opts: TriageOptions) {
     if (dryRun) return judged;
     const definition = needsDefinition ? v.definition : task.definition;
     const add = chore && !task.labels.includes(choreLabel(shape.batchKind!)) ? [choreLabel(shape.batchKind!)] : [];
+    // The task an explore settled into is built as defined: it does not explore again.
+    if (!chore && v.route === "explore" && !task.labels.includes(EXPLORE_LABEL) && !(await settledFromExplore(task))) add.push(EXPLORE_LABEL);
     await store.updateTask(
       task.id,
       {
@@ -175,6 +182,7 @@ export function createTriage(opts: TriageOptions) {
       `重要度: ${LABEL[priority]} — ${v.reason}${capped ? `(Initiative なしで、期限も迫らず社外・役員も待っていないので ${LABEL[v.priority]} ではなく Medium)` : ""}`,
       initiative ? `Initiative: ${initiative}` : "Initiative なし(雑務)",
       ...(v.project ? [`Project: ${v.project}`] : []),
+      ...(add.includes(EXPLORE_LABEL) ? [`ルート: explore(作りながらゴールを固める) — ${v.routeReason}`] : []),
     ];
     for (const line of paneLines(shape)) await store.comment(task.id, line, TRIAGE);
     const park = !!toBacklog && task.state.name !== "Backlog" && !putBackByPerson(await store.listEvents(task.id));

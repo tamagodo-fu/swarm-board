@@ -139,4 +139,29 @@ describe("triage gate: just-do or define", () => {
 
     expect((await w.store.getTask(t.id))!.state.name).toBe("Triage");
   });
+
+  it("waits for the person on an explore task like define, labels it kind=explore and says why", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, { title: "来期の組織の方針を考える", attachments: SOURCE });
+    judges(w, "組織の方針", { route: "explore", routeReason: "本人がまだ論点を決めていない" });
+
+    await triageFor(w);
+
+    const after = (await w.store.getTask(t.id))!;
+    expect(after.state.name).toBe("Triage");
+    expect(after.labels).toContain("kind=explore");
+    expect(await bodies(w, t.id)).toMatch(/explore.*本人がまだ論点を決めていない/);
+    expect((await w.store.inboxQueue(w.org.id)).map((i) => i.task.id)).toEqual([t.id]);
+  });
+
+  it("does not label the task an explore settled into (a child of a kind=explore task) as explore again", async () => {
+    const w = await world();
+    const parent = await w.store.createTask(w.org.id, { title: "方針の探索", labels: ["kind=explore"], attachments: SOURCE });
+    const child = await w.store.createTask(w.org.id, { title: "固まった方針の資料を作る", parentId: parent.id, attachments: SOURCE });
+    judges(w, "固まった方針", { route: "explore", routeReason: "論点が多い" });
+
+    await triageFor(w);
+
+    expect((await w.store.getTask(child.id))!.labels).not.toContain("kind=explore");
+  });
 });

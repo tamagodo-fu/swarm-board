@@ -15,7 +15,7 @@ const FORMAT = `Reply with one JSON object and nothing else:
  "definition": {"outcome": "...", "startsWhen": "..." | null, "agentChecks": ["..."], "humanChecks": ["..."], "deliverableForm": "..."} | null,
  "priority": 1-4, "highBecause": "due" | "outside" | null, "work": "implementation" | "complex-doc" | "other",
  "model": "sonnet" | "opus", "effort": "low" | "medium" | "high" | "xhigh",
- "route": "just-do" | "define", "routeReason": "...",
+ "route": "just-do" | "define" | "explore", "routeReason": "...",
  "reason": "<one line in Japanese: why this priority, naming the initiative when there is one>"}`;
 
 /** The initiatives a task can still be given: not finished, and not gone from the source it was imported from. */

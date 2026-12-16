@@ -30,6 +30,13 @@ describe("kind procedures", () => {
     expect(prompt).not.toContain("{{");
   });
 
+  it("puts the explore procedure into the first prompt of a kind=explore task", async () => {
+    const prompt = await firstPrompt(await world(), ["kind=explore"]);
+    expect(prompt).toContain("作りながらゴールを固める手順");
+    expect(prompt).toContain("--parent");
+    expect(prompt).not.toContain("name: swarm-board-explore");
+  });
+
   it("puts the improvement procedure into the first prompt of a kind=improve-agents task", async () => {
     const prompt = await firstPrompt(await world(), ["kind=improve-agents"]);
     expect(prompt).toContain("skill とプロンプトを改善する手順");

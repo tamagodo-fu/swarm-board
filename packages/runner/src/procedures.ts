@@ -8,7 +8,7 @@ import { orgSkillExtra } from "@swarm-board/cli";
 import { displayName, type Person } from "./intake-sources.ts";
 
 const ROOT = new URL("../../../", import.meta.url);
-const KINDS: Record<string, string> = { "kind=schedule": ".agents/skills/swarm-board-schedule/SKILL.md", "kind=crux-review": ".agents/skills/swarm-board-crux/SKILL.md", "kind=improve-agents": ".agents/skills/swarm-board-improve/SKILL.md" };
+const KINDS: Record<string, string> = { "kind=schedule": ".agents/skills/swarm-board-schedule/SKILL.md", "kind=crux-review": ".agents/skills/swarm-board-crux/SKILL.md", "kind=improve-agents": ".agents/skills/swarm-board-improve/SKILL.md", "kind=explore": ".agents/skills/swarm-board-explore/SKILL.md" };
 const withoutFrontMatter = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^\s*<!--[\s\S]*?-->\n/, "");
 
 const CHORE = ".agents/skills/swarm-board-chore/SKILL.md";
