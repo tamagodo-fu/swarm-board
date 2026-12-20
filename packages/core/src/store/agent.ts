@@ -3,7 +3,7 @@ import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { CHORE_LABELER, isChore } from "../chores.ts";
 import { contentHash } from "../hash.ts";
-import type { AskKind, ClaimOptions, ClaimResult, Handoff, Lease, Run, RunRef, SubmitInput, Task } from "../types.ts";
+import type { AskKind, ClaimOptions, ClaimResult, Handoff, Lease, Run, RunRef, SubmitInput, Task, TaskRevision } from "../types.ts";
 import { addMs, agentActor, appendEvent, type Ctx, insert, newId, SYSTEM, toJson, update, updateTaskRow } from "./context.ts";
 import { mustTask, queryTasks } from "./load.ts";
 import { toAsk, toHandoff, toLease, toRun } from "./rows.ts";
@@ -13,7 +13,7 @@ import { setState } from "./transition.ts";
 type R = Row & Record<string, any>;
 
 /** The task's lease, if the agent holds it and the caller is the run that holds it (see `RunRef`). */
-function heldLease(t: Task, lease: Lease | null, agent: string, from: RunRef = {}): Lease {
+export function heldLease(t: Task, lease: Lease | null, agent: string, from: RunRef = {}): Lease {
   if (!lease || lease.agent !== agent) fail("lease_not_held", `${agent} does not hold a lease on ${t.identifier}`);
   const pane = t.runs.find((r) => r.id === lease!.runId)?.herdrPane;
   if (from.runId && from.runId !== lease!.runId && !(pane && pane === from.pane)) {
@@ -54,6 +54,13 @@ async function handoffsFor(tx: Sql, orgId: string, project: string | null, inclu
 const isClaimable = (t: Task) =>
   t.blockedBy.length === 0 && !t.lease && (t.state.name === "Todo" || (t.state.name === "In Progress" && !t.landing && !t.heldByHand));
 
+async function checkEventRevision(tx: Sql, task: Task, revision: TaskRevision | undefined, eventId: string): Promise<void> {
+  if (!revision) return;
+  // Our event already holds the org's sequence lock. Any earlier comments are visible and a conflict rolls back our writes.
+  const previous = await tx.get<{ seq: number }>("SELECT MAX(seq) AS seq FROM events WHERE task_id = ? AND id <> ?", [task.id, eventId]);
+  if (Number(previous?.seq) !== revision.eventSeq) fail("conflict", `${task.identifier} history changed concurrently`);
+}
+
 export function agentApi(ctx: Ctx) {
   const { db } = ctx;
   return {
@@ -69,6 +76,7 @@ export function agentApi(ctx: Ctx) {
     async claimTask(taskId: string, o: ClaimOptions): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
+        if (o.expectedRevision && t.version !== o.expectedRevision.version) fail("conflict", `${t.identifier} changed concurrently`);
         if (t.state.name !== "Todo" && t.state.name !== "In Progress") {
           fail("invalid_transition", `${t.identifier} is ${t.state.name}; only Todo (or unleased In Progress) can be claimed`);
         }
@@ -103,10 +111,12 @@ export function agentApi(ctx: Ctx) {
           released_at: null,
           release_reason: null,
         });
-        if (t.state.name === "Todo") await setState(ctx, tx, t, "In Progress", undefined, { delegate: t.delegate ?? o.defaultDelegate ?? o.agent });
+        const delegate = t.delegate ?? (o.defaultDelegate === undefined ? o.agent : o.defaultDelegate);
+        if (t.state.name === "Todo") await setState(ctx, tx, t, "In Progress", undefined, { delegate });
         else await updateTaskRow(ctx, tx, t, { held_by_hand: 0 });
         const actor = agentActor(o.agent);
-        await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "claimed", actor, data: { runId, leaseId } });
+        const eventId = await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "claimed", actor, data: { runId, leaseId } });
+        await checkEventRevision(tx, t, o.expectedRevision, eventId);
         const handoffs = await handoffsFor(tx, t.orgId, t.project);
         if (handoffs.length) {
           await appendEvent(ctx, tx, {
@@ -178,6 +188,7 @@ export function agentApi(ctx: Ctx) {
       return db.transaction(async (tx) => {
         const t = await mustTask(ctx, tx, taskId);
         const l = heldLease(t, t.lease, agent, from);
+        if (input.expectedRevision && t.version !== input.expectedRevision.version) fail("conflict", `${t.identifier} changed concurrently`);
         const now = ctx.now();
         if (input.sent) {
           const approved = await tx.get(
@@ -238,7 +249,7 @@ export function agentApi(ctx: Ctx) {
         }
         if (input.premises !== undefined) extra.premises = toJson(input.premises);
         await setState(ctx, tx, t, input.sent || input.done ? "Done" : "In Review", undefined, extra);
-        await appendEvent(ctx, tx, {
+        const eventId = await appendEvent(ctx, tx, {
           orgId: t.orgId,
           taskId: t.id,
           type: "submitted",
@@ -246,6 +257,7 @@ export function agentApi(ctx: Ctx) {
           body: input.note ?? "",
           data: { effects: (input.effects ?? []).length, ...(input.sent ? { sent: true } : {}), ...(input.done ? { done: true } : {}) },
         });
+        await checkEventRevision(tx, t, input.expectedRevision, eventId);
         return mustTask(ctx, tx, t.id);
       });
     },

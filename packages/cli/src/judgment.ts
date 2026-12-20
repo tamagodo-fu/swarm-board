@@ -1,4 +1,4 @@
-// The judgement skill's numbers and proposals (written by the runner's weekly loop under <state>/judgment/):
+// The judgement skill's numbers and proposals (written by the runner's activity-based review under <state>/judgment/):
 // `sb judgment scores` shows the latest score and the trend per judgement; `sb judgment apply` writes an approved
 // proposal into that org's folder, orgs/<key>/judgment/ (the agent of the proposal task runs it). The shipped
 // agents/judgment/ is a template: it is read, never written.
@@ -41,6 +41,11 @@ export interface SavedEval {
 }
 
 export interface Proposal {
+  evolution?: boolean;
+  appliedAt?: string;
+  previousFiles?: Record<string, string>;
+  appliedHash?: string;
+  rollbackOf?: string;
   id: string;
   org: string;
   createdAt: string;
@@ -132,6 +137,17 @@ export async function rules(ctx: OpsContext, env: Record<string, string | undefi
   });
 }
 
+export async function learning(ctx: OpsContext, stateDir: string) {
+  const { key } = await resolveOrg(ctx);
+  const file = join(stateDir, "learning", key, "activity.json");
+  const activity = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  const proposals = loadProposals(stateDir, key).filter(p => p.evolution || p.rollbackOf)
+    .map(({ id, task, status, appliedAt, rollbackOf }) => ({ id, task, status, appliedAt, rollbackOf }));
+  const followup = loadEvalsOf(stateDir, key).filter(e => e.label.startsWith("evolution-followup-"))
+    .slice(-4).map(({ at, since, until, label, scores }) => ({ at, since, until, label, scores }));
+  return { activity, proposals, followup };
+}
+
 export interface ScoreRow {
   judgment: string;
   latest: ScoreCell;
@@ -142,7 +158,7 @@ export interface ScoreRow {
 /** The skill in use (label "current"), per judgement: the latest score and every earlier one. */
 export async function scores(ctx: OpsContext, stateDir: string): Promise<{ rows: ScoreRow[]; latest: SavedEval | null }> {
   const org = await resolveOrg(ctx);
-  const evals = loadEvalsOf(stateDir, org.key).filter((e) => e.label === "current");
+  const evals = loadEvalsOf(stateDir, org.key).filter((e) => e.label === "current" || (e.label === "evolution-current" && Object.values(e.scores).some(cell => cell.n > 0)));
   const latest = evals.at(-1) ?? null;
   const rows = Object.keys(latest?.scores ?? {}).map((judgment) => ({
     judgment,
@@ -167,11 +183,21 @@ export async function applyProposal(ctx: OpsContext, stateDir: string, id: strin
   if (skillHash(current) !== p.baseHash) throw new SwarmBoardError("conflict", `the rules in ${dir} changed since the proposal was made; it is not applied`);
   const names = Object.keys(p.files);
   if (names.some((n) => !/^[a-z-]+\.md$/.test(n) || n === "README.md")) throw new SwarmBoardError("validation", `proposal ${id} names a file outside the judgement files`);
+  if (p.evolution && names.some(n => !Object.hasOwn(current, n))) {
+    throw new SwarmBoardError("validation", "evolution requires existing judgment files");
+  }
   mkdirSync(dir, { recursive: true });
   for (const [name, text] of Object.entries({ ...current, ...p.files })) {
     if (name in p.files || !existsSync(join(dir, name))) writeFileSync(join(dir, name), text);
   }
-  const applied: Proposal = { ...p, dir, status: "applied" };
+  const applied: Proposal = {
+    ...p, dir, status: "applied",
+    ...(p.evolution ? {
+      appliedAt: new Date().toISOString(),
+      previousFiles: Object.fromEntries(names.map(n => [n, current[n]!])),
+      appliedHash: skillHash({ ...current, ...p.files }),
+    } : {}),
+  };
   saveProposal(stateDir, applied);
   return applied;
 }

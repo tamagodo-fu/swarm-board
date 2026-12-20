@@ -263,10 +263,21 @@ export function createApp(opts: AppOptions): App {
     const b = await body(c);
     const to = optString(b.to, "to") ?? bad("to is required");
     const comment = optString(b.comment, "comment");
-    const moved = await store.move(t.id, to as Task["state"]["name"], { comment, send: optBool(b.send, "send") });
+    // null takes the day off; left out keeps it
+    const resumeOn = b.resumeOn === null ? null : optString(b.resumeOn, "resumeOn");
+    const after = b.resumeAfter;
+    if (after != null && !(Array.isArray(after) && after.every((x) => typeof x === "string"))) bad("resumeAfter must be a list of task ids or null");
+    const moved = await store.move(t.id, to as Task["state"]["name"], { comment, send: optBool(b.send, "send"), resumeOn, resumeAfter: after as string[] | null | undefined });
     // The move took the task from its agent: interrupt it in its pane, as 止める does.
     if (t.lease && !moved.lease) await stopPane(t);
     return c.json(await decided(moved, comment, { keepSend: moved.version !== t.version }));
+  });
+
+  app.post("/api/tasks/:id/blockers", async (c) => {
+    const t = await task(c);
+    const b = await body(c);
+    const predecessor = optString(b.predecessor, "predecessor") ?? bad("predecessor is required");
+    return c.json(optBool(b.remove, "remove") ? await store.unblock(t.id, predecessor) : await store.block(t.id, predecessor));
   });
 
   app.get("/api/orgs/:org/pulse", async (c) => {

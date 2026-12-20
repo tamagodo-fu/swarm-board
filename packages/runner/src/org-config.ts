@@ -33,7 +33,19 @@ export interface OrgConfig {
    * from main as `<checkout>.wt/<identifier>`. The default is true for `systemProject` only. */
   projects?: Record<string, { worktree?: boolean }>;
   /** `idleMinutes`: an idle pane (no submit, no ask) is nudged after this (default 20); `afterNudgeMinutes`: stopped after this more (default 20). */
-  runner?: { maxConcurrent?: number; agents?: string[]; elsewhere?: string[]; only?: string[]; idleMinutes?: number; afterNudgeMinutes?: number; codexOnClaudeLimit?: boolean };
+  runner?: {
+    maxConcurrent?: number;
+    agents?: string[];
+    elsewhere?: string[];
+    only?: string[];
+    idleMinutes?: number;
+    afterNudgeMinutes?: number;
+    codexOnClaudeLimit?: boolean;
+    /** Unqualified Ollama model name, with an optional tag. Omit to disable local text tasks. */
+    localTextModel?: string;
+    localReplyDrafts?: boolean;
+    localBrowserUrls?: string[];
+  };
   /** The Chief of Staff's model. `arrangeInbox: true`: the screen and the Slack DM show what waits on you in its order. Off by default. */
   chiefOfStaff?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback" | "arrangeInbox">;
   /** The old name of `chiefOfStaff` (its model only), still read; `chiefOfStaff` wins where both say. */
@@ -60,8 +72,8 @@ export interface OrgConfig {
   /** The weekly crux review (Monday 08:00 Japan time): an agent diagnoses the week against the org's goals and proposes
    * at most three tasks in Triage. Off by default. `project`: the repository folder that holds the org's facts. */
   cruxReview?: { enabled?: boolean; hour?: number; project?: string };
-  /** The weekly shaping review (due Wednesday 10:00 Japan time): improves the judgement rules and the agents' skills and prompts. Off by default. */
-  shapingReview?: { enabled?: boolean; model?: string; hour?: number };
+  /** Activity-driven review (legacy hour is ignored): improves the judgement rules and the agents' skills and prompts. Off by default. */
+  shapingReview?: { enabled?: boolean; evolution?: boolean; model?: string; hour?: number };
   /** Archive / reject comments with instructions become tasks (on by default). */
   commentOrders?: { enabled?: boolean; model?: string };
   /** The project (repository folder name) for tasks about swarm-board itself: system feedback and judgement-skill
@@ -71,6 +83,13 @@ export interface OrgConfig {
   intake?: Partial<Omit<SourceIntakeJob, "source" | "everyMs">> & {
     sources?: Partial<Record<SourceName, { enabled?: boolean; everyMs?: number; model?: string }>>;
   };
+}
+
+export function isLocalTextModel(value: unknown): value is string {
+  return typeof value === "string"
+    && value.trim() === value
+    && /^[a-z0-9_][a-z0-9_.-]{0,79}(?::[a-z0-9_][a-z0-9_.-]{0,79})?$/i.test(value)
+    && !/:(?:cloud|[a-z0-9_.-]*-cloud)$/i.test(value);
 }
 
 function intakesFor(cfg: OrgConfig["intake"], problems: string[]): SourceIntakeJob[] {
@@ -113,7 +132,7 @@ export function jobsFor(cfg: OrgConfig) {
     autoClose: cfg.autoClose?.enabled ? { hours: cfg.autoClose.hours, limit: cfg.autoClose.limit, model: cfg.autoClose.model } : null,
     slackIntake,
     intakes: intakesFor(cfg.intake, problems),
-    shapingReview: cfg.shapingReview?.enabled ? { model: cfg.shapingReview.model, hour: cfg.shapingReview.hour, ...(cfg.systemProject ? { project: cfg.systemProject } : {}) } : null,
+    shapingReview: cfg.shapingReview?.enabled ? { ...(cfg.shapingReview.evolution === true ? { evolution: true } : {}), model: cfg.shapingReview.model, ...(cfg.systemProject ? { project: cfg.systemProject } : {}) } : null,
     commentOrders: cfg.commentOrders?.enabled === false ? null : { systemProject: cfg.systemProject, model: cfg.commentOrders?.model },
     initiativeDrafts: cfg.initiatives?.updates?.enabled === false ? null : { model: cfg.initiatives?.updates?.model, hour: cfg.initiatives?.updates?.hour },
     decisionsProposal: cfg.decisionsProposal?.enabled ? { model: cfg.decisionsProposal.model } : null,

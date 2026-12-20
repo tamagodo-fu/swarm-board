@@ -22,6 +22,8 @@ export interface IntakeCase extends LedgerCase {
   input: { source: string; title: string; quote: string };
 }
 export interface AutoCloseCase extends LedgerCase {
+  /** True when a person explicitly took back the close. */
+  humanReversed?: boolean;
   /** The task as it was judged, and what the judgement reported reading. */
   input: { task: Task; events: TaskEvent[]; state: string; evidence: string; today: string };
 }
@@ -96,7 +98,8 @@ export async function autoCloseCases(store: Store, orgId: string, since: string,
     if (keep && (task.state.name !== "Done" || now.getTime() - Date.parse(close.createdAt) < SETTLED_MS)) return [];
     const seen: Task = { ...task, state: { name: (close.data.from as Task["state"]["name"]) ?? "Backlog", type: "backlog" } };
     const input = { task: seen, events: events.filter((e) => e.seq < close.seq), state: m[1]!, evidence: m[2]!, today: close.createdAt.slice(0, 10) };
-    return [{ id: task.identifier, keep, input, notes: words(after) }];
+    const humanReversed = movedBack || after.some((e) => human(e) && e.type === "undo" && e.undoesEventId === close.id);
+    return [{ id: task.identifier, keep, humanReversed, input, notes: words(after) }];
   });
 }
 

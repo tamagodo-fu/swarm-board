@@ -38,7 +38,7 @@ export interface Judged {
 const TRIAGE: Actor = { kind: "system", name: "triage" };
 const LABEL: Record<number, string> = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
 /** A task whose triage failed is tried again after this long. */
-const NOT_JUDGED: string[] = ["decisions-proposal", LABELS.review, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL];
+const NOT_JUDGED: string[] = ["learning-review", "decisions-proposal", LABELS.review, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL];
 const RETRY_MS = 30 * 60_000;
 const MAX = { reason: 200 };
 const RETRY_MODEL = "sonnet";

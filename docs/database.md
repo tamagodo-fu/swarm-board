@@ -38,6 +38,8 @@ erDiagram
     text parent_id FK
     int held_by_hand "人が作業中と決めた"
     text put_off_at "後回しにした時刻"
+    text resume_on "On Hold から Todo に戻す日 (YYYY-MM-DD)"
+    integer resume_after "1: 先行がすべて終わったら On Hold から Todo に戻す"
     int version "楽観ロック"
   }
   events {
@@ -122,7 +124,7 @@ erDiagram
 | `orgs` | Org。タスクの番号(`task_seq`)と経緯の通し番号(`event_seq`)の数え役も兼ねる |
 | `projects` | project(タスクを進めるリポジトリのフォルダ名) |
 | `tasks` | タスク。状態・優先度・定義・提出された output |
-| `task_relations` | タスク同士のつながり(関連・重複など) |
+| `task_relations` | タスク同士のつながり(先行 `blocks`・関連・重複) |
 | `events` | 経緯。追記だけで、書き換えない。人の操作は `undoes_event_id` で取り消しを記録する |
 | `runs` | agent の 1 回の実行(どの herdr の pane か、どのセッションか) |
 | `leases` | 実行中の確保。agent の心拍で延び、途切れると runner がタスクを戻す |

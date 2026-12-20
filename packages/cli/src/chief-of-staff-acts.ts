@@ -164,15 +164,15 @@ export const chiefOfStaffCommands: Record<string, Command> = {
   },
   "chief-of-staff move": {
     human: true,
-    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--no-send] [--json]   (any state, the human\'s decisions too: go, approve, send back, done, archive; the words need no task number: pick the task the conversation is about; approving an output with a send follows tools.json delivery; --no-send when they say not to send it. Sending against the setting is the human\'s own button on the card)',
-    options: { ...SAID, comment: { type: "string" }, "no-send": { type: "boolean" } },
+    usage: '<EX-8> <state> --said "<the human\'s words>" [--comment C] [--until YYYY-MM-DD|none] [--after EX-7,…|none] [--no-send] [--json]   (--after, with On Hold: back to Todo when those tasks are finished; --until, with On Hold: the day it goes back to Todo by itself; any state, the human\'s decisions too: go, approve, send back, done, archive; the words need no task number: pick the task the conversation is about; approving an output with a send follows tools.json delivery; --no-send when they say not to send it. Sending against the setting is the human\'s own button on the card)',
+    options: { ...SAID, comment: { type: "string" }, until: { type: "string" }, after: { type: "string" }, "no-send": { type: "boolean" } },
     run: async (a) => {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const to = ops.stateName(need(a, 1, "state"));
       const marked = markFor(words.text, t.identifier);
       const extra = ((a.values.comment as string | undefined) ?? "").trim();
-      const moved = await ops.move(a.ctx, t.identifier, to, [extra, marked].filter(Boolean).join("\n"), a.values["no-send"] === true ? false : undefined);
+      const moved = await ops.move(a.ctx, t.identifier, to, [extra, marked].filter(Boolean).join("\n"), a.values["no-send"] === true ? false : undefined, ops.untilDay(a.values.until as string | undefined), ops.afterList(a.values.after as string | undefined));
       words.log({ command: "move", task: t.identifier, from: t.state.name, to });
       return out(moved);
     },

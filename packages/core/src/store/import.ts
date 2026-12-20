@@ -27,6 +27,7 @@ function stateColumns(i: ImportTaskInput, now: string, prev: R | undefined): Rec
   };
   if (i.output !== undefined) cols.output = toJson(i.output);
   if (i.putOffAt !== undefined) cols.put_off_at = i.putOffAt;
+  if (i.state !== "Backlog") Object.assign(cols, { resume_on: null, resume_after: 0 });
   return cols;
 }
 

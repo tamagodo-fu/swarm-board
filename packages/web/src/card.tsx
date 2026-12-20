@@ -11,7 +11,7 @@ import { PriorityIcon } from "./icons.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { S } from "./store.ts";
 import { initiativesOf } from "@swarm-board/core/initiatives";
-import { agentOf, colOf, openAsk } from "./view.ts";
+import { agentOf, colOf, openAsk, resumeLabel, waitLabel } from "./view.ts";
 
 const AGENT_COLOR: Record<string, "orange" | "teal" | "purple"> = { "claude-code": "orange", claude: "orange", codex: "teal", grok: "purple" };
 
@@ -39,6 +39,8 @@ export function CardBody({ t, menu }: { t: Task; menu?: ReactNode }) {
         <Signal t={t} />
         <StackItem size="fill" />
         {t.dueDate ? <Text type="supporting" color="secondary" hasTabularNumbers>{t.dueDate.slice(5).replace("-", "/")}</Text> : null}
+        {waitLabel(t) ? <Text type="supporting" color="secondary" hasTabularNumbers>{waitLabel(t)}</Text> : null}
+        {t.resumeOn ? <Text type="supporting" color="secondary" hasTabularNumbers>{resumeLabel(t)}</Text> : null}
         <PriorityIcon priority={t.priority} />
       </HStack>
       <Text weight="medium" maxLines={2} hasTruncateTooltip={false} {...({ "data-testid": "card-title" } as object)}>{t.title}</Text>

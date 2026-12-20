@@ -5,6 +5,7 @@ import { STATE_TYPES } from "../states.ts";
 import type { Actor, RelationType, Task, TaskFilter, TaskInput, TaskPatch } from "../types.ts";
 import { type Ctx, appendEvent, newId, SYSTEM, toJson, update, updateTaskRow, YOU } from "./context.ts";
 import { tasksIn } from "../initiatives.ts";
+import { addBlocker, dropMetWait } from "./blockers.ts";
 import { loadInitiatives } from "./initiatives.ts";
 import { loadTask, mustTask, queryTasks } from "./load.ts";
 import { toAgent, toEvent, toOrg, toProject } from "./rows.ts";
@@ -208,6 +209,11 @@ export function taskApi(ctx: Ctx) {
         const b = await mustTask(ctx, tx, toTaskId);
         if (a.orgId !== b.orgId) fail("cross_org", "relations stay inside one org");
         if (a.id === b.id) fail("validation", "a task cannot relate to itself");
+        // A predecessor is recorded on the waiting task (blockers.ts).
+        if (type === "blocks") {
+          const id = await addBlocker(ctx, tx, b, a, actor);
+          return { id, type, taskId: b.id, identifier: b.identifier, direction: "outgoing" as const };
+        }
         const id = newId();
         await tx.run(
           "INSERT INTO task_relations (id, org_id, type, task_id, related_task_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -236,6 +242,7 @@ export function taskApi(ctx: Ctx) {
           actor,
           data: { relationId, type: r!.type, to: r!.related_task_id },
         });
+        if (r!.type === "blocks") await dropMetWait(ctx, tx, r!.related_task_id as string);
       });
     },
   };

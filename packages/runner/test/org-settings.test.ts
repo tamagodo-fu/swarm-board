@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readStartQueue, startLine, startStatus } from "@swarm-board/cli";
 import { chiefOfStaffOf, createRunner, createChiefOfStaff, jobsFor, type OrgConfig } from "../src/index.ts";
+import { isLocalTextModel } from "../src/org-config.ts";
 import { mkProject, world, type World } from "./support.ts";
 
 async function started(w: World, extra: Partial<Parameters<typeof createRunner>[0]> = {}) {
@@ -14,15 +15,29 @@ async function started(w: World, extra: Partial<Parameters<typeof createRunner>[
   return { report, prompt, env: (w.fakes.herdr().tabs[0]?.["env"] ?? {}) as Record<string, string> };
 }
 
+describe("runner.localTextModel", () => {
+  it.each(["example-model", "example-model:4b-q8_0", "example-model:0.1"])("accepts %s as an unqualified Ollama model name", (value) => {
+    expect(isLocalTextModel(value)).toBe(true);
+  });
+
+  it.each([
+    undefined, null, false, 42, "", " example-model", "example-model\n", "--example-model",
+    "example-model:", "models.example.com/example-model:4b", "example-model:CLOUD", "example-model:4b-cloud",
+  ])("rejects %j as a local Ollama model name", (value) => {
+    expect(isLocalTextModel(value)).toBe(false);
+  });
+});
+
 describe("jobsFor: off unless tools.json turns it on", () => {
   it("runs no auto close, shaping review or decisions proposal by default, whatever the org", () => {
     expect(jobsFor({})).toMatchObject({ autoClose: null, shapingReview: null, decisionsProposal: null });
   });
 
   it("runs each one that is enabled", () => {
+    expect(jobsFor({ shapingReview: { enabled: true, hour: 11 } }).shapingReview).not.toHaveProperty("hour");
     expect(jobsFor({ autoClose: { enabled: true, limit: 3 }, shapingReview: { enabled: true, hour: 11 }, decisionsProposal: { enabled: true, model: "opus" } })).toMatchObject({
       autoClose: { limit: 3 },
-      shapingReview: { hour: 11 },
+      shapingReview: {},
       decisionsProposal: { model: "opus" },
     });
   });

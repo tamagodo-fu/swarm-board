@@ -317,6 +317,22 @@ export async function move(t: Task, to: StateName, comment?: string): Promise<vo
   if (ok && (to === "Todo" || to === "In Progress")) logLine("done", `${t.identifier} ${t.title} — ${result}`, { task: t.id, result });
 }
 
+/** The day an On Hold task goes back to Todo; null takes it off. */
+export async function setResumeOn(t: Task, day: string | null): Promise<void> {
+  if (day === t.resumeOn) return;
+  await write(() => api.resumeOn(t.id, day), `${day ? `${day} に Todo へ戻します` : "戻す日を取り消しました"} · z で元に戻す`);
+}
+
+/** Adds (or takes off) a task this one waits for. Not undoable: the other button takes it back. */
+export async function setBlocker(t: Task, predecessor: Task, remove = false): Promise<void> {
+  await write(() => api.block(t.id, predecessor.id, remove), `${predecessor.identifier} を先行${remove ? "から外しました" : "にしました"}`);
+}
+
+/** Whether an On Hold task goes back to Todo by itself once its predecessors are finished. */
+export async function setResumeAfter(t: Task, wait: boolean): Promise<void> {
+  await write(() => api.resumeAfter(t.id, wait), `${wait ? "先行が終わったら Todo へ戻します" : "先行を待って戻す指定を取り消しました"} · z で元に戻す`);
+}
+
 /** A drop on a lane or a pick in the state menu. */
 export async function moveTo(t: Task, to: Col): Promise<void> {
   const m = checkMove(t, to);

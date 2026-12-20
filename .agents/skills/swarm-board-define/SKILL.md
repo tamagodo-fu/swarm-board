@@ -15,7 +15,7 @@ description: swarm-board のタスクの定義(何ができたら終わりかを
 sb judgment rules definition --json
 ```
 
-返った本文がこの Org の定義の規則で、triage も同じ本文を使う。毎回読み直す(週次の改善で変わる)。`warning` が出たら Org 独自の規則が見えていないので、`SWARM_BOARD_ORGS_DIR` を runner と同じ値にするよう本人に伝える。Org が複数ある DB では `--org KEY` を付ける。
+返った本文がこの Org の定義の規則で、triage も同じ本文を使う。承認済みの改善が反映されるため、毎回読み直す。`warning` が出たら Org 独自の規則が見えていないので、`SWARM_BOARD_ORGS_DIR` を runner と同じ値にするよう本人に伝える。Org が複数ある DB では `--org KEY` を付ける。
 
 本文は triage の prompt の一部として書かれている。単独で使う時は次のように読み替える。
 

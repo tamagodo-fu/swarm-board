@@ -1,6 +1,6 @@
 ---
 name: swarm-board-improve
-description: 人の指摘(FB・差し戻し・コメント)から、swarm-board の agent の skill とプロンプトを直す。runner が週に 1 回立てる `kind=improve-agents` のタスクを進める時や、「指摘を skill に反映して」「agent のプロンプトをログから改善して」と言われた時に使う。
+description: 人の指摘(FB・差し戻し・コメント)から、swarm-board の agent の skill とプロンプトを直す。runner が複数のタスクへの指摘をもとに立てる `kind=improve-agents` のタスクを進める時や、「指摘を skill に反映して」「agent のプロンプトをログから改善して」と言われた時に使う。
 ---
 
 # skill とプロンプトを改善する手順(kind=improve-agents)
@@ -25,7 +25,7 @@ description: 人の指摘(FB・差し戻し・コメント)から、swarm-board 
 | 文では防げず、コードで防ぐべき | 該当のコード |
 | ある skill の手順のうち、この Org だけの決まり(本人の好み、社内の資料の場所、固有名詞) | Org のフォルダの `skills/<skill の名前>/SKILL.md`(公開の手順への追記。場所はタスクの説明) |
 | skill によらない、この Org 全体の決まり | Org のフォルダの `instructions.md`(場所はタスクの説明) |
-| triage・振り分け・並べ順の判断 | 直さない。`agents/judgment/` の週次の採点が扱う |
+| triage・振り分け・並べ順の判断 | `agents/judgment/` の規則の採点で扱う |
 | 1 回限りの事情、既に直っている | 直さない |
 
 - 直すのは、同じ原因が 2 件以上ある指摘か、1 件でも手順の誤りがはっきりしているものです。該当が無ければ何も変えず、その根拠を提出します。

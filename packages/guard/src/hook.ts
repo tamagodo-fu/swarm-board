@@ -88,7 +88,7 @@ export async function handleHook(input: HookInput, ctx: GuardContext): Promise<H
 }
 
 const OWN_WORK = (what: string) =>
-  `swarm-board: refused: ${what}. Approving, answering and moving tasks are the person's, and an agent does not touch the ledger or the server behind them. Read the board with sb tasks get, and ask the person with sb ask.`;
+  `swarm-board: refused: ${what}. Approving and answering are the person's, and an agent does not touch the ledger or the server behind them. To move the task you work on: sb tasks state <EX-8> <state> --reason R (add --said with the person's words for Done or Archived); do not ask the person to move it by hand. Read the board with sb tasks get, and ask the person with sb ask.`;
 const UNSEEN_DRAFT = (what: string, task: string) =>
   `swarm-board: ${what} would send a saved draft whose content this call does not carry, so the person cannot approve it by reading it. Do not send it. Leave the draft and submit for review: sb submit ${task} --body - with what the draft says and where it goes. The person sends it.`;
 

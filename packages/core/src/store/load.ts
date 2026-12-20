@@ -117,6 +117,8 @@ async function hydrate(ctx: Ctx, tx: Sql, rows: R[]): Promise<Task[]> {
       relations,
       attachments: fromJson(r.attachments, []),
       putOffAt: r.put_off_at,
+      resumeOn: r.resume_on,
+      resumeAfter: !!r.resume_after,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       startedAt: r.started_at,

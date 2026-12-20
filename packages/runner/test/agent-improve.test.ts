@@ -3,9 +3,7 @@ import { createShapingReview, IMPROVE_LABEL } from "../src/index.ts";
 import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
 const HOUR = 3600_000;
-const WEEK = 7 * 24 * HOUR;
-// The world's clock starts on Sunday 2026-11-22, 18:00 Japan time; Wednesday 10:00 is 64 hours later.
-const TO_WEDNESDAY = 64 * HOUR;
+const LATER = HOUR;
 
 function review(w: World) {
   w.fakes.reply("claude", "-p", claudeResult(JSON.stringify({ size: "single", initiative: null, priority: 3, work: "other", route: "define", reason: "r" })));
@@ -24,17 +22,16 @@ async function sentBack(w: World, title: string, feedback: string, labels: strin
 
 const improveTasks = async (w: World) => (await w.store.listTasks(w.org.id, { includeCanceled: true })).filter((t) => t.labels.includes(IMPROVE_LABEL));
 
-describe("weekly improvement of the agents' skills and prompts", () => {
+describe("feedback-driven improvement of the agents' skills and prompts", () => {
   it("files one Todo task quoting what the person said about the agents' work", async () => {
     const w = await world();
     const a = await sentBack(w, "集計", "反映まで自分で済ませて");
     const b = await sentBack(w, "下書き", "後処理を私に残さないで");
-    w.clock.advance(TO_WEDNESDAY);
+    w.clock.advance(LATER);
 
-    const out = await review(w).tick();
+    await review(w).tick();
 
     const [task] = await improveTasks(w);
-    expect(out!.filed).toContain(task!.identifier);
     expect(task!.state.name).toBe("Todo");
     expect(task!.delegate).toBe("claude-code");
     expect(task!.project).toBe("board-app");
@@ -58,7 +55,7 @@ describe("weekly improvement of the agents' skills and prompts", () => {
     await w.store.comment(chat.id, "この調子で", { kind: "human", name: "you" });
     // the earlier improvement is closed
     await w.store.move((await improveTasks(w))[0]!.id, "Canceled");
-    w.clock.advance(TO_WEDNESDAY + 8 * 24 * HOUR);
+    w.clock.advance(LATER + 8 * 24 * HOUR);
     await sentBack(w, "表", "単位を書いて");
     await sentBack(w, "図", "凡例を付けて");
 
@@ -72,14 +69,14 @@ describe("weekly improvement of the agents' skills and prompts", () => {
   it("needs the person's words on two tasks, and does not file while one is open", async () => {
     const w = await world();
     await sentBack(w, "集計", "出典を付けて");
-    w.clock.advance(TO_WEDNESDAY);
+    w.clock.advance(LATER);
     const job = review(w);
     await job.tick();
     expect(await improveTasks(w)).toEqual([]);
 
     // the word that was not enough alone still counts the week after
     await sentBack(w, "下書き", "結論を先に");
-    w.clock.advance(WEEK);
+    w.clock.advance(300_000);
     await job.tick();
     const [first] = await improveTasks(w);
     expect(first!.description).toContain("出典を付けて");
@@ -87,13 +84,13 @@ describe("weekly improvement of the agents' skills and prompts", () => {
     w.clock.advance(HOUR);
     await sentBack(w, "表", "単位を書いて");
     await sentBack(w, "図", "凡例を付けて");
-    w.clock.advance(WEEK);
+    w.clock.advance(300_000);
     await job.tick();
     expect(await improveTasks(w)).toHaveLength(1);
 
     // once it is closed, only what was said since it was filed is new
     await w.store.move(first!.id, "Canceled");
-    w.clock.advance(WEEK);
+    w.clock.advance(300_000);
     await job.tick();
     const second = (await improveTasks(w)).find((t) => t.id !== first!.id)!;
     expect(second.description).toContain("単位を書いて");
@@ -101,22 +98,31 @@ describe("weekly improvement of the agents' skills and prompts", () => {
     expect(second.description).toContain(first!.identifier); // the earlier one, to check whether it worked
   });
 
+  it("processes new feedback during a failed scoring pass's retry delay", async () => {
+    const w = await world();
+    const job = review(w);
+    await sentBack(w, "集計", "出典を付けて");
+    w.store.listOrgMessages = async () => { throw new Error("scoring unavailable"); };
+    await expect(job.tick()).rejects.toThrow("scoring unavailable");
+    await sentBack(w, "下書き", "結論を先に");
+    w.clock.advance(300_000);
+    expect(await job.tick()).toBeNull();
+    expect(await improveTasks(w)).toHaveLength(1);
+  });
+
   it("still files it when scoring the judgement rules fails", async () => {
     const w = await world();
     await sentBack(w, "集計", "出典を付けて");
     await sentBack(w, "下書き", "結論を先に");
-    w.clock.advance(TO_WEDNESDAY);
+    w.clock.advance(LATER);
     const job = review(w);
-    const listInitiatives = w.store.listInitiatives.bind(w.store);
-    let calls = 0;
-    w.store.listInitiatives = async (...args) => {
-      if (calls++ > 0) throw new Error("scoring broke"); // the first call counts the week, the second scores
-      return listInitiatives(...args);
+    w.store.listOrgMessages = async () => {
+      throw new Error("scoring broke");
     };
 
     await expect(job.tick()).rejects.toThrow("scoring broke");
 
     const [task] = await improveTasks(w);
-    expect(task!.description).toContain("scoring broke");
+    expect(task!.description).toContain("出典を付けて");
   });
 });

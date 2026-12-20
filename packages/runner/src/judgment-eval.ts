@@ -18,6 +18,7 @@ import { parseJsonReply } from "./llm.ts";
 import { parseRoute } from "./chief-of-staff.ts";
 import { concordance, dice, chiefOfStaffCases, type ChiefOfStaffCase } from "./chief-of-staff-cases.ts";
 import { chiefOfStaffPromptOf } from "./chief-of-staff-prompt.ts";
+import { isEffort } from "./pane-model.ts";
 import { parseDefinition, parseShape } from "./shape.ts";
 import { openInitiatives, triagePrompt } from "./triage-prompt.ts";
 
@@ -33,10 +34,10 @@ export type Scores = Record<Judgment, Score>;
 
 /** The ledger judgements are skipped until both sides have enough cases, and scored as the mean of the two
  * sides, so a rule that always says yes (or no) scores only half. */
-const MIN_CASES = 5;
+export const MIN_CASES = 5;
 const MIN_PER_SIDE = 2;
 const isLedger = (j: Judgment): j is LedgerJudgment => (LEDGER_JUDGMENTS as readonly string[]).includes(j);
-const enough = (cases: ReadonlyArray<{ keep: boolean }>) =>
+export const enoughLedgerCases = (cases: ReadonlyArray<{ keep: boolean }>) =>
   cases.length >= MIN_CASES && [true, false].every((side) => cases.filter((c) => c.keep === side).length >= MIN_PER_SIDE);
 
 export interface CaseResult {
@@ -58,6 +59,8 @@ export interface EvalResult {
   scores: Scores;
   usage: { calls: number; costUsd: number; inputTokens: number; outputTokens: number };
   cases: CaseResult[];
+  /** Set after a complete post-adoption review with no confirmed regression. */
+  evidenceHash?: string;
 }
 
 const DAY_MS = 24 * 3600_000;
@@ -75,6 +78,19 @@ function readReply(text: string, initiativeKeys: readonly string[], own: string 
   const p = [1, 2, 3, 4].includes(r.priority as number) ? (r.priority as number) : null;
   const priority = p !== null && !shape.initiative && p <= 2 && !shape.highBecause ? 3 : p;
   return { r, shape, priority, definition: parseDefinition(r.definition), route: r.route === "just-do" ? "just-do" : "define" };
+}
+
+/** Replay normally follows live defaults. Adoption reviews require a readable answer for each graded field. */
+function readableTriage(c: JudgmentCase, reply: ReturnType<typeof readReply>): boolean {
+  const { r, priority, definition } = reply;
+  const g = c.gold;
+  return (!g.priority || priority !== null)
+    && (!g.definition || !!definition)
+    && (!g.routing || r.route === "define" || r.route === "explore" || r.route === "just-do")
+    && (!g.size || r.size === "single" || (r.size === "batch" && !!reply.shape.batchKind))
+    && (!g.initiative || r.initiative === null || typeof r.initiative === "string")
+    && (!g.model || r.model === "sonnet" || r.model === "opus" || r.work === "other" || r.work === "implementation" || r.work === "complex-doc")
+    && (!g.effort || r.effort === null || isEffort(r.effort));
 }
 
 /** Points per judgement that has a correct answer in the case (0-1). */
@@ -150,20 +166,22 @@ const autoCloseCasePrompt = (c: AutoCloseCase, rules: string) =>
 const proposes = (list: Array<{ taskIds: string[] }>, c: DecisionCase) => list.some((x) => x.taskIds.some((id) => c.candidate.taskIds.includes(id)));
 
 /** One job per ledger case; a skipped judgement (too few cases) makes no call. */
-function judgeLedger(o: { intake: IntakeCase[]; autoClose: AutoCloseCase[]; decisions: DecisionCase[]; skill: JudgmentSkill; ask: (prompt: string) => Promise<string> }): Array<() => Promise<CaseResult>> {
+function judgeLedger(o: { intake: IntakeCase[]; autoClose: AutoCloseCase[]; decisions: DecisionCase[]; skill: JudgmentSkill; ask: (prompt: string) => Promise<string>; strict?: boolean }): Array<() => Promise<CaseResult>> {
   const result = (c: { id: string; keep: boolean }, j: LedgerJudgment, said: boolean | null, reply: Record<string, unknown> | null): CaseResult =>
     ({ task: c.id, keep: c.keep, points: { [j]: said === c.keep ? 1 : 0 }, reply });
   const json = (prompt: string) => o.ask(prompt).then(parseJsonReply).catch(() => null);
-  const intake = (enough(o.intake) ? o.intake : []).map((c) => async () => {
+  const intake = (enoughLedgerCases(o.intake) ? o.intake : []).map((c) => async () => {
     const r = await json(intakeCasePrompt(c, o.skill.part("intake")));
+    if (o.strict && (!r || !["action", "resolved", "none"].includes(r.status as string))) return result(c, "intake", null, null);
     return result(c, "intake", r && r.status === "action", r);
   });
-  const autoClose = (enough(o.autoClose) ? o.autoClose : []).map((c) => async () => {
+  const autoClose = (enoughLedgerCases(o.autoClose) ? o.autoClose : []).map((c) => async () => {
     const r = await json(autoCloseCasePrompt(c, o.skill.part("auto-close")));
+    if (o.strict && (!r || !["done", "open", "superseded", "unknown"].includes(r.result as string))) return result(c, "auto-close", null, null);
     return result(c, "auto-close", r && r.result === "done", r);
   });
   const asked = new Map<string, Promise<DecisionCase["candidate"][] | null>>();
-  const decisions = (enough(o.decisions) ? o.decisions : []).map((c) => async () => {
+  const decisions = (enoughLedgerCases(o.decisions) ? o.decisions : []).map((c) => async () => {
     const again = asked.get(c.proposal) ?? o.ask(proposalPrompt(c.input, o.skill.part("decisions"))).then((t) => keepCandidates(parseCandidates(t), c.input.decisions)).catch(() => null);
     asked.set(c.proposal, again);
     const list = await again;
@@ -184,6 +202,7 @@ export async function evaluate(o: {
   until: string;
   now: Date;
   concurrency?: number;
+  strict?: boolean;
   /** The Chief of Staff's cases; their results follow triage's in `cases`. */
   chiefOfStaff?: ChiefOfStaffCase[];
   /** The weekly report's cases; their results follow the Chief of Staff's. */
@@ -203,7 +222,7 @@ export async function evaluate(o: {
   const chiefOfStaff = o.chiefOfStaff ?? [];
   const weekly = o.weekly ?? [];
   const ledger = { intake: o.intake ?? [], autoClose: o.autoClose ?? [], decisions: o.decisions ?? [] };
-  const ledgerJobs = judgeLedger({ ...ledger, skill: o.skill, ask: (prompt) => (usage.calls++, o.ask(prompt, onUsage)) });
+  const ledgerJobs = judgeLedger({ ...ledger, skill: o.skill, strict: o.strict, ask: (prompt) => (usage.calls++, o.ask(prompt, onUsage)) });
   const before = o.cases.length + chiefOfStaff.length + weekly.length;
   const total = before + ledgerJobs.length;
   const results: CaseResult[] = new Array(total);
@@ -217,12 +236,16 @@ export async function evaluate(o: {
     }
     if (i >= o.cases.length) {
       const c = chiefOfStaff[i - o.cases.length]!;
-      const reply = await o.ask(chiefOfStaffCasePrompt(c, o.skill), onUsage).then(parseJsonReply).catch(() => null);
+      const parsed = await o.ask(chiefOfStaffCasePrompt(c, o.skill), onUsage).then(parseJsonReply).catch(() => null);
+      const unreadable = o.strict && parsed && ((c.gold.route && !parseRoute(parsed.route))
+        || (c.gold.order && (!Array.isArray(parsed.order) || parsed.order.some((id) => typeof id !== "string"))));
+      const reply = unreadable ? null : parsed;
       return { task: c.id, points: chiefOfStaffPoints(c, reply), reply };
     }
     const c = o.cases[i]!;
     const prompt = triagePrompt(c.input.task, c.input.events, o.initiatives, null, c.judgedAt.slice(0, 10), true, o.skill);
-    const reply = await o.ask(prompt, onUsage).then((text) => readReply(text, keys, initiativeKeyOf(c.input.task, o.initiatives))).catch(() => null);
+    const parsed = await o.ask(prompt, onUsage).then((text) => readReply(text, keys, initiativeKeyOf(c.input.task, o.initiatives))).catch(() => null);
+    const reply = o.strict && parsed && !readableTriage(c, parsed) ? null : parsed;
     return { task: c.task, points: pointsFor(c, reply), reply: reply?.r ?? null };
   };
   let next = 0;
@@ -234,7 +257,7 @@ export async function evaluate(o: {
   const scores = scoresOf(results);
   // a skipped judgement still says how many cases there are
   const counts: Record<LedgerJudgment, ReadonlyArray<{ keep: boolean }>> = { intake: ledger.intake, "auto-close": ledger.autoClose, decisions: ledger.decisions };
-  for (const j of LEDGER_JUDGMENTS) if (!enough(counts[j])) scores[j] = { score: null, n: counts[j].length };
+  for (const j of LEDGER_JUDGMENTS) if (!enoughLedgerCases(counts[j])) scores[j] = { score: null, n: counts[j].length };
   return { at: o.now.toISOString(), label: o.label, skill: o.skillHash, model: o.model, since: o.since, until: o.until, scores, usage, cases: results };
 }
 
@@ -247,57 +270,72 @@ export const claudeAsk = (env: Env, cwd: string, model: string): Ask => (prompt,
 export const evalsDir = (stateDir: string, org: string) => join(stateDir, "judgment", "evals", org);
 
 /** Saved as `<date>-<label>.json`; the latest result of the label is the one with the latest date. */
-export function saveEval(stateDir: string, org: string, r: EvalResult): string {
+export function saveEval(stateDir: string, org: string, r: EvalResult, suffix = ""): string {
   const dir = evalsDir(stateDir, org);
   mkdirSync(dir, { recursive: true });
   const day = new Date(Date.parse(r.at) + 9 * 3600_000).toISOString().slice(0, 10); // Japan date
-  const file = join(dir, `${day}-${r.label}.json`);
+  const file = join(dir, `${day}-${r.label}${suffix}.json`);
   writeFileSync(file, JSON.stringify(r, null, 2));
   return file;
 }
 
-export function loadEvals(stateDir: string, org: string): EvalResult[] {
+export function loadEvals(stateDir: string, org: string, strict = false): EvalResult[] {
   try {
     const dir = evalsDir(stateDir, org);
     return readdirSync(dir)
       .filter((f) => f.endsWith(".json"))
       .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as EvalResult)
       .sort((a, b) => a.at.localeCompare(b.at));
-  } catch {
+  } catch (err) {
+    if (strict && (err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return [];
   }
 }
 
-/** Judge the last `days` days (default 28, up to today in Japan) of the org's answer key again with the skill. */
-export async function evaluateOrg(o: {
+export interface CasePeriod {
   store: Store;
   org: string;
+  since: string;
+  until: string;
+  now: Date;
+  stateDir?: string;
+}
+
+/** Collect the answer key for a fixed time range without calling a model. */
+export async function collectOrgCases(o: CasePeriod): Promise<CaseSet> {
+  const org = await o.store.getOrg(o.org);
+  if (!org) throw new Error(`org not found: ${o.org}`);
+  const { since, until, now } = o;
+  return {
+    triage: await collectCases(o.store, org.id, since, until),
+    chiefOfStaff: (await chiefOfStaffCases(o)).filter((c) => c.gold.route || c.gold.order),
+    weekly: o.stateDir ? await weeklyCases({ store: o.store, stateDir: o.stateDir, org: org.key, since, until }) : [],
+    intake: await intakeCases(o.store, org.id, since, until),
+    autoClose: await autoCloseCases(o.store, org.id, since, until, now),
+    decisions: o.stateDir ? await decisionCases(o.store, org.id, o.stateDir, since, until) : [],
+  };
+}
+
+/** Judge the last `days` days (default 28, up to today in Japan), or replay a fixed answer key. */
+export async function evaluateOrg(o: Omit<CasePeriod, "since" | "until"> & {
   skill: JudgmentSkill;
   skillHash: string;
   ask: Ask;
   model: string;
   label: string;
-  now: Date;
   days?: number;
-  /** Where the Chief of Staff's decision log is (without it, the Chief of Staff's inboxes are rebuilt from the ledger). */
-  stateDir?: string;
-  /** Already collected (the weekly loop judges the same cases with two skills). */
+  since?: string;
+  until?: string;
   cases?: CaseSet;
+  strict?: boolean;
 }): Promise<{ result: EvalResult; cases: CaseSet }> {
   const org = await o.store.getOrg(o.org);
   if (!org) throw new Error(`org not found: ${o.org}`);
-  const until = new Date(o.now.getTime() + 9 * 3600_000 + DAY_MS).toISOString().slice(0, 10);
-  const since = periodStart(until, (o.days ?? 28) + 1);
-  const cases = o.cases ?? {
-    triage: await collectCases(o.store, org.id, since, until),
-    chiefOfStaff: (await chiefOfStaffCases({ store: o.store, org: o.org, stateDir: o.stateDir, since, until, now: o.now })).filter((c) => c.gold.route || c.gold.order),
-    weekly: o.stateDir ? await weeklyCases({ store: o.store, stateDir: o.stateDir, org: org.key, since, until }) : [],
-    intake: await intakeCases(o.store, org.id, since, until),
-    autoClose: await autoCloseCases(o.store, org.id, since, until, o.now),
-    decisions: o.stateDir ? await decisionCases(o.store, org.id, o.stateDir, since, until) : [],
-  };
+  const until = o.until ?? new Date(o.now.getTime() + 9 * 3600_000 + DAY_MS).toISOString().slice(0, 10);
+  const since = o.since ?? periodStart(until, (o.days ?? 28) + 1);
+  const cases = o.cases ?? await collectOrgCases({ ...o, since, until });
   const initiatives = await o.store.listInitiatives(org.id);
-  const result = await evaluate({ cases: cases.triage, chiefOfStaff: cases.chiefOfStaff, weekly: cases.weekly, intake: cases.intake, autoClose: cases.autoClose, decisions: cases.decisions, initiatives, skill: o.skill, ask: o.ask, label: o.label, skillHash: o.skillHash, model: o.model, since, until, now: o.now });
+  const result = await evaluate({ cases: cases.triage, chiefOfStaff: cases.chiefOfStaff, weekly: cases.weekly, intake: cases.intake, autoClose: cases.autoClose, decisions: cases.decisions, initiatives, skill: o.skill, ask: o.ask, label: o.label, skillHash: o.skillHash, model: o.model, since, until, now: o.now, strict: o.strict });
   return { result, cases };
 }
 

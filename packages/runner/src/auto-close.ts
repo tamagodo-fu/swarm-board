@@ -119,7 +119,9 @@ export function createAutoClose(opts: AutoCloseOptions) {
     // A review whose approval would send is the person's: closing it here would drop the send.
     const toSend = (t: Task) => t.state.name === "In Review" && !!t.output?.send && t.sendsOnApproval !== false;
     return tasks
-      .filter((t) => !t.lease && !t.landing && !toSend(t) && !t.labels.includes("decisions-proposal") && fresh(t))
+      // A local draft or failed local attempt waits for the person, not a cloud verdict.
+      .filter((t) => t.runs.at(-1)?.agent !== "local-text")
+      .filter((t) => !t.lease && !t.landing && !toSend(t) && !t.labels.includes("learning-review") && !t.labels.includes("judgment-proposal") && !t.labels.includes("decisions-proposal") && fresh(t))
       .sort(byUrgency(jstDay(now())))
       .slice(0, opts.limit ?? 30);
   }

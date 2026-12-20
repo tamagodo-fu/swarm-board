@@ -217,6 +217,15 @@ describe("sb chief-of-staff — what the human told the Chief of Staff in this m
     expect((await store.getTask("EX-1"))!.state.name).toBe("Triage");
   });
 
+  it("puts a task On Hold until the day the human named", async () => {
+    const c = call("これは来年まで置いておいて");
+    const { store, org, sb } = await board(c.env);
+    await store.createTask(org.id, ready);
+    const r = await sb(["chief-of-staff", "move", "EX-1", "Backlog", "--until", "2099-01-05", "--said", "来年まで置いておいて"]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(await store.getTask("EX-1")).toMatchObject({ resumeOn: "2099-01-05", state: { name: "Backlog" } });
+  });
+
   it("puts a task off, and takes it back, as the human said", async () => {
     const c = call("これは後回しで");
     const { store, org, sb } = await board(c.env);

@@ -35,6 +35,18 @@ const backlog = (w: World, title: string, extra: Partial<Parameters<World["store
 const commentsOf = async (w: World, t: Task) => (await w.store.listEvents(t.id)).filter((e) => e.type === "comment");
 
 describe("auto close", () => {
+  it("keeps a local text submission for the person to review", async () => {
+    const w = await world();
+    w.clock.now = NOON;
+    const t = await w.todo({ project: null, attachments: [] });
+    await w.store.claimTask(t.id, { agent: "local-text", defaultDelegate: null });
+    await w.store.submitForReview(t.id, "local-text", { output: { body: "Draft" } });
+    verdicts(w, [{ task: t.identifier, result: "done", state: "ready", evidence: "https://example.com/result" }]);
+    await closerFor(w).closer.tick();
+    expect(judgedOrder(w)).not.toContain(t.identifier);
+    expect((await w.store.getTask(t.id))!.state.name).toBe("In Review");
+  });
+
   it("closes what the evidence shows is finished, proposes what lost its premise, and leaves the rest", async () => {
     const w = await world();
     w.clock.now = NOON;

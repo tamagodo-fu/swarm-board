@@ -48,9 +48,8 @@ function models(w: World) {
 const review = (w: World) => createShapingReview({ store: w.store, org: "EX", env: withOrgs(w), stateDir: `${w.fakes.root}/state`, now: () => w.clock.now });
 const reviewTasks = async (w: World) => (await w.store.listTasks(w.org.id, { states: ["Triage"] })).filter((t) => t.labels.includes("shaping-review"));
 
-// The world's clock starts on Sunday 2026-11-22, 18:00 Japan time; Wednesday 10:00 is 64 hours later.
-describe("weekly shaping review: how triage's priorities and Initiatives held up against what the person did", () => {
-  it("on Wednesday counts the week and scores the judgement skill, filing nothing when no rewrite scores higher", async () => {
+describe("activity-based shaping review: how triage's priorities and Initiatives held up against what the person did", () => {
+  it("counts recent activity and scores the judgement skill, filing nothing when no rewrite scores higher", async () => {
     const w = await world();
     await week(w);
     models(w);
@@ -61,7 +60,7 @@ describe("weekly shaping review: how triage's priorities and Initiatives held up
     const out = await review(w).tick();
 
     expect(out!.metrics).toEqual({
-      since: "2026-11-18",
+      since: "2026-11-19",
       until: "2026-11-25",
       inbox: { judged: 2, withInitiative: 1 },
       reprioritized: 1,
@@ -89,27 +88,22 @@ describe("weekly shaping review: how triage's priorities and Initiatives held up
     expect(proposing[0]!.args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--model", "sonnet"]));
   });
 
-  it("runs once a week, due from Wednesday 10:00 Japan time", async () => {
-    const w = await world();
-    w.clock.advance(64 * HOUR - 60_000);
-    expect((await review(w).tick())!.metrics.until).toBe("2026-11-18"); // never run: last week's is due
-    expect(await review(w).tick()).toBeNull();
-    w.clock.advance(60_000);
-    expect((await review(w).tick())!.metrics.until).toBe("2026-11-25");
-    expect(await review(w).tick()).toBeNull();
-  });
-
-  it("catches up later in the week when it was not run on Wednesday (the machine slept, or the review is new)", async () => {
+  it("ignores empty boards and elapsed weeks, and resumes on new evidence after cooldown across restarts", async () => {
     const w = await world();
     models(w);
-    w.clock.advance((64 + 24 * 6) * HOUR); // the next Tuesday
-
-    const out = await review(w).tick();
-
-    expect(out!.metrics.until).toBe("2026-11-25"); // the week of the Wednesday it stands for
     expect(await review(w).tick()).toBeNull();
-    w.clock.advance(24 * HOUR); // the next Wednesday, 10:00
-    expect((await review(w).tick())!.metrics.until).toBe("2026-12-02");
+    await week(w);
+    expect((await review(w).tick())!.metrics.until).toBe("2026-11-22");
+    w.clock.advance(25 * HOUR);
+    expect(await review(w).tick()).toBeNull();
+    await week(w);
+    expect((await review(w).tick())!.metrics.until).toBe("2026-11-23");
+    await week(w);
+    expect(await review(w).tick()).toBeNull();
+    w.clock.advance(24 * HOUR);
+    expect(await review(w).tick()).not.toBeNull();
+    w.clock.advance(7 * 24 * HOUR);
+    expect(await review(w).tick()).toBeNull();
   });
 
   it("waits an hour before trying again after a failure", async () => {

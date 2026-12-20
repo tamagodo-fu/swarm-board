@@ -63,6 +63,8 @@ sb judgment scores                               # 判断の規則の点数と�
 | 次の pane のモデル・effort | `sb tasks model EX-8 opus` / `sb tasks effort EX-8 high` |
 | 終わったことにする | `sb tasks done EX-8 --comment "..."` |
 
+タスクを担当している agent が自分のタスクを動かす時は `sb tasks state`(`swarm-board-work` の「担当タスクの状態を動かす」)。
+
 `sb tasks move` は、ふつうのルート(README の図)に無い移動もできる。定義の無いタスクも Todo にできる。本人に伝える副作用は次のとおり。
 
 - 作業中のタスクを In Progress 以外へ動かすと、agent は止まる(確保と質問が取り消される)。Todo へ動かすと、起こし直される。
@@ -79,8 +81,10 @@ sb judgment scores                               # 判断の規則の点数と�
 
 定義の下書き・大きさ・重要度・振り分けの判断は、「判断の規則」に従う。雛形は `agents/judgment/`、Org ごとに育った規則は `orgs/<key>/judgment/`。
 
-- `shapingReview` を有効にすると、週に 1 回、規則を採点し、点が上がる改善案だけを Triage に起票する。指摘があれば、skill とプロンプトの改善タスク(`kind=improve-agents`)も Todo に立てる。
-- 実行したかは `~/.local/state/swarm-board/shaping/reviews/<org>/` の日付ごとのファイルと `sb judgment scores` で確かめる。
+- `shapingReview.enabled: true` にすると、5分間隔で判断事例を確認する。初回は過去28日間に採点対象の事例があれば実行する。次からは事例の追加や変更があった時に、前回正常に終わった採点から Org ごとに24時間以上空けて実行する。失敗した時は1時間後に再試行できる。`shapingReview.hour` は無視する。
+- 前回の改善タスクを起票した後、2件以上のタスクにそれぞれ指摘が付き、既存の改善タスクがすべて Done または Canceled なら、skill とプロンプトの改善タスク(`kind=improve-agents`)を Todo に立てる。初回は直近14日間の指摘が対象になる。規則の採点から24時間経っているかにかかわらず起票できる。
+- `shapingReview.evolution: true` を追加すると、初稿の差し戻しの集計と、未使用の事例での改善案の比較が有効になる。詳しくは `docs/learning-loop.md` を読む。
+- 採点の結果は `~/.local/state/swarm-board/shaping/reviews/<org>/` の日付ごとのファイルと `sb judgment scores` で確かめる。次の採点時期の判定に使う状態は同じフォルダの `activity-state.json` にある。
 - 本人が改善案を進めると、agent が `sb judgment apply <proposal id>` で `orgs/<key>/judgment/` に書く。雛形は書き換わらない。
 - 定義の下書きや優先度付けだけを頼まれたら、`swarm-board-define`・`swarm-board-prioritize` を使う。
 - 規則を手で直したい時は、`orgs/<key>/judgment/` の同じ名前のファイルを直す。

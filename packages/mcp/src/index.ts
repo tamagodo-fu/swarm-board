@@ -113,6 +113,26 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
     ({ org: o, agent: a, ttlSeconds, ...rest }) =>
       ops.claim(ctx(o), { ...rest, agent: who(a), ttlMs: ttlSeconds === undefined ? undefined : ttlSeconds * 1000 }),
   );
+  tool(
+    "tasks_state",
+    "Move the task you work on: Backlog (shown On Hold), Triage (Draft), Todo, In Progress, In Review on your own. Done, Canceled (Archived), reopening or leaving Draft only with `said`. Moving out of In Progress ends your run.",
+    {
+      task,
+      agent,
+      state: z.string(),
+      reason: z.string().describe("Why, for the history"),
+      said: z.string().optional().describe("The person's own words asking for it, quoted from a comment or answer on the task"),
+      resumeOn: z.string().nullable().optional().describe("With Backlog (On Hold), also on a task already there: the day (YYYY-MM-DD) it goes back to Todo by itself; null takes the day off"),
+      after: z.array(z.string()).nullable().optional().describe("With Backlog (On Hold): predecessor tasks; it goes back to Todo when they are all finished; null drops that wait"),
+    },
+    ({ task: t, agent: a, state, ...input }) => ops.agentMove(ctx(), t, ops.stateName(state), who(a), input),
+  );
+  tool(
+    "tasks_block",
+    "Make a task wait for another (it is not started until that one is finished), on the task you work on. remove: take it off (only what you added, unless `said`).",
+    { task, agent, by: z.string().describe("The predecessor"), remove: z.boolean().optional(), said: z.string().optional().describe("The person's own words asking for it") },
+    ({ task: t, agent: a, by, remove, said }) => ops.block(ctx(), t, by, { remove, said, agent: who(a) }),
+  );
   tool("heartbeat", "Extend your lease on the task.", { task, agent, ttlSeconds: z.number().positive().optional() }, (a) =>
     ops.heartbeat(ctx(), a.task, who(a.agent), a.ttlSeconds === undefined ? undefined : a.ttlSeconds * 1000),
   );
@@ -183,7 +203,7 @@ function registerHumanTools(tool: Register, ctx: (o?: string) => ops.OpsContext)
   tool("tasks_reject", "Human: reject the task's current decision.", { task, comment, askId: z.string().optional() }, (a) => ops.act(ctx(), a.task, "reject", a));
   tool("tasks_done", "Human: mark the task as already finished (Done).", { task, comment }, (a) => ops.act(ctx(), a.task, "done", a));
   tool("tasks_archive", "Human: archive (cancel) the task.", { task, comment }, (a) => ops.act(ctx(), a.task, "archive", a));
-  tool("tasks_move", "Human: move the task to any state.", { task, state, comment }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment));
+  tool("tasks_move", "Human: move the task to any state. resumeOn, with Backlog (On Hold): the day it goes back to Todo; null takes the day off. after: predecessors it waits for before going back.", { task, state, comment, resumeOn: z.string().nullable().optional(), after: z.array(z.string()).nullable().optional() }, (a) => ops.move(ctx(), a.task, a.state as never, a.comment, undefined, a.resumeOn, a.after));
   tool("tasks_snooze", "Human: put the task off, to the end of the inbox and the start line, until the human next acts on it (clear: take it back).", { task, clear: z.boolean().optional(), comment }, (a) => ops.snooze(ctx(), a.task, !!a.clear, a.comment));
   tool("tasks_undo", "Human: undo the last human operation in the org.", { org }, (a) => ops.undo(ctx(a.org)));
 }

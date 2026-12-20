@@ -44,6 +44,8 @@ describe("an agent cannot approve its own work", () => {
     "env -u SWARM_BOARD_AGENT sb tasks go EX-1",
     "SWARM_BOARD_AGENT= sb tasks done EX-1",
     "unset SWARM_BOARD_AGENT; sb tasks move EX-1 Done",
+    "unset SWARM_BOARD_AGENT; sb tasks unlink EX-1 --after EX-2",
+    "env -u SWARM_BOARD_AGENT sb tasks link EX-1 --after EX-2",
     `s"b" tasks reject EX-1`,
     "node packages/cli/src/bin.ts tasks archive EX-1",
     "$SB tasks go EX-1",

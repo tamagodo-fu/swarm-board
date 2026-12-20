@@ -4,6 +4,13 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+- **判断の規則と作業手順を、活動に合わせて見直します。** `shapingReview.enabled` が有効な組織では水曜の定時実行を廃止し、従来の `hour` は無視します。事例の追加や変更があれば、組織ごとに24時間に1回まで採点します。活動量によりモデル利用料が増える場合があります。別々のタスク2件以上に本人の指摘が付くと、採点を待たずに手順の改善タスクを起票します。任意の `evolution` で[複数案の比較と採用後の検証](docs/learning-loop.md)も有効にできます。
+- **短い文章の処理、返信の下書き、公開ページの読み取りをローカルモデルに任せられます。** [Ollama の設定](docs/local-text.md)と[対象の指定方法](docs/learning-loop.md)を参照してください。既定では無効です。依存関係を更新し、runner を再起動すると新しい処理が使えます。
+
+- **タスクに先行(終わるまで着手しないタスク)を付けられます。** 状態と関係なく、画面のタスクの詳細か、本人は `sb tasks link EX-8 --after EX-7`、agent は `sb tasks block EX-8 --by EX-7`(MCP は `tasks_block`)で付けます。待っているタスクは「EX-7 待ち」と出て、runner は起動しません。On Hold に `--after EX-7` を付けると、先行がすべて終わった時に Todo に戻ります(`--until` と併用すると両方が揃ってから)。循環・重複・終了済みの先行は断ります。先行がアーカイブされた時は、待っていたタスクにコメントが残ります。DB に列を足すので(migration 008)、server・runner・Slack bot の再起動と web のビルドが要ります。
+- **On Hold に「Todo に戻す日」を付けられます。** その日以降の runner の確認で、同じタスクが Todo に戻り、理由が経緯に残ります。agent は `sb tasks state EX-8 "On Hold" --reason … --until YYYY-MM-DD`(MCP は `resumeOn`)、人は画面のタスクの詳細か `--until` で付けます。`--until none` で取り消します。agent は、誰も持っていない On Hold の日だけは、担当でなくても本人の言葉を `--said` に引けば付けられます。日は Board のカードと List の行、詳細に出ます。DB に列を足すので(migration 007)、server・runner・Slack bot の再起動と web のビルドが要ります。別の機械の runner があれば、両方を同じ版にしてください。
+- **agent が担当タスクの状態を自分で動かせます。** `sb tasks state`(MCP の `tasks_state`)で、On Hold・Draft・Todo・In Progress・In Review へは理由を付けて動かします。Done・Archived、閉じたタスクの再開、Draft からの移動、人が動かしたタスクを戻すのは、タスクのコメントか回答にある本人の言葉の引用が要ります。移動は誰がなぜ動かしたかが経緯に残り、何も送りません。`sb ask` や提出の本文、commit の説明にコマンド名が書いてあるだけでは、guard が止めなくなりました。`sb` と guard は次の呼び出しから新しいコードで動きます。server・runner・Slack bot は再起動で新しいコードになります。
+
 ## 0.5.1(2026-12-16)
 
 - **triage に3つ目のルート「explore」を足しました。** 始める時点でゴールが決まっておらず、形を見て初めて本人が何を求めているか言えるタスク(計画、提案、設計、資料の構成など)が対象です。triage は explore と判定したタスクにラベル `kind=explore` を付け、define と同じく定義の承認を待ちます。定義は完成品ではなく、最初に見せる形(前提のファクト・論点・仮説・構成の骨子)になります。agent は新しい skill `swarm-board-explore` の手順で、最初に小さな試作を出して FB でゴールを固め、固まったらその定義で作り切る子タスクを Triage に起票します。explore の子タスクは explore にしません。判断の規則 `agents/judgment/routing.md` と `definition.md` に explore を足したので、Org 独自の規則を持つ場合は同じ追記を入れてください。反映には runner の再起動が要ります。

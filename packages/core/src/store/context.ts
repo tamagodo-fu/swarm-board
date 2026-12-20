@@ -46,7 +46,7 @@ export interface Tracker {
 }
 export const newTracker = (): Tracker => ({ created: [], before: [], touched: new Set() });
 
-const TABLES = new Set(["tasks", "asks", "grants", "effects", "leases", "runs"]);
+const TABLES = new Set(["tasks", "asks", "grants", "effects", "leases", "runs", "task_relations"]);
 const checkTable = (t: string) => {
   if (!TABLES.has(t)) throw new Error(`untracked table ${t}`);
 };

@@ -78,14 +78,36 @@ export async function listTasks(ctx: OpsContext, filter: ListInput = {}) {
   return ctx.store.listTasks(org.id, filter);
 }
 
+/** The names the screen shows for states the ledger names otherwise. */
+const SHOWN_AS: Record<string, StateName> = { onhold: "Backlog", draft: "Triage", archived: "Canceled" };
+
 /** "in progress", "InProgress", "in_progress" → "In Progress". */
 export function stateName(s: string): StateName {
-  const found = STATE_NAMES.find((n) => n.toLowerCase().replace(" ", "") === s.toLowerCase().replace(/[\s_-]/g, ""));
+  const key = s.toLowerCase().replace(/[\s_-]/g, "");
+  const found = SHOWN_AS[key] ?? STATE_NAMES.find((n) => n.toLowerCase().replace(" ", "") === key);
   if (!found) throw new SwarmBoardError("validation", `unknown state ${s} (one of ${STATE_NAMES.join(", ")})`);
   return found;
 }
 
 // ---------- human operations ----------
+
+/** `--until`: the day an On Hold task goes back to Todo; "none" takes the day off, left out keeps it. */
+export const untilDay = (v: string | undefined): string | null | undefined => (v === "none" ? null : v);
+
+/** `--after EX-7,EX-8`: the predecessors an On Hold task waits for; "none" drops the wait, left out keeps it. */
+export const afterList = (v: string | undefined): string[] | null | undefined =>
+  v === undefined ? undefined : v === "none" ? null : v.split(",").map((s) => s.trim()).filter(Boolean);
+
+const taskIds = async (ctx: OpsContext, refs: string[] | null | undefined) =>
+  refs ? Promise.all(refs.map(async (r) => (await getTask(ctx, r)).id)) : refs;
+
+/** Adds (or with `remove`, takes off) the predecessor; no `agent` at all: the person does it (an empty name is refused). */
+export async function block(ctx: OpsContext, task: string, predecessor: string, o: { remove?: boolean; agent?: string; said?: string } = {}) {
+  const t = await getTask(ctx, task);
+  const pred = await getTask(ctx, predecessor);
+  const by = o.agent === undefined ? {} : { agent: { name: agentName(o.agent), run: caller(ctx, t.id), said: o.said } };
+  return o.remove ? ctx.store.unblock(t.id, pred.id, by) : ctx.store.block(t.id, pred.id, by);
+}
 
 /** "a"…"g" or "0"… → option index. */
 export function optionIndex(option: string | number | undefined): number | undefined {
@@ -117,9 +139,9 @@ export async function act(
   return decided(ctx, await ctx.store.act(t.id, action, { comment: opts.comment, option: optionIndex(opts.option), askId: opts.askId, send: opts.send }), opts.comment, { keepSend: true });
 }
 
-export async function move(ctx: OpsContext, task: string, to: StateName, comment?: string, send?: boolean) {
+export async function move(ctx: OpsContext, task: string, to: StateName, comment?: string, send?: boolean, resumeOn?: string | null, after?: string[] | null) {
   const t = await getTask(ctx, task);
-  const moved = await ctx.store.move(t.id, to, { comment, send });
+  const moved = await ctx.store.move(t.id, to, { comment, send, resumeOn, resumeAfter: await taskIds(ctx, after) });
   // A move that changed nothing decided nothing: its comment is just the person's word, and takes a send back.
   return decided(ctx, moved, comment, { keepSend: moved.version !== t.version });
 }
@@ -182,6 +204,12 @@ export async function claim(ctx: OpsContext, input: ClaimInput) {
 export interface HerdrPlace {
   herdrWorkspace?: string;
   herdrPane?: string;
+}
+
+/** The agent moves the task it works on (the store says which moves need the person's words). */
+export async function agentMove(ctx: OpsContext, task: string, to: StateName, agent: string, o: { reason?: string; said?: string; resumeOn?: string | null; after?: string[] | null }) {
+  const t = await getTask(ctx, task);
+  return ctx.store.agentMove(t.id, to, { agent, reason: o.reason ?? "", said: o.said, resumeOn: o.resumeOn, resumeAfter: await taskIds(ctx, o.after), run: caller(ctx, t.id) });
 }
 
 export async function heartbeat(ctx: OpsContext, task: string, agent: string, ttlMs?: number, place: HerdrPlace = {}) {

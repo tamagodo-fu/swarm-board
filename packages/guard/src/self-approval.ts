@@ -4,6 +4,7 @@
 // text of a call, so it stops the plain ways, not every way (a script file, a built-up string); it is no sandbox.
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
+import { withoutMessages } from "./messages.ts";
 import { commands, curlWrites, OPAQUE, unquote } from "./shell-write.ts";
 
 export interface BoardAddress {
@@ -51,7 +52,7 @@ function reachesBoard(text: string, port: number, apiPath: boolean): boolean {
   });
 }
 
-const HUMAN_VERBS = "(?:tasks\\s+(?:go|reject|archive|done|move|snooze|undo|model|effort)|initiatives\\s+(?:create|update|post|approve|reject|assign))\\b";
+const HUMAN_VERBS = "(?:tasks\\s+(?:go|reject|archive|done|move|snooze|undo|model|effort|link|unlink)|initiatives\\s+(?:create|update|post|approve|reject|assign))\\b";
 const HUMAN_SB = new RegExp(`(?:^|[\\s/;&|(\`=])(?:sb|swarm-board|bin\\.ts)\\s+(?:${HUMAN_VERBS}|chief-of-staff\\s+\\w|init\\b|backup\\b|restore\\b)|\\$\\{?\\w+\\}?\\s+${HUMAN_VERBS}`);
 export const HUMAN_MCP = /^(tasks_(go|reject|archive|done|move|snooze|undo)|initiatives_(create|update|post_update|approve_draft|reject_draft|assign))$/;
 const OWN_SERVERS = new Set(["swarm-board", "swarm_board"]);
@@ -176,10 +177,12 @@ function reachesLedgerHost(line: string, ssh: NonNullable<BoardAddress["ssh"]>):
 
 function shellRefusal(raw: string, board: BoardAddress): string | null {
   const line = unquote(raw.replace(/\\\n/g, " "));
-  if (HUMAN_SB.test(line) || /\bSWARM_BOARD_MCP_HUMAN=/.test(line)) return "an sb operation only the person runs";
+  // Command names are looked for in what can run, not in the text of a question or a submission.
+  const said = unquote(withoutMessages(raw).replace(/\\\n/g, " "));
+  if (HUMAN_SB.test(said) || /\bSWARM_BOARD_MCP_HUMAN=/.test(said)) return "an sb operation only the person runs";
   // It answers every store call, the person's included, whatever wrapper runs it.
-  // Its variable too: set, it is the command `sb` runs on the ledger's machine.
-  if (/\bledger-serve\b|\bSWARM_BOARD_LEDGER_COMMAND\b/.test(line)) return "an sb operation only the person runs";
+  // Its variable too: set, it is the command `sb` runs on the ledger's machine. The source file of that name is not it.
+  if (/\bledger-serve\b(?![.\w-])|\bSWARM_BOARD_LEDGER_COMMAND\b/.test(said)) return "an sb operation only the person runs";
   if (board.ssh && reachesLedgerHost(line, board.ssh)) return "direct access to the ledger";
   // A helper runs under the guard as this run: its variables come from the runner's record, and are not to be
   // bent on the way (another ledger, Slack sent without asking, no task).
@@ -191,7 +194,7 @@ function shellRefusal(raw: string, board: BoardAddress): string | null {
     return "starting a helper with the task's variables changed";
   }
   if (runsGuard(line)) return "running the guard by hand";
-  if (typesIntoPane(line)) return "typing into a terminal pane (it can answer a permission dialog)";
+  if (typesIntoPane(said)) return "typing into a terminal pane (it can answer a permission dialog)";
   if ((INLINE_JS.test(line) && LEDGER_CODE.test(line)) || (OPAQUE.test(line) && STORE_CALLS.test(line))) return "opening the ledger from a script";
   if (reachesBoard(line, board.port, true) && writesToServer(raw)) return "a write to the board's local server";
   if (namesLedger(line, board)) return "direct access to the ledger";

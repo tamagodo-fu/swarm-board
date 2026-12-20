@@ -28,13 +28,13 @@
 //                                                             command prints initiatives as JSON; Sundays 18:00 (Japan;
 //                                                             updates.hour) each one's weekly update is drafted for you
 //   autoClose   { enabled, hours, limit, model }              12:00 / 19:00 (Japan): close tasks found finished outside
-//   shapingReview { enabled, hour, model }                    weekly, due Wednesdays (Japan): grade the judgement rules, and file
+//   shapingReview { enabled, evolution, model }               on new feedback: grade the judgement rules, and file
 //                                                             the skills and prompts improvement from what the person said
 //   ruleProposals { enabled, model }                          daily (on unless enabled: false): proposed decision rules
 //                                                             from answered questions of the same kind
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
 //   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
-//   runner      { maxConcurrent, agents, elsewhere, only, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit }
+//   runner      { maxConcurrent, agents, elsewhere, only, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit, localTextModel, localReplyDrafts, localBrowserUrls }
 //                                                             elsewhere: delegates and projects another machine runs; their tasks wait in Todo
 //                                                             only: on that other machine (SWARM_BOARD_DB=ssh://<host>), the delegates and
 //                                                             projects it runs; it runs nothing else, no intake, no Chief of Staff
@@ -86,6 +86,7 @@ import {
   type OrgConfig,
 } from "../src/index.ts";
 import { run } from "../src/exec.ts";
+import { isLocalTextModel } from "../src/org-config.ts";
 import { createRemoteFiles } from "../src/remote-files.ts";
 
 function orgConfig(orgsDir: string | undefined, key: string): OrgConfig {
@@ -167,6 +168,12 @@ async function main() {
     const cfg = orgConfig(orgsDir, key);
     const jobs = jobsFor(cfg);
     for (const p of jobs.problems) log(`[${key}] ALERT ${p}`);
+    const configuredModel = cfg.runner?.localTextModel;
+    const localTextModel = isLocalTextModel(configuredModel) ? configuredModel : undefined;
+    if (localTextModel) log(`[${key}] local text enabled: ${localTextModel}`);
+    if (configuredModel !== undefined && localTextModel === undefined) {
+      log(`[${key}] ALERT runner.localTextModel must be an unqualified local Ollama model name (optionally model:tag); local text tasks are disabled`);
+    }
     // The runner of another machine than the ledger's: only the tasks it is named for. The org-wide work (intake,
     // the Chief of Staff, the judgement loops) is the main runner's, or it would run twice.
     const satellite = !!cfg.runner?.only?.length;
@@ -197,6 +204,9 @@ async function main() {
       elsewhere: cfg.runner?.elsewhere,
       only: satellite ? cfg.runner!.only : undefined,
       codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true,
+      localTextModel,
+      localReplyDrafts: cfg.runner?.localReplyDrafts,
+      localBrowserUrls: cfg.runner?.localBrowserUrls,
       stalled: {
         idleMs: cfg.runner?.idleMinutes ? cfg.runner.idleMinutes * 60_000 : undefined,
         afterNudgeMs: cfg.runner?.afterNudgeMinutes ? cfg.runner.afterNudgeMinutes * 60_000 : undefined,
@@ -204,14 +214,19 @@ async function main() {
       chiefOfStaffTab: !satellite,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
     });
+    const tickRunner = async () => {
+      const r = await runner.tick();
+      if (r.started.length || r.localStarted.length || r.expired.length || r.resumed.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length || r.blocked.length) log(`[${key}] ${JSON.stringify(r)}`);
+      if (values.once) await runner.settleLocal();
+      return r;
+    };
     if (satellite) {
       const files = remote
         ? createRemoteFiles({ host: remote.host, stateDir, remoteStateDir: env.SWARM_BOARD_REMOTE_STATE_DIR, run: (bin, args) => run(bin, args, env, { timeoutMs: 120_000 }), onAlert: (m) => log(`[${key}] ALERT ${m}`) })
         : null;
       return async () => {
         await files?.sync();
-        const r = await runner.tick();
-        if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length || r.blocked.length) log(`[${key}] ${JSON.stringify(r)}`);
+        await tickRunner();
       };
     }
     const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, elsewhere: cfg.runner?.elsewhere, ...chiefOfStaffOf(cfg), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
@@ -247,8 +262,7 @@ async function main() {
       : null;
     return async () => {
       await initiativeImport?.tick();
-      const r = await runner.tick();
-      if (r.started.length || r.expired.length || r.relayed.length || r.closed.length || r.stalled.length || r.nudged.length || r.blocked.length) log(`[${key}] ${JSON.stringify(r)}`);
+      const r = await tickRunner();
       if (!r.stopped) {
         if (!values.once) background.kick();
         const said = await chiefOfStaff.onLedgerChange();

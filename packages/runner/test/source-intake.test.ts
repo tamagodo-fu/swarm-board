@@ -271,6 +271,8 @@ describe("intake from Apple Notes", () => {
   it("reads the notes with the read-only script and files each open to-do once, without a link", async () => {
     const w = await world();
     fakeBin(w, "osascript");
+    // The script starts Notes with `open` when it is not running: a fake, so a test run never opens the real app.
+    fakeBin(w, "open");
     w.fakes.reply("osascript", "-e", { stdout: "=== 週次 | 2026年11月22日 ===\n- 予算表を更新する\n- 済: 議事録\n" });
     replies(w, "<notes>", [{ id: "週次", url: null, status: "action", title: "予算表を更新する", quote: "- 予算表を更新する", kind: null }]);
     const { intake, tasks } = intakeFor(w, "appleNotes");

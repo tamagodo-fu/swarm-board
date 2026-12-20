@@ -6,6 +6,9 @@ import type { Db } from "./db/sql.ts";
 import { openSqliteDb } from "./db/sqlite.ts";
 import { makeCtx } from "./store/context.ts";
 import { agentApi } from "./store/agent.ts";
+import { agentMoveApi } from "./store/agent-move.ts";
+import { blockerApi } from "./store/blocker-api.ts";
+import { resumeApi } from "./store/resume-on.ts";
 import { effectApi } from "./store/effects.ts";
 import { humanApi } from "./store/human.ts";
 import { importApi } from "./store/import.ts";
@@ -40,6 +43,9 @@ async function createStore(db: Db, opts: StoreOptions, beforeUpgrade?: (next: st
     ...initiativeApi(ctx),
     ...humanApi(ctx),
     ...agentApi(ctx),
+    ...agentMoveApi(ctx),
+    ...resumeApi(ctx),
+    ...blockerApi(ctx),
     ...effectApi(ctx),
     ...undoApi(ctx),
     ...inboxApi(ctx),

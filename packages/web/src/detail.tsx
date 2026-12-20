@@ -4,6 +4,8 @@ import type { Task } from "@swarm-board/core/types";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { DateInput } from "@astryxdesign/core/DateInput";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -19,7 +21,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { Token } from "@astryxdesign/core/Token";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { XMarkIcon } from "@heroicons/react/24/outline";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { ActionBar, SubmitHint } from "./actions.tsx";
 import { Artifacts } from "./artifacts.tsx";
 import { Attachments, FileDrop, WithClip } from "./files.tsx";
@@ -33,7 +35,7 @@ import { StartNote } from "./start.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { initiativesOf } from "@swarm-board/core/initiatives";
 import { initiativeName } from "./initiative-model.ts";
-import { act, S, send, setInitiative, setPane, stop, taskById, toast } from "./store.ts";
+import { act, S, send, setBlocker, setInitiative, setPane, setResumeAfter, setResumeOn, stop, taskById, toast } from "./store.ts";
 import {
   agentOf, colOf, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, PANE_EFFORTS, PANE_MODELS, paneEffortOf, paneModelOf, permissionOf, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
 
@@ -89,19 +91,77 @@ function PaneSettings({ t }: { t: Task }) {
   );
 }
 
+function ResumeOn({ t }: { t: Task }) {
+  return (
+    <DateInput
+      label="Todo に戻す日"
+      isLabelHidden
+      hasClear
+      size="sm"
+      format="system_date"
+      value={(t.resumeOn ?? undefined) as ComponentProps<typeof DateInput>["value"]}
+      onChange={(v) => void setResumeOn(t, v ?? null)}
+    />
+  );
+}
+
+const incomingBlocks = (t: Task) => t.relations.filter((r) => r.type === "blocks" && r.direction === "incoming");
+
+/** The tasks this one waits for: added from the open ones, taken off with ×. On Hold, whether it goes back by itself. */
+function Blockers({ t }: { t: Task }) {
+  const preds = incomingBlocks(t);
+  const taken = new Set(preds.map((r) => r.taskId));
+  const open = S.tasks.filter((x) => x.orgId === t.orgId && x.id !== t.id && !taken.has(x.id) && x.state.type !== "completed" && x.state.type !== "canceled");
+  return (
+    <VStack gap={1.5}>
+      {preds.length ? (
+        <HStack gap={1} wrap="wrap">
+          {preds.map((r) => {
+            const p = taskById(r.taskId);
+            if (!p) return null;
+            return (
+              <HStack key={r.taskId} gap={0.5} vAlign="center">
+                <TaskLink id={p.id}>{`${p.identifier}${t.blockedBy.includes(p.identifier) ? "" : "(終了)"}`}</TaskLink>
+                <IconButton label={`${p.identifier} を先行から外す`} size="sm" variant="ghost" icon={<Icon icon={XMarkIcon} />} onClick={() => void setBlocker(t, p, true)} />
+              </HStack>
+            );
+          })}
+        </HStack>
+      ) : null}
+      <Selector
+        label="先行を追加"
+        isLabelHidden
+        hasSearch
+        size="sm"
+        placeholder="先行を追加"
+        value={undefined}
+        options={open.map((x) => ({ value: x.id, label: `${x.identifier} ${x.title}` }))}
+        onChange={(v) => {
+          const p = v ? taskById(v) : undefined;
+          if (p) void setBlocker(t, p);
+        }}
+      />
+      {t.state.name === "Backlog" && preds.length ? <CheckboxInput label="終わったら Todo に戻す" value={t.resumeAfter} onChange={(v) => void setResumeAfter(t, v)} /> : null}
+    </VStack>
+  );
+}
+
 function Props({ t }: { t: Task }) {
   const g = (label: string, v: ReactNode) => (v ? <MetadataListItem label={label}>{v}</MetadataListItem> : null);
   const run = t.runs.find((r) => r.status === "running");
   const parent = t.parentId ? taskById(t.parentId) : undefined;
   const kids = t.children.map((id) => taskById(id)).filter((x): x is Task => !!x);
   const open = t.state.type !== "completed" && t.state.type !== "canceled";
-  const relName = (r: Task["relations"][number]) => ({ blocks: r.direction === "outgoing" ? "止めている" : "止められている", related: "関連", duplicate: "重複" })[r.type];
+  const relName = (r: Task["relations"][number]) => ({ blocks: "後続", related: "関連", duplicate: "重複" })[r.type];
+  const others = t.relations.filter((r) => !(r.type === "blocks" && r.direction === "incoming"));
   return (
     <MetadataList label={{ position: "start", width: "7rem" }}>
       {g("ID", <Text type="code">{t.identifier}</Text>)}
       {g("Status", <StateMenu t={t} />)}
       {g("Priority", <HStack gap={1.5} vAlign="center"><PriorityIcon priority={t.priority} /><Text>{PRIO[t.priority]}</Text></HStack>)}
       {g("Due", t.dueDate)}
+      {t.state.name === "Backlog" ? g("Todo に戻す日", <ResumeOn t={t} />) : null}
+      {open || incomingBlocks(t).length ? g("先行", <Blockers t={t} />) : null}
       {g("Assignee", "あなた")}
       {g("Delegate", t.delegate || t.lease ? <Token size="sm" label={agentOf(t)} /> : null)}
       {g("Initiative", <InitiativeCell t={t} />)}
@@ -112,7 +172,7 @@ function Props({ t }: { t: Task }) {
       {g("Labels", t.labels.length ? <HStack gap={1} wrap="wrap">{t.labels.map((l) => <Token key={l} size="sm" label={l} />)}</HStack> : null)}
       {g("Parent", parent ? <TaskLink id={parent.id}>{parent.identifier}</TaskLink> : null)}
       {g("Sub-issues", kids.length ? <HStack gap={2} wrap="wrap">{kids.map((k) => <TaskLink key={k.id} id={k.id}>{k.identifier}</TaskLink>)}</HStack> : null)}
-      {g("Relations", t.relations.length ? <HStack gap={2} wrap="wrap">{t.relations.map((r) => <TaskLink key={r.taskId} id={r.taskId}>{`${relName(r)} ${r.identifier}`}</TaskLink>)}</HStack> : null)}
+      {g("Relations", others.length ? <HStack gap={2} wrap="wrap">{others.map((r) => <TaskLink key={r.taskId} id={r.taskId}>{`${relName(r)} ${r.identifier}`}</TaskLink>)}</HStack> : null)}
     </MetadataList>
   );
 }

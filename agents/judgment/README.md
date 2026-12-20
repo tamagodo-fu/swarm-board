@@ -20,7 +20,7 @@
 
 ## 判断を単独の skill に分ける時
 
-`.agents/skills/swarm-board-<名前>/SKILL.md` を足し、`sb judgment rules <名前>` で本文を読ませます。skill に規則の文を写さず、読み方(根拠の集め方と `sb` での書き方)だけを書きます。runner と週次の改善は直さずに済みます。
+`.agents/skills/swarm-board-<名前>/SKILL.md` を足し、`sb judgment rules <名前>` で本文を読ませます。skill に規則の文を写さず、読み方(根拠の集め方と `sb` での書き方)だけを書きます。runner と規則の採点処理は直さずに済みます。
 
 ## 書き方の決まり
 
@@ -29,5 +29,6 @@
 - 1 ファイルの本文(`---` の部分を除く)は 1,500 字まで。超えると試験が落ち、改善案も出ない。
 - 本人の判断ルールと過去の判断は、規則のファイルに書き足さない。triage は `sb rules search` で関係するものだけを差し込む。
 - 返す JSON の項目名と安全の決まりはコード(`packages/runner/src/` の `triage-prompt.ts`・`chief-of-staff-prompt.ts`・`slack-intake.ts`・`intake-sources.ts`・`auto-close-prompt.ts`・`decisions-proposal.ts`)にある。項目を足す時はコードの parse も直す。
-- 改善は毎週水曜、DB の正解データ(triage・Chief of Staff・週次の更新・取り込み・自動クローズ・decisions の候補。作り方は `packages/runner/src/` の `*-cases.ts`)で採点して点が上がった案(または点を下げずに短くした案)だけが Triage に出る。go すると `sb judgment apply` が `orgs/<key>/judgment/` に書く(初回は雛形を写してから。commit はしない)。`sb judgment scores` で点数の推移が見られる。
+- `shapingReview.enabled: true` の時、runner は DB の判断事例を5分間隔で確認する。初回は過去28日間に採点対象の事例があれば実行する。次からは事例の追加や変更があった時に、前回正常に終わった採点から Org ごとに24時間以上空けて実行する。失敗した時は1時間後に再試行できる。事例の作り方は `packages/runner/src/` の `*-cases.ts` にある。
+- 採点の条件を満たした案だけが Triage に出る。go すると `sb judgment apply` が `orgs/<key>/judgment/` に書く。初回は雛形を写してから書き、commit はしない。点数の推移は `sb judgment scores` で確認できる。
 - 取り込み・自動クローズ・decisions は、正解が 5 件以上で両側に 2 件以上ある時だけ採点する(足りない時は「件数不足」と出し、その規則ファイルは書き換えない)。点は「残すべき側」と「外すべき側」の正答率の平均。

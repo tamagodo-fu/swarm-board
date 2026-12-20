@@ -27,7 +27,7 @@ Chief of Staff は、作業が要る依頼だけを新しいタスクにしま�
 
 ### 起票するかの規則は `intake.md`
 
-起票するか・既に片付いているかの規則は、どの入力元も `agents/judgment/intake.md` を読みます。Org の規則(`orgs/<key>/judgment/intake.md`)があれば、そちらを使います。起票したタスクを本人がアーカイブ・取り消し・Triage で棄却したか、進めたかを正解にして、週次の改善がこの規則を直します(`agents/judgment/README.md`)。
+起票するか・既に片付いているかの規則は、どの入力元も `agents/judgment/intake.md` を読みます。Org の規則(`orgs/<key>/judgment/intake.md`)があれば、そちらを使います。起票したタスクを本人がアーカイブ・取り消ししたか、着手前に完了にしたか、そのまま進めたかを採点の材料にします。採点と改善提案の条件は `agents/judgment/README.md` を参照してください。
 
 ### Slack の決まり
 

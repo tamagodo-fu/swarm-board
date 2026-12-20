@@ -1,6 +1,7 @@
 // Slow model jobs of the resident runner (worker J): drafting/judging Triage tasks,
 // and (worker K) the twice-a-day auto close, in its own lane so its long run never holds up triage.
 // They run beside the main tick, so a minutes-long claude -p never delays starting agents.
+import { createFeedbackMonitor } from "./learning-feedback.ts";
 import { join } from "node:path";
 import type { Store } from "@swarm-board/core";
 import { createAutoClose } from "./auto-close.ts";
@@ -31,8 +32,8 @@ export interface BackgroundOptions {
   intakes?: SourceIntakeJob[];
   /** Close tasks found finished outside, at 12:00 / 19:00 Japan time. */
   autoClose?: { hours?: number[]; limit?: number; model?: string } | null;
-  /** Grade triage's week against the person's handling, on Wednesdays. */
-  shapingReview?: { model?: string; hour?: number; project?: string } | null;
+  /** Review new evidence from the person's handling. */
+  shapingReview?: { evolution?: boolean; model?: string; project?: string } | null;
   /** File proposed decision rules from questions of the same kind (daily). */
   ruleProposals?: { model?: string } | null;
   /** Turn the person's archive / reject comments into tasks when they hold instructions. On unless null. */
@@ -70,7 +71,8 @@ export function createBackground(opts: BackgroundOptions) {
   const autoClose = opts.autoClose ? createAutoClose({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, ...opts.autoClose, onAlert: opts.onAlert }) : null;
   const common = { store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, onAlert: opts.onAlert };
   const intake = opts.slackIntake ? createSlackIntake({ ...common, ...opts.slackIntake }) : null;
-  const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview }) : null;
+  const monitor = opts.shapingReview?.evolution ? createFeedbackMonitor({ ...common, project: opts.shapingReview.project }) : null;
+  const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview, onAgentTask: id => log("agent improvement: " + id) }) : null;
   const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
   const drafts = opts.initiativeDrafts ? createInitiativeDrafts({ ...common, ...opts.initiativeDrafts }) : null;
   const crux = opts.cruxReview ? createCruxReview({ store: opts.store, org: opts.org, stateDir: opts.stateDir, ...opts.cruxReview }) : null;
@@ -91,6 +93,10 @@ export function createBackground(opts: BackgroundOptions) {
     };
   }
   const lanes = [
+    lane("feedback monitor", async () => {
+      const filed = await monitor?.tick();
+      if (filed?.length) log("learning reviews: " + filed.join(", "));
+    }),
     lane("auto close", async () => {
       const r = await autoClose?.tick();
       if (r && (r.closed.length || r.proposed.length)) log(`auto-close: ${JSON.stringify(r)}`);

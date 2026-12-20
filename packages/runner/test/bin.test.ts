@@ -59,6 +59,65 @@ describe("sb-runner executable", () => {
     expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
   });
 
+  it("alerts about a remote localTextModel in tools.json and still starts ordinary tasks", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code" });
+    const orgs = join(w.fakes.root, "orgs");
+    const remoteModel = "https://models.example.com/example-model:4b";
+    mkdirSync(join(orgs, "ex"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify({ runner: { localTextModel: remoteModel } }));
+
+    const out = await promisify(execFile)(process.execPath, [BIN, "--org", "EX", "--once"], {
+      env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state"), SWARM_BOARD_ORGS_DIR: orgs },
+    });
+
+    expect(out.stderr.split("\n").filter((line) => line.includes("[EX] ALERT") && line.includes("runner.localTextModel"))).toHaveLength(1);
+    expect(out.stderr).not.toContain(remoteModel);
+    expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
+  });
+
+  it("--once uses the org's configured local model and waits for the task's output", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, {
+      state: "Todo",
+      title: "次の文章を要約して",
+      description: "来週の定例会は水曜日に開催します。",
+      definition: { outcome: "要約", acceptance: ["要点を含む"], deliverableForm: "テキスト" },
+    });
+    const orgs = join(w.fakes.root, "orgs");
+    const model = "example-model:4b";
+    const summary = "来週の定例会は水曜日です。";
+    mkdirSync(join(orgs, "ex"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify({ runner: { localTextModel: model } }));
+    writeFileSync(join(w.fakes.binDir, "ollama"), `#!/usr/bin/env node
+const { createServer } = require("node:http");
+const server = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  if (JSON.parse(Buffer.concat(chunks)).model !== ${JSON.stringify(model)}) {
+    response.writeHead(404).end();
+    return;
+  }
+  if (request.url === "/api/show") {
+    response.end(JSON.stringify({ capabilities: ["completion"] }));
+  } else if (request.url === "/api/chat") {
+    response.end(JSON.stringify({ done: true, done_reason: "stop", message: { content: ${JSON.stringify(summary)} } }));
+  } else {
+    response.writeHead(404).end();
+  }
+});
+server.listen(0, "127.0.0.1", () => console.error("Listening on 127.0.0.1:" + server.address().port));
+`, { mode: 0o755 });
+
+    const out = await promisify(execFile)(process.execPath, [BIN, "--org", "EX", "--once"], {
+      env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state"), SWARM_BOARD_ORGS_DIR: orgs },
+    });
+
+    expect(out.stderr).toContain(`"localStarted":["${t.identifier}"]`);
+    expect(await w.store.getTask(t.id)).toMatchObject({ state: { name: "In Review" }, output: { body: summary } });
+  });
+
   it("--once leaves the decision loop alone; --decision-loop runs the daily distillation once", async () => {
     const w = await world();
     const t = await w.todo({ project: "web" });

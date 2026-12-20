@@ -119,6 +119,29 @@ describe("board", () => {
     expect(no.status).toBe(400);
   });
 
+  it("adds and takes off a predecessor, and waits for it from On Hold", async () => {
+    const ex = await t.store.createOrg({ key: "EX", name: "Example" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
+    const b = await t.store.createTask(ex.id, { title: "B", attachments: SRC, definition: DEF });
+    const block = (remove?: boolean) => t.call("POST", `/api/tasks/${b.id}/blockers`, { predecessor: a.id, remove });
+
+    expect((await block()).body.blockedBy).toEqual(["EX-1"]);
+    expect((await t.call("POST", `/api/tasks/${b.id}/move`, { to: "Backlog", resumeAfter: [] })).body.resumeAfter).toBe(true);
+    expect((await t.call("POST", `/api/tasks/${b.id}/move`, { to: "Backlog", resumeAfter: null })).body.resumeAfter).toBe(false);
+    expect((await block(true)).body.blockedBy).toEqual([]);
+  });
+
+  it("sets, changes and clears the day an On Hold task goes back", async () => {
+    const ex = await t.store.createOrg({ key: "EX", name: "Example" });
+    const a = await t.store.createTask(ex.id, { title: "A", attachments: SRC, definition: DEF });
+    const move = (resumeOn: unknown) => t.call("POST", `/api/tasks/${a.id}/move`, { to: "Backlog", resumeOn });
+
+    expect((await move("2099-01-05")).body.resumeOn).toBe("2099-01-05");
+    expect((await move("2099-01-12")).body.resumeOn).toBe("2099-01-12");
+    expect((await move(null)).body.resumeOn).toBeNull();
+    expect((await move("soon")).status).toBe(400);
+  });
+
   it("lists projects", async () => {
     const ex = await t.store.createOrg({ key: "EX", name: "Example" });
     await t.store.ensureProject(ex.id, "legal-app");

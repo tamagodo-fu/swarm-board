@@ -220,7 +220,7 @@ sudo systemctl enable --now swarm-board-herdr swarm-board-server swarm-board-run
 
 - 取り込み(Gmail・GitHub・Calendar・Drive・Apple Notes・Gemini のメモ、Slack): `docs/intake-sources.md`
 - Slack で Inbox を回す bot: `docs/slack-app-setup.md`
-- 自動クローズ・週次の見直しなど: `packages/runner/src/org-config.ts` の `OrgConfig`
+- 自動クローズ・判断の規則の見直しなど: `packages/runner/src/org-config.ts` の `OrgConfig`
 
 ## 困った時
 

@@ -45,7 +45,13 @@ export interface Command {
   run(a: Args): Promise<Result>;
 }
 
-const taskLine = (t: Task) => `${t.identifier}\t${t.state.name}\t${t.title}\n`;
+/** The predecessors an open task still waits for. */
+const waitsFor = (t: Task) => (t.state.type === "completed" || t.state.type === "canceled" ? [] : t.blockedBy);
+const waitNote = (t: Task) => {
+  const notes = [t.resumeOn ? `${t.resumeOn} に Todo へ` : "", waitsFor(t).length ? `${waitsFor(t).join(", ")} 待ち${t.resumeAfter ? "、終われば Todo へ" : ""}` : ""].filter(Boolean);
+  return notes.length ? ` (${notes.join("、")})` : "";
+};
+const taskLine = (t: Task) => `${t.identifier}\t${t.state.name}${waitNote(t)}\t${t.title}\n`;
 const tasksOut = (tasks: Task[]): Result => ({ value: tasks, text: tasks.map(taskLine).join("") });
 /** One --brief row: identifier, state, priority, project, delegate, flags (open asks, output, put off, due), title. */
 const briefLine = (t: Task) => {
@@ -54,6 +60,8 @@ const briefLine = (t: Task) => {
     t.output ? `output${t.output.to ? `→${t.output.to}` : ""}${t.output.send ? "+send" : ""}` : "",
     t.putOffAt ? "put-off" : "",
     t.dueDate ? `due:${t.dueDate}` : "",
+    t.resumeOn ? `todo-on:${t.resumeOn}` : "",
+    waitsFor(t).length ? `waits:${waitsFor(t).join("+")}${t.resumeAfter ? "→todo" : ""}` : "",
   ].filter(Boolean).join(",");
   return `${t.identifier}\t${t.state.name}\tp${t.priority}\t${t.project ?? "-"}\t${t.delegate ?? "-"}\t${flags || "-"}\t${t.title}\n`;
 };
@@ -83,6 +91,8 @@ export const briefTask = (t: Task) => ({
   state: t.state.name,
   priority: t.priority,
   dueDate: t.dueDate,
+  ...(t.resumeOn ? { resumeOn: t.resumeOn } : {}),
+  ...(waitsFor(t).length ? { waitsFor: waitsFor(t) } : {}),
   project: t.project,
   initiative: t.initiative,
   delegate: t.delegate,
@@ -132,6 +142,33 @@ const many = { type: "string", multiple: true } as const;
 const one = { type: "string" } as const;
 const flag = { type: "boolean" } as const;
 
+/** `tasks block` / `tasks unblock`: the agent working on the waiting task, never the person (that is `tasks link`). */
+function blockCommand(remove: boolean): Command {
+  return {
+    usage: remove
+      ? '<EX-8> --by <EX-7> [--said "<the human\'s words>"] [--agent A] [--json]   (EX-8 no longer waits for EX-7; you take off only what you added, the rest with --said)'
+      : '<EX-8> --by <EX-7> [--said "<the human\'s words>"] [--agent A] [--json]   (EX-8 waits: it is not started until EX-7 is finished; only on the task you work on)',
+    options: { by: one, said: one, agent: one },
+    run: async (a) => {
+      const by = str(a, "by") ?? "";
+      if (!by) throw new SwarmBoardError("validation", "name the task to wait for (--by)");
+      return taskOut(await ops.block(a.ctx, need(a, 0, "task"), by, { remove, agent: agentOf(a), said: str(a, "said") }));
+    },
+  };
+}
+/** `tasks link` / `tasks unlink`: the person's own add and take-off. */
+function linkCommand(remove: boolean): Command {
+  return {
+    human: true,
+    usage: `<EX-8> --after <EX-7> [--json]   (${remove ? "EX-8 no longer waits for EX-7" : "EX-8 waits: it is not started until EX-7 is finished"})`,
+    options: { after: one },
+    run: async (a) => {
+      const after = str(a, "after") ?? "";
+      if (!after) throw new SwarmBoardError("validation", "name the task to wait for (--after)");
+      return taskOut(await ops.block(a.ctx, need(a, 0, "task"), after, { remove }));
+    },
+  };
+}
 const agentOf = (a: Args) => ops.agentName(str(a, "agent") ?? a.io.env.SWARM_BOARD_AGENT);
 
 /** Commands a person's own session runs too (no SWARM_BOARD_AGENT there). */
@@ -380,8 +417,15 @@ const reportCommands: Record<string, Command> = {
       };
     },
   },
+  "judgment learning": {
+    usage: "[--json]   (first-review outcomes and evolution proposals)",
+    run: async (a) => {
+      const value = await judgment.learning(a.ctx, defaultStateDir(a.io.env));
+      return { value, text: JSON.stringify(value, null, 2) + "\n" };
+    },
+  },
   "judgment scores": {
-    usage: "[--json]   (the judgement skill's latest score and trend per judgement, from the weekly evaluation)",
+    usage: "[--json]   (the judgement skill's latest score and trend per judgement, from activity-based evaluations)",
     run: async (a) => {
       const { rows, latest } = await judgment.scores(a.ctx, defaultStateDir(a.io.env));
       if (!latest) return { value: { rows, latest }, text: "no evaluation yet\n" };
@@ -532,12 +576,22 @@ export const COMMANDS: Record<string, Command> = {
   "tasks reject": actCommand("reject", "<EX-8> [--comment C] [--ask ASK_ID] [--json]"),
   "tasks archive": actCommand("archive", "<EX-8> [--comment C] [--json]"),
   "tasks done": actCommand("done", "<EX-8> [--comment C] [--send | --no-send] [--json]", ops.SEND_OPTIONS),
+  "tasks state": {
+    usage: '<EX-8> <state> --reason R [--said "<the human\'s words>"] [--until YYYY-MM-DD|none] [--after EX-7,…|none] [--agent A] [--json]   (--after, with On Hold: back to Todo when those tasks are finished, with --until too when both hold; --until, with On Hold: the day it goes back to Todo by itself; also on a task already On Hold, none takes it off. The agent holding the task moves it: On Hold/Backlog, Draft/Triage, Todo, In Progress, In Review on its own; Done, Archived, reopening or leaving Draft only with --said, quoted from the task)',
+    options: { reason: one, said: one, agent: one, until: one, after: one },
+    run: async (a) =>
+      taskOut(await ops.agentMove(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), agentOf(a), { reason: str(a, "reason"), said: str(a, "said"), resumeOn: ops.untilDay(str(a, "until")), after: ops.afterList(str(a, "after")) })),
+  },
   "tasks move": {
     human: true,
-    usage: "<EX-8> <state> [--comment C] [--send | --no-send] [--json]   (--send / --no-send: In Review → Done with a send still to do)",
-    options: { comment: one, ...ops.SEND_OPTIONS },
-    run: async (a) => taskOut(await ops.move(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), str(a, "comment"), sendChoiceOf(a))),
+    usage: "<EX-8> <state> [--comment C] [--until YYYY-MM-DD|none] [--after EX-7,…|none] [--send | --no-send] [--json]   (--until / --after: with On Hold, what it waits for to go back to Todo; --send / --no-send: In Review → Done with a send still to do)",
+    options: { comment: one, until: one, after: one, ...ops.SEND_OPTIONS },
+    run: async (a) => taskOut(await ops.move(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), str(a, "comment"), sendChoiceOf(a), ops.untilDay(str(a, "until")), ops.afterList(str(a, "after")))),
   },
+  "tasks block": blockCommand(false),
+  "tasks unblock": blockCommand(true),
+  "tasks link": linkCommand(false),
+  "tasks unlink": linkCommand(true),
   "tasks snooze": {
     human: true,
     usage: "<EX-8> [--clear] [--comment C] [--json]",
@@ -615,6 +669,7 @@ function taskDetail(t: Task): string {
     `${t.identifier}  ${t.title}`,
     `state: ${t.state.name}${t.landing ? " (landing)" : ""}  priority: ${t.priority}  project: ${t.project ?? "-"}  initiative: ${t.initiative ?? "-"}  delegate: ${t.delegate ?? "-"}`,
   ];
+  if (waitNote(t)) lines.push(`waits:${waitNote(t)}`);
   if (t.description) lines.push("", t.description);
   if (t.definition) {
     lines.push("", `outcome: ${t.definition.outcome}`, `form: ${t.definition.deliverableForm}`);

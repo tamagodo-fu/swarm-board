@@ -54,7 +54,7 @@ async function sb(w: World, argv: string[]) {
 const proposalTask = async (w: World) => (await w.store.listTasks(w.org.id, { states: ["Triage"] })).find((t) => t.labels.includes("judgment-proposal"));
 const proposalId = (description: string) => /sb judgment apply (\S+)`/.exec(description)![1]!;
 
-describe("weekly improvement of the judgement skill", () => {
+describe("activity-based improvement of the judgement skill", () => {
   it("files a rewrite that scores higher as one Triage task with the diff and the scores; the person's go has it written into the org's own rules", async () => {
     const w = await world();
     await missedChore(w);
@@ -71,6 +71,9 @@ describe("weekly improvement of the judgement skill", () => {
     expect(task.description).toContain(`+ ${RULE}`);
     expect(readFileSync(join(dir, "priority.md"), "utf8")).not.toContain(RULE); // nothing changes before the go
 
+    const calls = w.fakes.calls("claude").length;
+    expect((await improve(w, dir, c => c)).filed).toBeNull();
+    expect(w.fakes.calls("claude")).toHaveLength(calls);
     await w.store.act(task.id, "go");
     const applied = await sb(w, ["judgment", "apply", proposalId(task.description)]);
 

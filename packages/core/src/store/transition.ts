@@ -3,6 +3,7 @@ import type { Param, Sql } from "../db/sql.ts";
 import { STATE_TYPES } from "../states.ts";
 import type { StateName, Task } from "../types.ts";
 import { type Ctx, type Tracker, update, updateTaskRow } from "./context.ts";
+import { tellArchived } from "./blockers.ts";
 import { announceUnblocked, blockedTargets } from "./tasks.ts";
 
 export async function setState(
@@ -15,6 +16,8 @@ export async function setState(
 ): Promise<number> {
   const now = ctx.now();
   const cols: Record<string, Param> = { state_name: to, state_type: STATE_TYPES[to], state_changed_at: now, held_by_hand: 0, ...extra };
+  // What it waits for to go back belongs to On Hold.
+  if (to !== "Backlog") Object.assign(cols, { resume_on: null, resume_after: 0 });
   if (to === "In Progress" && !t.startedAt) cols.started_at = now;
   if (to === "Done") cols.completed_at = now;
   if (t.state.name === "Done" && to !== "Done") cols.completed_at = null;
@@ -28,7 +31,11 @@ export async function setState(
   }
   const version = await updateTaskRow(ctx, tx, t, cols, tr);
   if (to === "Canceled") await closeOut(ctx, tx, t, tr);
-  if (to === "Done" || to === "Canceled") await announceUnblocked(ctx, tx, await blockedTargets(tx, t.id));
+  if (to === "Done" || to === "Canceled") {
+    const next = await blockedTargets(tx, t.id);
+    await announceUnblocked(ctx, tx, next);
+    if (to === "Canceled") await tellArchived(ctx, tx, t, next);
+  }
   return version;
 }
 

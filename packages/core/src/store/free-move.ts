@@ -14,7 +14,7 @@ interface Taken {
  * Takes the task from whoever works on it (as 止める does): leases released, lapsed ones too (their agent could
  * still renew them), runs ended, open asks canceled. Returns the run that was holding it.
  */
-async function takeBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker, reason: "stopped" | "archived"): Promise<Taken | null> {
+export async function takeBack(ctx: Ctx, tx: Sql, t: Task, tr: Tracker | undefined, reason: "stopped" | "archived" | "moved"): Promise<Taken | null> {
   const now = ctx.now();
   const held = await tx.all<Row & { id: string; run_id: string; agent: string }>(
     "SELECT id, run_id, agent FROM leases WHERE task_id = ? AND released_at IS NULL ORDER BY acquired_at",

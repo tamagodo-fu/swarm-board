@@ -55,7 +55,13 @@ export function kindOf(t: Task): Kind | null {
   return null;
 }
 
-export const agentOf = (t: Task): string => t.lease?.agent ?? t.delegate ?? "agent";
+/** On the card and row of an On Hold task with a day: "12/21 に Todo". */
+export const resumeLabel = (t: Task): string | null => (t.resumeOn ? `${t.resumeOn.slice(5).replace("-", "/")} に Todo` : null);
+/** The predecessors an open task still waits for. */
+export const waitLabel = (t: Task): string | null =>
+  t.state.type !== "completed" && t.state.type !== "canceled" && t.blockedBy.length ? `${t.blockedBy.join(", ")} 待ち` : null;
+
+export const agentOf =(t: Task): string => t.lease?.agent ?? t.delegate ?? "agent";
 
 // ---- asks: the agent's payload, shown as is ----
 export interface QuestionView {

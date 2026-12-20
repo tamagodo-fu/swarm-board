@@ -182,7 +182,7 @@ export interface Lease {
   acquiredAt: string;
   expiresAt: string;
   releasedAt: string | null;
-  releaseReason: "released" | "expired" | "submitted" | "archived" | "stopped" | null;
+  releaseReason: "released" | "expired" | "submitted" | "archived" | "stopped" | "moved" | null;
 }
 
 export type RunStatus = "running" | "ended" | "expired";
@@ -301,6 +301,10 @@ export interface Task {
   attachments: Attachment[];
   /** When the person put it off (後回し): it waits behind everything else until they act on it. */
   putOffAt: string | null;
+  /** YYYY-MM-DD: the day this On Hold task goes back to Todo by itself. Null outside On Hold, or with no day. */
+  resumeOn: string | null;
+  /** On Hold goes back to Todo once every predecessor (`blockedBy`) is finished; with `resumeOn` too, both must hold. */
+  resumeAfter: boolean;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
@@ -553,10 +557,29 @@ export interface ActOptions {
   undoable?: boolean;
 }
 
+export interface AgentMoveOptions {
+  agent: string;
+  reason: string;
+  /** The person's own words asking for the move, as they are on the task. */
+  said?: string;
+  run?: RunRef;
+  /** With a move to Backlog (On Hold), also on a task already there: the day it goes back to Todo; null takes the day off. */
+  resumeOn?: string | null;
+  /** With a move to Backlog: predecessors (task ids) it waits for before going back to Todo; null drops that wait. */
+  resumeAfter?: string[] | null;
+}
+
+/** Who adds or takes off a predecessor; the person when neither is given. */
+export interface BlockBy {
+  actor?: Actor;
+  agent?: { name: string; run?: RunRef; said?: string };
+}
+
 export interface ClaimOptions {
   agent: string;
-  /** Preferred agent to save when the task has no delegate and this run uses a substitute. Defaults to agent. */
-  defaultDelegate?: string;
+  /** Preferred agent to save when the task has no delegate. Defaults to agent; null leaves it unassigned. */
+  defaultDelegate?: string | null;
+  expectedRevision?: TaskRevision;
   /** Default 10 minutes. */
   ttlMs?: number;
   herdrWorkspace?: string | null;
@@ -582,6 +605,8 @@ export interface RunRef {
 }
 
 export interface SubmitInput {
+  /** Refuse to submit a result for an older task definition or conversation. */
+  expectedRevision?: TaskRevision;
   output?: Output | null;
   /** Outside writes to perform after approval (sent via swarm-board). */
   effects?: EffectInput[];
@@ -593,6 +618,12 @@ export interface SubmitInput {
   done?: boolean;
   /** Short note for history. */
   note?: string;
+}
+
+export interface TaskRevision {
+  version: number;
+  /** Sequence of the latest event for this task. */
+  eventSeq: number;
 }
 
 export type GrantCheck =
@@ -699,6 +730,9 @@ export interface Store {
   // relations
   addRelation(fromTaskId: string, type: RelationType, toTaskId: string, actor?: Actor): Promise<TaskRelation>;
   removeRelation(relationId: string, actor?: Actor): Promise<void>;
+  /** `taskId` waits for `predecessorId` (not claimable until it is Done or Canceled). Returns the waiting task. */
+  block(taskId: string, predecessorId: string, by?: BlockBy): Promise<Task>;
+  unblock(taskId: string, predecessorId: string, by?: BlockBy): Promise<Task>;
 
   // human operations (all undoable)
   /** go / reject / archive on the task's current decision: open ask > In Review > Triage. */
@@ -707,7 +741,9 @@ export interface Store {
    * Board drag. The human (the default actor) may move from any state to any other; moving to the current state
    * changes nothing. An agent or the system only follows `HUMAN_MOVES`.
    */
-  move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor; send?: boolean }): Promise<Task>;
+  move(taskId: string, to: StateName, opts?: { comment?: string; actor?: Actor; send?: boolean; resumeOn?: string | null; resumeAfter?: string[] | null }): Promise<Task>;
+  /** Moves the org's On Hold tasks whose day has come and/or whose predecessors are finished back to Todo. The runner calls it. */
+  resumeDue(orgId: string): Promise<Task[]>;
   /** 止める: take the task back from its agent (lease released, run ended, open asks canceled) to Todo. */
   stop(taskId: string, opts?: { comment?: string; actor?: Actor }): Promise<Task>;
   /**
@@ -729,6 +765,11 @@ export interface Store {
   /** Expired leases → run marked expired, its open asks canceled, and the task back to Todo unless another run holds it. Returns affected tasks. */
   expireLeases(orgId?: string): Promise<Task[]>;
   updateRun(runId: string, patch: Partial<Pick<Run, "herdrWorkspace" | "herdrPane" | "sessionId">>): Promise<Run>;
+  /**
+   * The agent moves the task it works on. Closing it, reopening it, taking it out of Draft, or undoing the person's
+   * own move needs their words from the task (`said`). Sends nothing and is not undoable.
+   */
+  agentMove(taskId: string, to: StateName, o: AgentMoveOptions): Promise<Task>;
   /** In Progress → In Review (releases the lease). Replaces any not-yet-approved effects. */
   submitForReview(taskId: string, agent: string, input: SubmitInput, from?: RunRef): Promise<Task>;
 

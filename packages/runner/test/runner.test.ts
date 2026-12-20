@@ -660,3 +660,21 @@ describe("runner: the first prompt", () => {
     expect(firstCommand(w)).not.toContain("put_page");
   });
 });
+
+describe("runner: On Hold until a day", () => {
+  it("moves the task back to Todo on that day and starts it", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code" });
+    const day = new Date(w.clock.now.getTime() + 2 * 24 * 3600_000).toLocaleDateString("sv-SE");
+    await w.store.move(t.id, "Backlog", { resumeOn: day });
+
+    expect((await runnerFor(w).tick()).resumed).toEqual([]);
+    expect((await w.store.getTask(t.id))!.state.name).toBe("Backlog");
+
+    w.clock.advance(2 * 24 * 3600_000);
+    const report = await runnerFor(w).tick();
+    expect(report.resumed).toEqual([t.identifier]);
+    expect(report.started).toEqual([expect.objectContaining({ task: t.identifier })]);
+  });
+});

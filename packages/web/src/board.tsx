@@ -24,7 +24,7 @@ import { Detail } from "./detail.tsx";
 import { useDrag } from "./drag.ts";
 import { PriorityIcon, StatusIcon } from "./icons.tsx";
 import { loadEvents, moveTo, S, set, taskById } from "./store.ts";
-import { agentOf, colOf, type Col } from "./view.ts";
+import { agentOf, colOf, resumeLabel, waitLabel, type Col } from "./view.ts";
 
 const LANE_WIDTH = "15rem";
 const PEEK_WIDTH = "36rem";
@@ -144,6 +144,8 @@ function Rows({ tasks }: { tasks: Task[] }) {
                   {initiativesOf(t, S.initiatives).slice(0, 1).map((i) => <Token key={i.key} size="sm" label={`◎ ${i.name}`} />)}
                   {t.delegate || t.lease ? <Token size="sm" label={agentOf(t)} /> : null}
                   {t.dueDate ? <Text type="supporting" color="secondary">{t.dueDate.slice(5).replace("-", "/")}</Text> : null}
+                  {waitLabel(t) ? <Text type="supporting" color="secondary">{waitLabel(t)}</Text> : null}
+                  {t.resumeOn ? <Text type="supporting" color="secondary">{resumeLabel(t)}</Text> : null}
                 </HStack>
               }
               {...tid("row", { "data-key": t.identifier })}

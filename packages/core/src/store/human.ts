@@ -8,6 +8,8 @@ import { addMs, appendEvent, type Ctx, insert, newId, newTracker, SYSTEM, type T
 import { mustTask } from "./load.ts";
 import { checkReadyForTodo } from "./rules.ts";
 import { moveFreely } from "./free-move.ts";
+import { afterLine, writeResumeAfter } from "./blockers.ts";
+import { checkResumeOn, resumeLine, writeResumeOn } from "./resume-on.ts";
 import { cancelLanding, closeOut, revokeGrants, setState } from "./transition.ts";
 
 export interface Outcome {
@@ -216,13 +218,31 @@ export function humanApi(ctx: Ctx) {
     },
 
     /** Board drag (mock `move`). The human goes anywhere (free-move.ts); others follow HUMAN_MOVES. */
-    move(taskId: string, to: StateName, o: { comment?: string; actor?: Actor; send?: boolean } = {}): Promise<Task> {
+    move(taskId: string, to: StateName, o: { comment?: string; actor?: Actor; send?: boolean; resumeOn?: string | null; resumeAfter?: string[] | null } = {}): Promise<Task> {
       const actor = o.actor ?? YOU;
       return humanAction(ctx, taskId, actor, async (tx, t, tr) => {
         const from = t.state.name;
         const c = (o.comment ?? "").trim();
         if (!STATE_NAMES.includes(to)) fail("validation", `unknown state ${String(to)}`);
-        if (actor.kind === "human") return moveFreely(ctx, tx, t, tr, to, c, actor, o.send);
+        checkResumeOn(ctx, to, o.resumeOn);
+        if (o.resumeAfter !== undefined && to !== "Backlog") fail("validation", "waiting for a predecessor goes with On Hold only");
+        if (actor.kind === "human") {
+          // Already On Hold: only what it waits for changes.
+          if (to === "Backlog" && from === "Backlog") {
+            const lines: string[] = [];
+            if (o.resumeOn !== undefined && (await writeResumeOn(ctx, tx, t, o.resumeOn, tr))) lines.push(resumeLine(o.resumeOn));
+            if (o.resumeAfter !== undefined && (await writeResumeAfter(ctx, tx, t, o.resumeAfter, actor, tr))) lines.push(afterLine(o.resumeAfter !== null));
+            if (!lines.length) return null;
+            return { type: "updated", body: [c, ...lines].filter(Boolean).join("\n"), data: o.resumeOn !== undefined ? { resumeOn: o.resumeOn } : {} };
+          }
+          const out = await moveFreely(ctx, tx, t, tr, to, c, actor, o.send);
+          if (!out || (!o.resumeOn && !o.resumeAfter)) return out;
+          const lines: string[] = [];
+          if (o.resumeOn && (await writeResumeOn(ctx, tx, t, o.resumeOn, tr))) lines.push(resumeLine(o.resumeOn));
+          if (o.resumeAfter && (await writeResumeAfter(ctx, tx, t, o.resumeAfter, actor, tr))) lines.push(afterLine(true));
+          return { ...out, body: [out.body, ...lines].filter(Boolean).join("\n"), data: { ...out.data, ...(o.resumeOn ? { resumeOn: o.resumeOn } : {}) } };
+        }
+        if (o.resumeOn !== undefined || o.resumeAfter !== undefined) fail("validation", "an agent sets the day with its own move (sb tasks state … --until / --after)");
         if (!HUMAN_MOVES[from].includes(to)) fail("invalid_transition", `${actor.name} cannot move ${t.identifier} from ${from} to ${to}`);
         if (to === "Canceled") return archive(ctx, tx, t, tr, c);
         if (to === "Todo" && from === "Triage") return approveDefinition(ctx, tx, t, tr, c, actor);

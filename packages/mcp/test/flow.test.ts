@@ -105,9 +105,17 @@ describe("swarm-board MCP — human operations", () => {
     expect((await call("tasks_undo", {})).task.state.name).toBe("In Review");
 
     const u = await store.createTask(org.id, { title: "u" });
-    expect(await call("tasks_move", { task: u.identifier, state: "Backlog" })).toMatchObject({ state: { name: "Backlog" } });
+    expect(await call("tasks_move", { task: u.identifier, state: "Backlog", resumeOn: "2099-01-05" })).toMatchObject({ state: { name: "Backlog" }, resumeOn: "2099-01-05" });
     expect((await call("tasks_snooze", { task: u.identifier })).putOffAt).toEqual(expect.any(String));
     expect((await call("tasks_snooze", { task: u.identifier, clear: true })).putOffAt).toBeNull();
     expect(await call("tasks_archive", { task: u.identifier })).toMatchObject({ state: { name: "Canceled" } });
+  });
+
+  it("lets an agent put its task On Hold with a day to go back", async () => {
+    const { store, org, call } = await connect();
+    const t = await store.createTask(org.id, { title: "t", state: "Todo", ...READY });
+    await store.claimTask(t.id, { agent: "codex" });
+    const held = await call("tasks_state", { task: t.identifier, agent: "codex", state: "Backlog", reason: "later", resumeOn: "2099-01-05" });
+    expect(held).toMatchObject({ state: { name: "Backlog" }, resumeOn: "2099-01-05" });
   });
 });

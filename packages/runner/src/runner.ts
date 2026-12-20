@@ -1,9 +1,9 @@
-// The runner: on each tick, returns expired tasks to Todo and starts claimable ones in herdr panes.
+// The runner: on each tick, returns expired tasks to Todo and starts claimable ones.
 import { runsHere } from "./machine.ts";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ClaimResult, Org, Store, Task } from "@swarm-board/core";
+import { SwarmBoardError, type ClaimResult, type Org, type Store, type Task, type TaskEvent } from "@swarm-board/core";
 import { ERRAND_LABEL, FROM_CHIEF_OF_STAFF_LABEL, listTaskFiles, writeRunVars, resumeOrFresh, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
@@ -11,7 +11,7 @@ import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
 import { writeClaudeSettings } from "./hooks-settings.ts";
 import { relayLateAnswers } from "./late-answers.ts";
 import { claudeWorkersHeld, heldUntil } from "./model-limits.ts";
-import { choosePaneModel, launchedLine, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
+import { choosePaneModel, launchedLine, EFFORT_LINE, MODEL_LINE, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
 import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from "./pane-watch.ts";
 import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { copilotGuardProblem, copilotHooked } from "./copilot-guard.ts";
@@ -31,6 +31,10 @@ import { choreDir, DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdi
 import { ensureWorktree, removeDoneWorktrees } from "./worktree.ts";
 import type { OrgConfig } from "./org-config.ts";
 import { confinedLaunch, fromIntake, removeClosedPanes } from "./sandbox.ts";
+import { INTAKE_ACTOR } from "./ledger-cases.ts";
+import { localRequest, runLocalText } from "./local-text.ts";
+import { allowedReplyOrigin, localReplyRequest } from "./local-reply.ts";
+import { localBrowserUrl, readLocalBrowserPage } from "./local-browser.ts";
 
 export interface RunnerOptions {
   /** Keep the Chief of Staff's chat tab in the swarm-board workspace (the resident runner turns it on). */
@@ -82,6 +86,10 @@ export interface RunnerOptions {
   codexOnClaudeLimit?: boolean;
   /** Max tasks running at once in this org. Default 4. */
   maxConcurrent?: number;
+  /** Optional local model for short self-contained text tasks. */
+  localTextModel?: string;
+  localReplyDrafts?: boolean;
+  localBrowserUrls?: readonly string[];
   herdr?: Herdr;
   /** Clock for lease expiry checks (tests share the store's fake clock). */
   now?: () => Date;
@@ -103,6 +111,8 @@ export interface Started {
 export interface TickReport {
   stopped: null | "anthropic_api_key";
   expired: string[];
+  /** On Hold tasks whose day came, moved back to Todo. */
+  resumed: string[];
   /** Leases renewed because their agent is still alive in its pane (it did not heartbeat). */
   kept: string[];
   /** Runs the runner stopped (back to Todo): on a usage limit, or idle without submitting or asking. */
@@ -120,10 +130,50 @@ export interface TickReport {
   /** herdr tabs closed because their run is over (submitted, expired, stopped, Done / Canceled), unless it waits on the human. */
   closed: string[];
   started: Started[];
+  localStarted: string[];
   skipped: Array<{ task: string; reason: "capacity" | "no_project_dir" | "launch_failed" | "model_limit" | "elsewhere" }>;
 }
 
 const RUNNER = { kind: "system", name: "runner" } as const;
+const LOCAL_AGENT = "local-text";
+// Each inference starts an Ollama server. Share one slot across the orgs in this runner process.
+let localInUse = false;
+
+type LocalWork =
+  | { kind: "text" | "reply"; request: string }
+  | { kind: "browser"; url: string; question: string; requirements: string; allowedUrls: readonly string[] };
+
+function browserWork(task: Task, allowedUrls: readonly string[]): LocalWork | null {
+  const url = localBrowserUrl(task.description);
+  const question = task.description.split(/\r?\n/).slice(1).join("\n").trim() || task.title.trim();
+  if (!url || !allowedUrls.includes(url) || question.length > 1000 || task.project || task.parentId || task.output ||
+    task.sendPermitted || task.drafting || task.heldByHand || task.labels.length || task.attachments.length ||
+    task.premises.length || task.children.length || task.relations.length || (task.estimate != null && task.estimate !== 1)) return null;
+  const definition = task.definition;
+  const requirements = definition ? [definition.outcome, ...definition.acceptance].join("\n") : "";
+  if (definition && (requirements.length > 400 ||
+    !/^(?:テキスト|本文|文章|plain text|text)$/i.test(definition.deliverableForm.trim()))) return null;
+  return { kind: "browser", url, question, requirements, allowedUrls };
+}
+
+function localHistory(task: Task, events: TaskEvent[], work: LocalWork): boolean {
+  const created = events.find((event) => event.type === "created");
+  if (created?.actor.kind !== "human" && created?.actor.kind !== "system") return false;
+  if (work.kind === "reply" && !allowedReplyOrigin(task, created)) return false;
+  if (work.kind === "browser" && created.actor.kind !== "human") return false;
+  if (work.kind === "text" && created.actor.kind === "system" && INTAKE_ACTOR.test(created.actor.name)) return false;
+  return !events.some((event) => {
+    const body = event.body.trim();
+    const triage = event.actor.kind === "system" && event.actor.name === "triage";
+    if (event.type === "feedback" || event.type === "rejected" || event.type === "submitted" || event.type === "claimed") return true;
+    if (event.actor.kind === "human" && event.type !== "created" && body) return true;
+    if (event.type === "approved_definition") return !!body && !triage;
+    if (event.type !== "comment" || !body) return false;
+    // Triage writes informational comments and a default Sonnet line for ordinary work.
+    const model = MODEL_LINE.exec(body)?.[1];
+    return !triage || EFFORT_LINE.test(body) || (!!model && model !== "sonnet");
+  });
+}
 
 const PASSED_ENV = ["SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA"] as const;
 
@@ -177,6 +227,113 @@ export function createRunner(opts: RunnerOptions) {
   const paneWatch = createPaneWatch(store, herdr, opts.stateDir, opts.stalled, mine);
   const paneTalk = createPaneTalk(store, { claudeProjectsDir: join(home, ".claude", "projects"), now });
   const chooseProject = createProjectChooser({ store, env, stateDir: opts.stateDir, projectRoots: opts.projectRoots });
+  let localRun: Promise<void> | undefined;
+
+  async function settleLocal(): Promise<void> {
+    await localRun;
+  }
+
+  async function finishLocal(claim: ClaimResult, work: LocalWork, model: string): Promise<void> {
+    const { task, run } = claim;
+    const ref = { runId: run.id };
+    try {
+      const events = await store.listEvents(task.id);
+      const claimed = events.find((event) => event.type === "claimed" && event.data.runId === run.id);
+      if (!claimed || events.at(-1)?.seq !== claimed.seq || listTaskFiles(opts.stateDir, task.id).length) {
+        throw new SwarmBoardError("conflict", "task changed");
+      }
+      let request: string;
+      let note = "ローカルモデルで作成しました。";
+      if (work.kind === "browser") {
+        const page = await readLocalBrowserPage(work.url, work.allowedUrls);
+        request = JSON.stringify({ operation: "answer-browser-read", question: work.question, requirements: work.requirements, text: page.text });
+        note = "公開ページを参照し、ローカルモデルで作成しました。\n" + work.url;
+      } else {
+        request = work.request;
+        if (work.kind === "reply") note = "ローカルモデルで返信の下書きを作成しました。送信は行っていません。";
+      }
+      const body = await runLocalText(request, model);
+      if (listTaskFiles(opts.stateDir, task.id).length) throw new SwarmBoardError("conflict", "task files changed");
+      await store.submitForReview(task.id, LOCAL_AGENT, {
+        output: { body },
+        note,
+        expectedRevision: { version: task.version, eventSeq: claimed.seq },
+      }, ref);
+    } catch (err) {
+      if (err instanceof SwarmBoardError && err.code === "lease_not_held") return;
+      const failure = err instanceof SwarmBoardError && err.code === "conflict"
+        ? "処理中にタスクが変わったため、ローカル処理を取り消しました。"
+        : "ローカル処理に失敗しました。";
+      const reason = failure + (work.kind === "browser"
+        ? "タスクの URL と許可リストを確認してください。ペインで続ける場合は Browser-Read: の行を削除して担当エージェントを指定してください。"
+        : "続けるには担当エージェントを指定してください。");
+      alert(`${task.identifier}: ${reason}`);
+      try {
+        await store.agentMove(task.id, "Backlog", { agent: LOCAL_AGENT, run: ref, reason });
+      } catch (moveError) {
+        if (!(moveError instanceof SwarmBoardError && moveError.code === "lease_not_held")) {
+          alert(`${task.identifier}: ローカル処理の失敗後にタスクを保留できませんでした。`);
+        }
+      }
+    }
+  }
+
+  async function tryLocal(task: Task, report: TickReport): Promise<"started" | "skipped" | "normal"> {
+    const browserUrls = opts.localBrowserUrls;
+    const browser = browserUrls !== undefined && task.description.startsWith("Browser-Read:");
+    const blockedBrowser = () => {
+      if (!browser) return "normal" as const;
+      report.skipped.push({ task: task.identifier, reason: "launch_failed" });
+      return "skipped" as const;
+    };
+    // An interrupted run may have expired back to Todo. An explicit assignment can take it up.
+    if (!task.delegate && !task.output && task.runs.some((run) => run.agent === LOCAL_AGENT)) {
+      report.skipped.push({ task: task.identifier, reason: "launch_failed" });
+      return "skipped";
+    }
+    const model = opts.localTextModel;
+    if (!model || task.delegate || task.runs.length || task.state.name !== "Todo") return blockedBrowser();
+    let work: LocalWork | null = null;
+    if (browser) {
+      if (Array.isArray(browserUrls)) work = browserWork(task, browserUrls);
+    } else {
+      const reply = opts.localReplyDrafts === true ? localReplyRequest(task) : null;
+      const request = reply ?? localRequest(task);
+      if (request) work = { kind: reply ? "reply" : "text", request };
+    }
+    if (!work) return blockedBrowser();
+    try {
+      if (listTaskFiles(opts.stateDir, task.id).length) return blockedBrowser();
+      const events = await store.listEvents(task.id);
+      const lastEvent = events.at(-1);
+      if (!lastEvent || !localHistory(task, events, work) || (work.kind !== "reply" && await fromIntake(store, task))) {
+        return blockedBrowser();
+      }
+      if (localInUse) {
+        report.skipped.push({ task: task.identifier, reason: "capacity" });
+        return "skipped";
+      }
+      localInUse = true;
+      const claim = await store.claimTask(task.id, {
+        agent: LOCAL_AGENT,
+        defaultDelegate: null,
+        expectedRevision: { version: task.version, eventSeq: lastEvent.seq },
+      }).catch((error: unknown) => {
+        localInUse = false;
+        throw error;
+      });
+      localRun = finishLocal(claim, work, model).finally(() => {
+        localInUse = false;
+        localRun = undefined;
+      });
+      report.localStarted.push(task.identifier);
+      return "started";
+    } catch {
+      alert(`${task.identifier}: ローカル処理を開始できませんでした。`);
+      report.skipped.push({ task: task.identifier, reason: "launch_failed" });
+      return "skipped";
+    }
+  }
 
   /** The task with the project its content points to. A failed judgement never keeps it from starting. */
   async function withProject(org: Org, task: Task): Promise<Task> {
@@ -433,7 +590,7 @@ export function createRunner(opts: RunnerOptions) {
 
   async function tick(): Promise<TickReport> {
     const org = await resolveOrg();
-    const report: TickReport = { stopped: null, expired: [], kept: [], stalled: [], nudged: [], blocked: [], relayed: [], talk: [], outputs: [], closed: [], started: [], skipped: [] };
+    const report: TickReport = { stopped: null, expired: [], resumed: [], kept: [], stalled: [], nudged: [], blocked: [], relayed: [], talk: [], outputs: [], closed: [], started: [], localStarted: [], skipped: [] };
     const watched = await paneWatch.tick(org.id, now());
     report.kept = watched.kept;
     report.nudged = watched.nudged;
@@ -441,6 +598,7 @@ export function createRunner(opts: RunnerOptions) {
     report.stalled = watched.stalled.map(({ task, reason }) => ({ task, reason }));
     if (watched.stalled.length) alert(stalledAlert(watched.stalled));
     report.expired = (await store.expireLeases(org.id)).map((t) => t.identifier);
+    report.resumed = (await store.resumeDue(org.id)).map((t) => t.identifier);
     report.relayed = await relayLateAnswers(store, herdr, opts.stateDir, org.id);
     await recordFallbacks(store, opts.stateDir);
     report.talk = await paneTalk.tick(org.id).catch((err: unknown) => {
@@ -474,7 +632,12 @@ export function createRunner(opts: RunnerOptions) {
         report.skipped.push({ task: task.identifier, reason: "capacity" });
         continue;
       }
-      // A task that names a project waits for its folder; one without a project does not wait.
+      const local = await tryLocal(task, report);
+      if (local !== "normal") {
+        if (local === "started") running++;
+        continue;
+      }
+      // A pane task that names a project waits for its folder.
       if (task.project && !projectDir(home, task.project, opts.projectRoots)) {
         report.skipped.push({ task: task.identifier, reason: "no_project_dir" });
         continue;
@@ -525,7 +688,7 @@ export function createRunner(opts: RunnerOptions) {
     return report;
   }
 
-  return { tick };
+  return { tick, settleLocal };
 }
 
 /** 「今すぐ」first and put-off tasks (後回し) last, in the order they were put off. Between: priority (1 Urgent … 4 Low,
