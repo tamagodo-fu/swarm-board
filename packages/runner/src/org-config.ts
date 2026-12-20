@@ -41,7 +41,7 @@ export interface OrgConfig {
     idleMinutes?: number;
     afterNudgeMinutes?: number;
     codexOnClaudeLimit?: boolean;
-    /** Unqualified Ollama model name, with an optional tag. Omit to disable local text tasks. */
+    /** Local Ollama model used via Pi, with an optional tag. Omit to disable local text tasks. */
     localTextModel?: string;
     localReplyDrafts?: boolean;
     localBrowserUrls?: string[];
@@ -85,12 +85,7 @@ export interface OrgConfig {
   };
 }
 
-export function isLocalTextModel(value: unknown): value is string {
-  return typeof value === "string"
-    && value.trim() === value
-    && /^[a-z0-9_][a-z0-9_.-]{0,79}(?::[a-z0-9_][a-z0-9_.-]{0,79})?$/i.test(value)
-    && !/:(?:cloud|[a-z0-9_.-]*-cloud)$/i.test(value);
-}
+export { isLocalInferenceModel as isLocalTextModel } from "./local-inference.ts";
 
 function intakesFor(cfg: OrgConfig["intake"], problems: string[]): SourceIntakeJob[] {
   const { sources = {}, person, ...common } = cfg ?? {};

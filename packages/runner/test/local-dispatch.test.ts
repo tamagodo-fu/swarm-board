@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor, TaskInput } from "@swarm-board/core";
 import { addTaskFile } from "@swarm-board/cli";
@@ -242,4 +243,31 @@ describe("runner: optional local text", () => {
     expect(changed.output).toBeNull();
     expect(changed.lease).toBeNull();
   });
+});
+
+describe("shared local skills", () => {
+  for (const scope of ["global", "project", "fallback", "invalid"] as const) {
+    it(`uses only the requested skill (${scope})`, async () => {
+      const w = await world();
+      const home = w.fakes.env.HOME!;
+      function install(root: string, body: string) {
+        const dir = root + "/.agents/skills/brief";
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(dir + "/SKILL.md", "---\nname: brief\ndescription: Test\n---\n" + body);
+      }
+      install(home, "global instructions");
+      mkdirSync(home + "/demo", { recursive: true });
+      if (scope === "project" || scope === "invalid") install(home + "/demo", scope === "invalid" ? "x".repeat(10000) : "project instructions");
+      const t = await task(w, { title: "$brief 次の文章を要約して", project: scope === "global" ? null : "demo" }, { kind: "human", name: "owner" });
+      const runner = runnerFor(w, { projectRoots: [home] });
+      await runner.tick();
+      await runner.settleLocal();
+      if (scope === "invalid") {
+        expect(runLocalText).not.toHaveBeenCalled();
+        expect((await w.store.getTask(t.id))?.state.name).toBe("Backlog");
+      } else {
+        expect(runLocalText).toHaveBeenCalledWith(expect.stringContaining(SOURCE), MODEL, scope === "project" ? "project instructions" : "global instructions");
+      }
+    });
+  }
 });

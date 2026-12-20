@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -77,7 +77,13 @@ describe("sb-runner executable", () => {
     expect((await w.store.getTask(t.id))!.state.name).toBe("In Progress");
   });
 
-  it("--once uses the org's configured local model and waits for the task's output", async () => {
+  it.each([
+    { model: "example-model:4b" },
+    { model: "muse-glimmer:30b-mlx" },
+    { model: "muse-glimmer-1.5:30b-nvfp4" },
+    { model: "example-model:remote", remote: true },
+    { model: "example-model:error", piError: true },
+  ])("--once checks local provenance and completes $model through task-isolated Pi", async ({ model, remote, piError }) => {
     const w = await world();
     const t = await w.store.createTask(w.org.id, {
       state: "Todo",
@@ -86,8 +92,9 @@ describe("sb-runner executable", () => {
       definition: { outcome: "要約", acceptance: ["要点を含む"], deliverableForm: "テキスト" },
     });
     const orgs = join(w.fakes.root, "orgs");
-    const model = "example-model:4b";
     const summary = "来週の定例会は水曜日です。";
+    const trace = join(w.fakes.root, "pi-trace.json");
+    const glimmer = model.startsWith("muse-glimmer");
     mkdirSync(join(orgs, "ex"), { recursive: true });
     writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify({ runner: { localTextModel: model } }));
     writeFileSync(join(w.fakes.binDir, "ollama"), `#!/usr/bin/env node
@@ -99,23 +106,134 @@ const server = createServer(async (request, response) => {
     response.writeHead(404).end();
     return;
   }
-  if (request.url === "/api/show") {
-    response.end(JSON.stringify({ capabilities: ["completion"] }));
-  } else if (request.url === "/api/chat") {
-    response.end(JSON.stringify({ done: true, done_reason: "stop", message: { content: ${JSON.stringify(summary)} } }));
+  if (request.url === "/api/show" && process.env.OLLAMA_NO_CLOUD === "1" &&
+      process.env.OLLAMA_HOST === "127.0.0.1:0" && process.env.OLLAMA_CONTEXT_LENGTH === "8192") {
+    response.end(JSON.stringify({ capabilities: ["completion"], remote_host: ${remote ? '"example.com"' : "undefined"} }));
+  } else if (request.url === "/v1/chat/completions") {
+    response.end(JSON.stringify({ content: ${JSON.stringify(summary)} }));
   } else {
     response.writeHead(404).end();
   }
 });
 server.listen(0, "127.0.0.1", () => console.error("Listening on 127.0.0.1:" + server.address().port));
 `, { mode: 0o755 });
+    const sdkDir = join(w.fakes.root, "pi-sdk");
+    mkdirSync(join(sdkDir, "dist"), { recursive: true });
+    writeFileSync(join(sdkDir, "package.json"), JSON.stringify({
+      name: "@earendil-works/pi-coding-agent", version: "0.84.2", type: "module",
+      bin: { pi: "dist/cli.js" }, exports: { ".": { import: "./dist/index.js" } },
+    }));
+    const pi = join(sdkDir, "dist", "cli.js");
+    const cliTrace = join(w.fakes.root, "pi-cli-ran");
+    writeFileSync(pi, `#!/usr/bin/env node
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(cliTrace)}, "");
+process.exitCode = 1;
+`, { mode: 0o755 });
+    symlinkSync(pi, join(w.fakes.binDir, "pi"));
+    writeFileSync(join(sdkDir, "dist", "index.js"), `
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+export const SettingsManager = { inMemory: settings => settings };
+export const SessionManager = { inMemory: cwd => ({ cwd }) };
+
+export class ModelRuntime {
+  static async create(options) {
+    assert.equal(options.modelsPath, null);
+    assert.equal(options.allowModelNetwork, false);
+    assert.equal(options.refreshOnCreate, false);
+    assert.deepEqual(await options.credentials.list(), []);
+    return new ModelRuntime();
+  }
+  registerProvider(provider, config) {
+    this.provider = provider;
+    this.config = config;
+  }
+  getModel(provider, id) {
+    assert.equal(provider, this.provider);
+    return { provider, ...this.config.models.find(model => model.id === id) };
+  }
+}
+
+export class DefaultResourceLoader {
+  constructor(options) { this.options = options; }
+  async reload() {
+    for (const flag of ["noExtensions", "noSkills", "noContextFiles", "noPromptTemplates", "noThemes"]) {
+      assert.equal(this.options[flag], true, flag);
+    }
+  }
+}
+
+export async function createAgentSession(options) {
+  assert(!process.env.OPENAI_API_KEY && !process.env.HTTP_PROXY && !process.env.SWARM_BOARD_DB);
+  assert.equal(process.env.PI_OFFLINE, "1");
+  const dir = process.env.PI_CODING_AGENT_DIR;
+  assert.equal(process.env.HOME, dir);
+  assert.equal(options.sessionManager.cwd, dir);
+  assert.equal(process.cwd(), dir);
+  writeFileSync(${JSON.stringify(trace)}, JSON.stringify({ dir }));
+  assert.equal(options.noTools, "all");
+  assert.equal(options.settingsManager.compaction.enabled, false);
+  assert.equal(options.settingsManager.retry.enabled, false);
+  assert.equal(options.thinkingLevel, ${JSON.stringify(glimmer ? "low" : "off")});
+  assert.match(options.resourceLoader.options.systemPromptOverride(), /Transform only the supplied text/);
+  assert.equal(options.model.id, ${JSON.stringify(model)});
+  assert.equal(options.model.contextWindow, 8192);
+  assert.deepEqual(options.model.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  assert.equal(options.model.compat.supportsDeveloperRole, false);
+  const { baseUrl } = options.modelRuntime.config;
+  assert.match(baseUrl, /^http:\\/\\/127\\.0\\.0\\.1:\\d+\\/v1$/);
+  let beforeRequest;
+  for (const factory of options.resourceLoader.options.extensionFactories) factory({
+    on(name, handler) {
+      assert.equal(name, "before_provider_request");
+      beforeRequest = handler;
+    },
+  });
+  return { extensionsResult: { errors: [] }, session: {
+    async bindExtensions() {},
+    async prompt(input) {
+      assert.equal(JSON.parse(input).text, ${JSON.stringify(t.description)});
+      const sample = beforeRequest({ payload: { model: options.model.id } });
+      assert.equal(sample.temperature, ${glimmer ? 1 : 0});
+      assert.equal(sample.top_p, ${glimmer ? 0.95 : "undefined"});
+      assert.equal(sample.reasoning_effort, ${JSON.stringify(glimmer ? "low" : "none")});
+      const response = await fetch(baseUrl + "/chat/completions", { method: "POST", body: JSON.stringify(sample) });
+      assert.equal(response.status, 200);
+      const { content } = await response.json();
+      this.messages = [{ role: "user" }, {
+        role: "assistant", model: options.model.id, provider: options.model.provider,
+        stopReason: ${JSON.stringify(piError ? "error" : "stop")}, errorMessage: input,
+        content: [{ type: "text", text: content }],
+      }];
+    },
+    async waitForIdle() {},
+    dispose() {},
+  } };
+}
+`);
 
     const out = await promisify(execFile)(process.execPath, [BIN, "--org", "EX", "--once"], {
-      env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state"), SWARM_BOARD_ORGS_DIR: orgs },
+      env: {
+        ...w.fakes.env, SWARM_BOARD_DB: w.dbPath, SWARM_BOARD_STATE_DIR: join(w.fakes.root, "state"), SWARM_BOARD_ORGS_DIR: orgs,
+        OPENAI_API_KEY: "test-only", HTTP_PROXY: "http://127.0.0.1:1",
+      },
     });
 
+    expect(existsSync(cliTrace)).toBe(false);
     expect(out.stderr).toContain(`"localStarted":["${t.identifier}"]`);
-    expect(await w.store.getTask(t.id)).toMatchObject({ state: { name: "In Review" }, output: { body: summary } });
+    if (remote) {
+      expect(await w.store.getTask(t.id)).toMatchObject({ state: { name: "Backlog" }, output: null });
+      expect(existsSync(trace)).toBe(false);
+      return;
+    }
+    if (piError) {
+      expect(await w.store.getTask(t.id)).toMatchObject({ state: { name: "Backlog" }, output: null });
+      expect(out.stderr).not.toContain(t.description);
+    } else {
+      expect(await w.store.getTask(t.id)).toMatchObject({ state: { name: "In Review" }, output: { body: summary } });
+    }
+    expect(existsSync(JSON.parse(readFileSync(trace, "utf8")).dir)).toBe(false);
   });
 
   it("--once leaves the decision loop alone; --decision-loop runs the daily distillation once", async () => {

@@ -32,6 +32,7 @@ import { ensureWorktree, removeDoneWorktrees } from "./worktree.ts";
 import type { OrgConfig } from "./org-config.ts";
 import { confinedLaunch, fromIntake, removeClosedPanes } from "./sandbox.ts";
 import { INTAKE_ACTOR } from "./ledger-cases.ts";
+import { LocalSkillError, skillBody, skillRequest } from "./local-skills.ts";
 import { localRequest, runLocalText } from "./local-text.ts";
 import { allowedReplyOrigin, localReplyRequest } from "./local-reply.ts";
 import { localBrowserUrl, readLocalBrowserPage } from "./local-browser.ts";
@@ -242,6 +243,8 @@ export function createRunner(opts: RunnerOptions) {
       if (!claimed || events.at(-1)?.seq !== claimed.seq || listTaskFiles(opts.stateDir, task.id).length) {
         throw new SwarmBoardError("conflict", "task changed");
       }
+      const selected = skillRequest(task.title);
+      const skill = selected ? skillBody(home, task.project, opts.projectRoots, selected.name) : null;
       let request: string;
       let note = "ローカルモデルで作成しました。";
       if (work.kind === "browser") {
@@ -252,7 +255,7 @@ export function createRunner(opts: RunnerOptions) {
         request = work.request;
         if (work.kind === "reply") note = "ローカルモデルで返信の下書きを作成しました。送信は行っていません。";
       }
-      const body = await runLocalText(request, model);
+      const body = skill ? await runLocalText(request, model, skill) : await runLocalText(request, model);
       if (listTaskFiles(opts.stateDir, task.id).length) throw new SwarmBoardError("conflict", "task files changed");
       await store.submitForReview(task.id, LOCAL_AGENT, {
         output: { body },
@@ -261,7 +264,7 @@ export function createRunner(opts: RunnerOptions) {
       }, ref);
     } catch (err) {
       if (err instanceof SwarmBoardError && err.code === "lease_not_held") return;
-      const failure = err instanceof SwarmBoardError && err.code === "conflict"
+      const failure = err instanceof LocalSkillError ? "指定したスキルの場所、名前、サイズを確認してください。" : err instanceof SwarmBoardError && err.code === "conflict"
         ? "処理中にタスクが変わったため、ローカル処理を取り消しました。"
         : "ローカル処理に失敗しました。";
       const reason = failure + (work.kind === "browser"
@@ -293,12 +296,15 @@ export function createRunner(opts: RunnerOptions) {
     }
     const model = opts.localTextModel;
     if (!model || task.delegate || task.runs.length || task.state.name !== "Todo") return blockedBrowser();
+    const selected = skillRequest(task.title);
+    // The project only scopes the selected instructions. It grants no workspace access.
+    const input = selected ? { ...task, title: selected.title, project: null } : task;
     let work: LocalWork | null = null;
     if (browser) {
-      if (Array.isArray(browserUrls)) work = browserWork(task, browserUrls);
+      if (Array.isArray(browserUrls)) work = browserWork(input, browserUrls);
     } else {
-      const reply = opts.localReplyDrafts === true ? localReplyRequest(task) : null;
-      const request = reply ?? localRequest(task);
+      const reply = opts.localReplyDrafts === true ? localReplyRequest(input) : null;
+      const request = reply ?? localRequest(input);
       if (request) work = { kind: reply ? "reply" : "text", request };
     }
     if (!work) return blockedBrowser();
@@ -306,7 +312,8 @@ export function createRunner(opts: RunnerOptions) {
       if (listTaskFiles(opts.stateDir, task.id).length) return blockedBrowser();
       const events = await store.listEvents(task.id);
       const lastEvent = events.at(-1);
-      if (!lastEvent || !localHistory(task, events, work) || (work.kind !== "reply" && await fromIntake(store, task))) {
+      if (!lastEvent || (selected && events.find((event) => event.type === "created")?.actor.kind !== "human") ||
+        !localHistory(input, events, work) || (work.kind !== "reply" && await fromIntake(store, task))) {
         return blockedBrowser();
       }
       if (localInUse) {

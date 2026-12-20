@@ -170,7 +170,7 @@ async function main() {
     for (const p of jobs.problems) log(`[${key}] ALERT ${p}`);
     const configuredModel = cfg.runner?.localTextModel;
     const localTextModel = isLocalTextModel(configuredModel) ? configuredModel : undefined;
-    if (localTextModel) log(`[${key}] local text enabled: ${localTextModel}`);
+    if (localTextModel) log(`[${key}] local text enabled: ${localTextModel} via Pi SDK`);
     if (configuredModel !== undefined && localTextModel === undefined) {
       log(`[${key}] ALERT runner.localTextModel must be an unqualified local Ollama model name (optionally model:tag); local text tasks are disabled`);
     }

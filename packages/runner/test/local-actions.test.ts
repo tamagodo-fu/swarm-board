@@ -166,18 +166,10 @@ describe("local action dispatch", () => {
   it.each([
     ["draft-email-reply", "To: someone@example.com", "reply draft"],
     ["answer-browser-read", "See https://example.org/other", "untrusted data"],
-  ])("keeps the %s model call tool-free and rejects linked or addressed output", async (operation, content, prompt) => {
-    const post = vi.fn(async (path: string, _body: object) => {
-      if (path === "show") return { capabilities: ["completion"] };
-      return { done: true, done_reason: "stop", message: { content } };
-    });
-    await expect(generate(JSON.stringify({ operation, text: QUOTE }), "example:small", post)).rejects.toThrow("local result contains an address");
-    expect(post).toHaveBeenCalledTimes(2);
-    const [, request] = post.mock.calls[1]!;
-    expect(request).not.toHaveProperty("tools");
-    expect(request).toMatchObject({ messages: [
-      { role: "system", content: expect.stringContaining(prompt) },
-      { role: "user", content: expect.stringContaining(QUOTE) },
-    ] });
+  ])("passes the %s instructions separately and rejects linked or addressed output", async (operation, content, prompt) => {
+    const infer = vi.fn().mockResolvedValue(content);
+    const input = JSON.stringify({ operation, text: QUOTE });
+    await expect(generate(input, infer)).rejects.toThrow("local result contains an address");
+    expect(infer).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(prompt), input);
   });
 });

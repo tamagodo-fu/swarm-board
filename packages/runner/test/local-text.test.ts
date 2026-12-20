@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "@swarm-board/core";
-import { localRequest, runLocalText, generate } from "../src/local-text.ts";
+import { readPiText } from "../src/local-pi.ts";
+import { localRequest, runLocalText } from "../src/local-text.ts";
 
 const task = {
   title: "次の文章を要約して", description: "水曜の会議を木曜に変更します。", estimate: 1,
@@ -29,22 +30,36 @@ describe("local text", () => {
   });
 
   it("does not launch a remote model", async () => {
-    await expect(runLocalText("x", "example:cloud")).rejects.toThrow();
+    await expect(runLocalText("x", "example:cloud")).rejects.toThrow("invalid local model");
   });
-  it("checks local provenance before sending text and rejects partial answers", async () => {
-    let calls = 0;
-    const post = async (path: string, body: object) => {
-      calls++;
-      if (path === "show") {
-        expect(body).toEqual({ model: "example" });
-        return calls === 1 ? { remote_host: "somewhere" } : { capabilities: ["completion"] };
-      }
-      expect(body).not.toHaveProperty("tools");
-      return { done: true, done_reason: "length", message: { content: "partial" } };
-    };
-    await expect(generate("private", "example", post)).rejects.toThrow();
-    expect(calls).toBe(1);
-    await expect(generate("private", "example", post)).rejects.toThrow();
-    expect(calls).toBe(3);
+});
+
+describe("Pi session output", () => {
+  const model = "example";
+  const reply = {
+    role: "assistant",
+    model,
+    provider: "swarm-local-ollama",
+    stopReason: "stop",
+    content: [{ type: "thinking", thinking: "private reasoning" }, { type: "text", text: "answer" }],
+  };
+  const end = (message: object) => JSON.stringify([{ role: "user" }, message]);
+
+  it("takes only the completed assistant text", () => {
+    expect(readPiText(end(reply), model)).toBe("answer");
+  });
+
+  it.each(["length", "toolUse", "aborted", "error"])("rejects a %s stop", stopReason => {
+    expect(() => readPiText(end({ ...reply, stopReason }), model)).toThrow("incomplete local reply");
+  });
+
+  it("rejects a different provider, a tool call and an unfinished stream", () => {
+    for (const output of [
+      end({ ...reply, provider: "unexpected" }),
+      end({ ...reply, content: [...reply.content, { type: "toolCall", name: "bash" }] }),
+      JSON.stringify([{ role: "toolResult" }, reply]),
+      JSON.stringify([{ role: "user" }]),
+      "invalid JSON",
+    ]) expect(() => readPiText(output, model)).toThrow("incomplete local reply");
   });
 });
