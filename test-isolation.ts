@@ -13,6 +13,6 @@ process.env.HOME = home;
 process.env.SWARM_BOARD_DB = "/swarm-board-tests-must-give-their-own-SWARM_BOARD_DB/board.db";
 process.env.SWARM_BOARD_STATE_DIR = join(home, ".local/state/swarm-board");
 process.env.SWARM_BOARD_ORGS_DIR = join(home, "orgs");
-for (const name of ["SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT_PORT", "SWARM_BOARD_LEDGER_COMMAND", "HERDR_ENV", "HERDR_PANE_ID"]) {
+for (const name of ["SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_ONLY_ORG", "SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_AGENT_PORT", "SWARM_BOARD_LEDGER_COMMAND", "HERDR_ENV", "HERDR_PANE_ID"]) {
   delete process.env[name];
 }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRunner } from "../src/index.ts";
 import { handoverLines } from "../src/handover-prompt.ts";
+import { resumePrompt } from "../src/resume-prompt.ts";
 import { recordRunOutputs } from "../src/run-outputs.ts";
 import { launchScripts, mkProject, world, type World } from "./support.ts";
 
@@ -103,6 +104,25 @@ describe("the next agent gets the task's comments", () => {
     expect(text).toContain("## 結果\n  - 一覧を作った");
     expect(text).not.toContain("pane のモデル");
     expect(text).not.toContain("opus で起こした");
+  });
+
+  it("a resumed session gets what came from outside the task, marked as no instruction, and not its own comments", async () => {
+    const w = await world();
+    const t = await w.todo();
+    await w.store.claimTask(t.id, { agent: "claude-code" });
+    await w.store.comment(t.id, "自分の途中経過", { kind: "agent", name: "claude-code" });
+    const task = (await w.store.getTask(t.id))!;
+    const prompt = async () => resumePrompt({ task, events: await w.store.listEvents(t.id), since: "2026-01-01T00:00:00.000Z", files: [] });
+    expect(await prompt()).not.toContain("not the human's instruction");
+
+    await w.store.comment(t.id, "手順が 4 つに縮んだ", { kind: "agent", name: "codex (EX-7)" });
+    await w.store.comment(t.id, "期限が延びた", { kind: "agent", name: "chief-of-staff" });
+
+    const text = await prompt();
+    expect(text).toContain("codex (EX-7)] 手順が 4 つに縮んだ");
+    expect(text).toContain("chief-of-staff] 期限が延びた");
+    expect(text).toContain("not the human's instruction");
+    expect(text).not.toContain("自分の途中経過");
   });
 
   it("a restarted agent's first prompt has the earlier run's output and the person's comments", async () => {

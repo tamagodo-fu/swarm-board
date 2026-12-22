@@ -8,7 +8,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Store, Task } from "@swarm-board/core";
-import { chatFilesDir, ledgerFromEnv, NO_RESUME_DIALOG, resumeOrFresh } from "@swarm-board/cli";
+import { chatFilesDir, ledgerFiles, NO_RESUME_DIALOG, resumeOrFresh } from "@swarm-board/cli";
 import { issueAgentToken } from "./agent-token.ts";
 import { run, shq, type Env } from "./exec.ts";
 import { claudeHookSettings } from "./hooks-settings.ts";
@@ -110,8 +110,7 @@ export async function confinedLaunch(i: ConfinedInput): Promise<{ command: strin
 
   const home = real(i.env.HOME ?? "/");
   const cwd = real(i.cwd);
-  const ledger = ledgerFromEnv(i.env);
-  const db = ledger.kind === "sqlite" ? ["", "-wal", "-shm", "-journal"].map((s) => `${real(ledger.path)}${s}`) : [];
+  const db = ledgerFiles(i.env).flatMap((file) => ["", "-wal", "-shm", "-journal"].map((s) => `${real(file)}${s}`));
   const orgs = [i.orgsDir, i.env.SWARM_BOARD_ORGS_DIR].flatMap((d) => (d ? [real(d)] : []));
   const stateDir = real(i.stateDir);
   const closed = [...new Set([stateDir, real(chatFilesDir(i.stateDir)), real(INSTALL), ...orgs, ...db])];

@@ -5,6 +5,7 @@ import type { CliIo } from "./cli.ts";
 import * as ops from "./ops.ts";
 import { init } from "./init.ts";
 import { backupCommands } from "./backup-commands.ts";
+import { orgCommands } from "./org-commands.ts";
 import * as reports from "./reports.ts";
 import { initiativeCommands } from "./initiative-commands.ts";
 import * as judgment from "./judgment.ts";
@@ -245,11 +246,20 @@ const agentCommands: Record<string, Command> = {
       return { value: lease, text: `lease until ${lease.expiresAt}\n` };
     },
   },
+  comment: {
+    usage: "<EX-8> --body TEXT|- [--agent A] [--json]   (your own task or another one of its org: what its agent needs to know. A running agent is not told; it reads it at its next start)",
+    options: { agent: one, body: one },
+    run: async (a) => {
+      const raw = str(a, "body");
+      const e = await ops.comment(a.ctx, need(a, 0, "task"), agentOf(a), raw === "-" ? await a.io.readStdin() : raw);
+      return { value: e, text: `${need(a, 0, "task")}: commented as ${e.actor.name}\n` };
+    },
+  },
   submit: {
     usage:
-      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT [--send-kind slack-internal|slack-external|email-internal|email-external|github|other] | --sent | --done] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission; --done: a chore found done or finished within the chore rules is Done without review)",
+      "<EX-8> [--agent A] --body TEXT|- [--to WHERE] [--send WHAT [--send-kind slack-internal|slack-external|email-internal|email-external|github|other] | --sent | --done] [--no-slack-draft WHY] [--artifact FILE|URL]… [--commit REF]… [--repo DIR] [--file PATH]… [--premise P]… [--note N] [--json]   (--commit / --file are checked; a claim that does not hold refuses the submission; --done: a chore found done or finished within the chore rules is Done without review)",
     // --effect is still parsed so it is refused with the reason, not as an unknown option.
-    options: { agent: one, body: one, to: one, send: one, "send-kind": one, sent: flag, done: flag, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
+    options: { agent: one, body: one, to: one, send: one, "send-kind": one, sent: flag, done: flag, "no-slack-draft": one, effect: many, artifact: many, commit: many, repo: one, file: many, premise: many, note: one },
     run: async (a) => {
       if (list(a, "effect")) throw new SwarmBoardError("validation", ops.NO_EFFECTS);
       const raw = str(a, "body");
@@ -263,6 +273,7 @@ const agentCommands: Record<string, Command> = {
         output: body === undefined ? null : { body, ...(to ? { to } : {}), ...(send ? { send } : {}), ...(kind ? { sendKind: ops.sendKind(kind) } : {}) },
         sent: a.values.sent === true,
         done: a.values.done === true,
+        noSlackDraft: str(a, "no-slack-draft"),
         premises: list(a, "premise"),
         note: str(a, "note"),
       }, { artifacts: list(a, "artifact"), stateDir: defaultStateDir(a.io.env), claims: claimsOf(a) });
@@ -494,6 +505,7 @@ export const COMMANDS: Record<string, Command> = {
   ...chiefOfStaffCommands,
   ...reportCommands,
   ...backupCommands,
+  ...orgCommands,
   "tasks list": {
     usage: "[--state S]… [--project P] [--initiative KEY] [--delegate A] [--all] [--brief] [--json]   (--brief: one short row a task, for picking one; sb tasks get has the rest)",
     options: { state: many, project: one, initiative: one, delegate: one, all: { type: "boolean" }, brief: { type: "boolean" } },
@@ -577,7 +589,7 @@ export const COMMANDS: Record<string, Command> = {
   "tasks archive": actCommand("archive", "<EX-8> [--comment C] [--json]"),
   "tasks done": actCommand("done", "<EX-8> [--comment C] [--send | --no-send] [--json]", ops.SEND_OPTIONS),
   "tasks state": {
-    usage: '<EX-8> <state> --reason R [--said "<the human\'s words>"] [--until YYYY-MM-DD|none] [--after EX-7,…|none] [--agent A] [--json]   (--after, with On Hold: back to Todo when those tasks are finished, with --until too when both hold; --until, with On Hold: the day it goes back to Todo by itself; also on a task already On Hold, none takes it off. The agent holding the task moves it: On Hold/Backlog, Draft/Triage, Todo, In Progress, In Review on its own; Done, Archived, reopening or leaving Draft only with --said, quoted from the task)',
+    usage: '<EX-8> <state> --reason R [--said "<the human\'s words>"] [--until YYYY-MM-DD|none] [--after EX-7,…|none] [--agent A] [--json]   (--after, with On Hold: back to Todo when those tasks are finished, with --until too when both hold; --until, with On Hold: the day it goes back to Todo by itself; also on a task already On Hold, none takes it off. The agent holding the task moves it: On Hold/Backlog, Draft/Triage, Todo, In Progress, In Review on its own; Done, reopening or leaving Draft only with --said, quoted from the task; Archived needs no words on a task nobody holds)',
     options: { reason: one, said: one, agent: one, until: one, after: one },
     run: async (a) =>
       taskOut(await ops.agentMove(a.ctx, need(a, 0, "task"), stateName(need(a, 1, "state")), agentOf(a), { reason: str(a, "reason"), said: str(a, "said"), resumeOn: ops.untilDay(str(a, "until")), after: ops.afterList(str(a, "after")) })),

@@ -1,4 +1,4 @@
-// The Chief of Staff (PRD §4.12): one per org. On each ledger event or message, one model call decides the
+// The Chief of Staff (PRD §4.12): one, over every org of the board (`org` ALL; a board of one org has that org's). On each ledger event or message, one model call decides the
 // inbox order and where your message goes. It never approves, sends or archives: we apply only
 // `order` and `route`, and a route can only comment on a task or file a new Triage task.
 // While the Chief of Staff's herdr tab is open, your messages are typed into its chat instead and answered there
@@ -9,13 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inOrder, readChiefOfStaffOrder, writeChiefOfStaffOrder } from "@swarm-board/cli";
 import type { InboxItem, Org, OrgMessage, Store } from "@swarm-board/core";
+import { allOrgsNote, hasSlack, orgsOf, withOrgLines, type SeenIn } from "./all-orgs.ts";
 import { CommandError, type Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { callModel, MAX_INLINE_PROMPT_BYTES, parseJsonReply, type ModelChoice, type Provider } from "./llm.ts";
 import { initiativeWorkFirst } from "./inbox-order.ts";
 import { ensureSbShim } from "./runner.ts";
 import { GBRAIN_READ_TOOLS, writeGbrainConfig, type GbrainConfig } from "./chief-of-staff-gbrain.ts";
-import { readsSlack, SLACK_SERVER } from "./chief-of-staff-slack.ts";
+import { SLACK_SERVER } from "./chief-of-staff-slack.ts";
 import { loadOrgJudgment, chiefOfStaffRules } from "./judgment-skill.ts";
 import { logDecision, logView } from "./chief-of-staff-cases.ts";
 import { filesNote, withFiles } from "./chief-of-staff-files.ts";
@@ -23,8 +24,8 @@ import { replyRefs } from "./chief-of-staff-refs.ts";
 import { livePane, paneLine, paneState, type Inflight, type LivePane, type PaneItem } from "./chief-of-staff-pane.ts";
 import { cardNote, inboxView, paneBrief, chiefOfStaffPrompt } from "./chief-of-staff-prompt.ts";
 import { pickedModel, QUICK_MODEL, quickAnswer, quickPrompt } from "./chief-of-staff-quick.ts";
-import { afterActs, applyRoute, parseRoute, type Route } from "./chief-of-staff-route.ts";
-import { actAccess, lookupAccess, pipelineFacts, rootsText, startFacts } from "./chief-of-staff-tools.ts";
+import { afterActs, applyRoute, notFiled, parseRoute, type Route } from "./chief-of-staff-route.ts";
+import { actAccess, denyOtherQueues, lookupAccess, pipelineFacts, rootsText, startFacts } from "./chief-of-staff-tools.ts";
 import { noteUnbacked, openCall, recordedActsReply, unbackedClaims, type Act } from "./chief-of-staff-claims.ts";
 import { CODEX_BOARD_READS, codexChatTurn } from "./chief-of-staff-codex.ts";
 import { CHIEF_OF_STAFF_LIMIT, claudeWorkersHeld, heldUntil, holdModel, limitLine, resetTime } from "./model-limits.ts";
@@ -61,6 +62,8 @@ export interface ChiefOfStaffState {
   updatedAt: string;
   /** The org conversation up to here is known to the session (lines after it came from the other windows). */
   seenSeq?: number;
+  /** Over every org: how far the session knows each org's own lines. */
+  seenIn?: SeenIn;
   /** The screens follow `order` (see cli/chief-of-staff-order.ts). */
   arranged?: boolean;
   /** Hash of the rules this session was started with. */
@@ -69,7 +72,11 @@ export interface ChiefOfStaffState {
 
 export interface ChiefOfStaffOptions {
   store: Store;
+  /** An org's key or id; ALL: the one Chief of Staff over every org. */
   org: string;
+  /** Beside the one over every org: answers what is said in this org's own conversation (its Slack DM), seeing no other
+   * org. It has no chat tab, and does not order the Inbox. */
+  ownOnly?: boolean;
   env: Env;
   stateDir: string;
   provider?: Provider;
@@ -135,12 +142,20 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
   }
 
   /** What a model call needs to run sb for the org. */
-  const sbEnv = (o: Org): Env => ({ ...env, SWARM_BOARD_ORG: o.key, SWARM_BOARD_STATE_DIR: opts.stateDir, PATH: [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":") });
+  const sbEnv = (o: Org): Env => ({ ...env, SWARM_BOARD_ORG: o.key, ...(opts.ownOnly ? { SWARM_BOARD_ONLY_ORG: o.key } : {}), SWARM_BOARD_STATE_DIR: opts.stateDir, PATH: [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":") });
 
   async function org(): Promise<Org> {
     const o = await store.getOrg(opts.org);
     if (!o) throw new Error(`org not found: ${opts.org}`);
     return o;
+  }
+
+  /** What a model call may read and run. */
+  async function accessOf(o: Org, act: boolean, gbrain: GbrainConfig | null, slack: boolean) {
+    const ids = [...new Set([o, ...(await orgsOf(store, o))].map((x) => x.id))];
+    const access = act ? actAccess(env, opts.stateDir, ids, gbrain, opts.projectRoots, slack) : lookupAccess(env, opts.stateDir, ids, null, opts.projectRoots, slack);
+    if (!opts.ownOnly) return access;
+    return { ...access, deny: [...(access.deny ?? []), ...denyOtherQueues(opts.stateDir, o.key, (await store.listOrgs()).map((x) => x.key))] };
   }
 
   const load = (o: Org) => readChiefOfStaffOrder<ChiefOfStaffState>(opts.stateDir, o.key);
@@ -163,7 +178,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     // Both resume the same session, so both get the lookups: a session whose tools vanish on a ledger event writes
     // its tool calls as text (2026-11-27). Only your message gets the acts you may ask for in it.
     const canAct = trigger.kind === "message" && !trigger.replay;
-    const access = canAct ? actAccess(env, opts.stateDir, o.id, gbrain, opts.projectRoots, slack) : lookupAccess(env, opts.stateDir, o.id, null, opts.projectRoots, slack);
+    const access = await accessOf(o, canAct, gbrain, slack);
     const callEnv = { ...sbEnv(o), ...call?.vars };
     if (standIn) {
       const cwd = mkdtempSync(join(tmpdir(), `sb-${standIn}-request-`));
@@ -210,13 +225,15 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     const before = Math.min(trigger.kind === "message" && trigger.seq !== undefined ? trigger.seq : Infinity, holdBack);
     // A continuing session gets what was said since its last turn in the other windows (the herdr chat).
     const afterSeq = continuing ? state?.seenSeq ?? Infinity : 0;
-    const recent = afterSeq < before ? await store.listOrgMessages(o.id, {
+    const own = afterSeq < before ? await store.listOrgMessages(o.id, {
       afterSeq,
       beforeSeq: before === Infinity ? undefined : before,
       recentLimit: RECENT,
     }) : [];
+    const { lines: recent, seen: seenIn } = await withOrgLines(store, o, own, RECENT, continuing ? state?.seenIn : undefined);
+    const orgs = await orgsOf(store, o);
     // gbrain only for your message; its config file lives just for this call.
-    const slack = !standIn && readsSlack(env, o.key);
+    const slack = !standIn && hasSlack(env, orgs);
     const canAct = trigger.kind === "message" && !trigger.replay;
     const gbrain = !standIn && canAct ? writeGbrainConfig(env, opts.stateDir, slack ? [SLACK_SERVER] : []) : null;
     // Your message's words are what `sb chief-of-staff` checks each write against; it logs what it wrote here.
@@ -228,7 +245,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
       const starts = trigger.kind === "message" ? await startFacts(store, o, opts.stateDir) : "";
       const pipeline = opts.arrangeInbox ? await pipelineFacts(store, o, opts.stateDir, inbox, now()) : "";
       const recovery = trigger.kind === "message" && trigger.replay ? "\n\nThe previous attempt may already have acted. Look up the result and explain what the ledger confirms. Do not repeat the operation. Return route none." : "";
-      const prompt = chiefOfStaffPrompt(o, inbox, trigger, continuing, recent.map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack, pipeline) + recovery;
+      const prompt = chiefOfStaffPrompt(o, inbox, trigger, continuing, recent.map((m) => withFiles(opts.stateDir, m)), gbrain !== null, loadOrgJudgment(env, o.key), starts, opts.projectRoots, initiatives, slack, pipeline, allOrgsNote(env, o, orgs)) + recovery;
       const reply = await ask(o, prompt, continuing ? state : null, today, trigger, gbrain, slack, call, standIn);
       parsed = parseChiefOfStaffReply(reply.text);
       sessionId = reply.sessionId;
@@ -255,7 +272,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     const routedTo = canAct && trigger.kind === "message" ? ((await applyRoute(store, o, route, trigger.text, opts.deliverToTask)) ?? filed) : null;
     const said = typeof parsed.say === "string" ? parsed.say.trim() : "";
     const unbacked = trigger.kind === "message" ? unbackedClaims(said, acts, routedTo) : [];
-    const say = noteUnbacked(said, unbacked);
+    const say = `${noteUnbacked(said, unbacked)}${canAct ? notFiled(route, routedTo) : ""}`.trim();
     if (say) await store.addOrgMessage(o.id, { author: "chief-of-staff", body: say, refs: trigger.kind === "message" ? replyRefs(said, acts, routedTo, inbox.map((i) => i.task.identifier)) : [] });
     logDecision(opts.stateDir, o.key, {
       at: now().toISOString(),
@@ -275,7 +292,8 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
       arranged: !!opts.arrangeInbox && !standIn,
       rules,
       updatedAt: now().toISOString(),
-      seenSeq: Math.min(await store.latestSeq(o.id), holdBack - 1),
+      seenSeq: Math.min((await store.listOrgMessages(o.id, { recentLimit: 1 })).at(-1)?.seq ?? 0, holdBack - 1),
+      seenIn,
     });
     return { order, say, route, routedTo, acts, unbacked };
   }
@@ -382,7 +400,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
       inflight = null;
     }
     if (!inflight && !chat.queued().length) return [];
-    let target = await livePane(herdr, opts.stateDir, o.key);
+    let target = opts.ownOnly ? null : await livePane(herdr, opts.stateDir, o.key);
     if (inflight && !(await lookAfter(o, inflight, target))) target = null;
     if (target && !chat.inflight()) {
       const next = chat.queued()[0];
@@ -426,10 +444,11 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
   /** Whether the light model answered the message on the spot (chief-of-staff-quick.ts): then it is written as the
    * Chief of Staff's line and logged, and the Chief of Staff reads it with the rest of the conversation. */
   async function answeredQuickly(o: Org, m: OrgMessage, card: string): Promise<boolean> {
-    const recent = await store.listOrgMessages(o.id, { beforeSeq: m.seq, recentLimit: QUICK_RECENT });
-    const access = lookupAccess(env, opts.stateDir, o.id, null, opts.projectRoots, false);
+    const own = await store.listOrgMessages(o.id, { beforeSeq: m.seq, recentLimit: QUICK_RECENT });
+    const { lines: recent } = await withOrgLines(store, o, own, QUICK_RECENT);
+    const access = await accessOf(o, false, null, false);
     mkdirSync(opts.stateDir, { recursive: true });
-    const answer = await quickAnswer(quickPrompt(o.name, m.body, recent, card), sbEnv(o), opts.stateDir, access);
+    const answer = await quickAnswer(quickPrompt(await orgsOf(store, o), m.body, recent, card), sbEnv(o), opts.stateDir, access);
     if (!answer) return false;
     const inbox = await store.inboxQueue(o.id);
     const initiatives = await store.listInitiatives(o.id);

@@ -92,6 +92,10 @@ async function restoreRow(ctx: Ctx, tx: Sql, table: string, recorded: R): Promis
 
 export function undoApi(ctx: Ctx) {
   return {
+    async lastUndoable(orgId: string): Promise<string | null> {
+      const top = await ctx.db.transaction((tx) => topOfStack(tx, orgId, ctx.opts.undoDepth));
+      return top?.created_at ?? null;
+    },
     async undo(orgId: string, actor: Actor = YOU): Promise<UndoResult> {
       return ctx.db.transaction(async (tx) => {
         const top = await topOfStack(tx, orgId, ctx.opts.undoDepth);

@@ -11,6 +11,7 @@ import { artifactsOf } from "./artifacts.tsx";
 import { Background } from "./background.tsx";
 import { Attachments, FileDrop } from "./files.tsx";
 import { AskCard, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
+import { OrgMark } from "./org-mark.tsx";
 import { leadOf } from "./review-model.ts";
 import { keyedItem, loadEvents, S, set } from "./store.ts";
 import { agentOf, kindOf, openAsk } from "./view.ts";
@@ -27,7 +28,10 @@ export async function openInBoard(id: string): Promise<void> {
 export function CardTitle({ t }: { t: Task }) {
   return (
     <VStack gap={1} hAlign="start">
-      <Link type="supporting" color="secondary" onClick={() => void openInBoard(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""}`}</Link>
+      <HStack gap={1.5} vAlign="center">
+        <OrgMark orgId={t.orgId} />
+        <Link type="supporting" color="secondary" onClick={() => void openInBoard(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""}`}</Link>
+      </HStack>
       <Heading level={2}>{t.title}</Heading>
     </VStack>
   );

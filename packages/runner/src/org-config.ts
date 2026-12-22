@@ -64,6 +64,9 @@ export interface OrgConfig {
   initiatives?: { import?: { command: string }; updates?: { enabled?: boolean; model?: string; hour?: number } };
   autoClose?: { enabled?: boolean; hours?: number[]; limit?: number; model?: string };
   slackIntake?: { enabled?: boolean } & Partial<SlackIntakeJob>;
+  /** Which account each sign-in of the org is, by name and never with a secret. `github`: the agents' gh uses it. All of
+   * them are listed as what to sign in to again when the org moves to another machine (cli/src/org-places.ts). */
+  accounts?: Record<string, string>;
   /** `autoSend: true`: agents send internal Slack themselves, each message opening with `prefix`. Default false: each send needs the person's permission, else it stays a draft the person sends. */
   slack?: { autoSend?: boolean; prefix?: string };
   /** After the person approves an output with a send still to do: "send" = an agent sends it, "draft" = done unsent,

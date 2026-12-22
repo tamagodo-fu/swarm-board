@@ -9,6 +9,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { MouseEvent, PointerEvent, ReactNode } from "react";
 import { PriorityIcon } from "./icons.tsx";
 import { StateMenu } from "./state-menu.tsx";
+import { TaskId } from "./org-mark.tsx";
 import { S } from "./store.ts";
 import { initiativesOf } from "@swarm-board/core/initiatives";
 import { agentOf, colOf, openAsk, resumeLabel, waitLabel } from "./view.ts";
@@ -35,7 +36,7 @@ export function CardBody({ t, menu }: { t: Task; menu?: ReactNode }) {
   return (
     <VStack gap={1.5}>
       <HStack gap={1.5} vAlign="center">
-        <Text type="supporting" color="secondary" hasTabularNumbers>{t.identifier}</Text>
+        <TaskId t={t} />
         <Signal t={t} />
         <StackItem size="fill" />
         {t.dueDate ? <Text type="supporting" color="secondary" hasTabularNumbers>{t.dueDate.slice(5).replace("-", "/")}</Text> : null}

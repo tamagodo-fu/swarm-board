@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openSqliteStore, type Store } from "@swarm-board/core";
+import { joinLedgers, openSqliteStore, type Store } from "@swarm-board/core";
 import { startServer, type RunningServer } from "@swarm-board/server";
 import { chromium, type Browser, type Page } from "playwright-core";
 
@@ -28,9 +28,11 @@ export async function closeBrowser(): Promise<void> {
   browser = null;
 }
 
-export async function open(seedFn: (s: Store) => Promise<unknown>, opts: { landingDelayMs?: number; colorScheme?: "light" | "dark"; artifactsDir?: string; stateDir?: string; sendsOnApproval?: () => boolean; now?: () => Date } = {}): Promise<Harness> {
+export async function open(seedFn: (s: Store) => Promise<unknown>, opts: { landingDelayMs?: number; colorScheme?: "light" | "dark"; artifactsDir?: string; stateDir?: string; sendsOnApproval?: () => boolean; now?: () => Date; joined?: boolean } = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "sb-web-"));
-  const store = await openSqliteStore(join(dir, "board.db"), { landingDelayMs: opts.landingDelayMs ?? 8000, sendsOnApproval: opts.sendsOnApproval, ...(opts.now ? { now: opts.now } : {}) });
+  const ledger = await openSqliteStore(join(dir, "board.db"), { landingDelayMs: opts.landingDelayMs ?? 8000, sendsOnApproval: opts.sendsOnApproval, ...(opts.now ? { now: opts.now } : {}) });
+  // `joined`: as the server opens it, with every org at once beside the orgs.
+  const store = opts.joined ? joinLedgers({ ledgers: () => [{ id: "one" }], open: async () => ledger, placeFor: () => "one", record: () => undefined, entry: () => "one" }) : ledger;
   await seedFn(store);
   const server = await startServer({ store, port: 0, staticDir: DIST, pollMs: 200, artifactsDir: opts.artifactsDir, stateDir: opts.stateDir });
   const context = await (await getBrowser()).newContext({ viewport: { width: 1440, height: 900 }, colorScheme: opts.colorScheme ?? "light" });

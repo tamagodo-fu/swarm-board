@@ -1,12 +1,14 @@
 // Which tasks an initiative counts. Pure: the store, the server, the runner and the web screens share it.
 import type { Initiative, Task } from "./types.ts";
 
-type Linked = Pick<Task, "initiative" | "project">;
+type Linked = Pick<Task, "orgId" | "initiative" | "project">;
 
 /** The initiative named on the task wins; without one, every initiative its project is listed on. */
 export function initiativesOf(task: Linked, all: readonly Initiative[]): Initiative[] {
-  if (task.initiative) return all.filter((i) => i.key === task.initiative);
-  return task.project ? all.filter((i) => i.projects.includes(task.project!)) : [];
+  // `all` may span orgs, where the same key or project name is another org's.
+  const own = all.filter((i) => i.orgId === task.orgId);
+  if (task.initiative) return own.filter((i) => i.key === task.initiative);
+  return task.project ? own.filter((i) => i.projects.includes(task.project!)) : [];
 }
 
 /** The one key to show or record for a task: its own, else the first its project gives. */

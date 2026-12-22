@@ -1,9 +1,9 @@
 // Screen state + the operations that write to the ledger. Every write re-reads the ledger afterwards.
-import type { HumanAction, InboxItem, Initiative, InitiativeInput, InitiativePatch, InitiativeUpdate, InitiativeUpdateInput, Project, StateName, Task, TaskEvent } from "@swarm-board/core/types";
+import { ALL_ORGS, type HumanAction, type InboxItem, type Initiative, type InitiativeInput, type InitiativePatch, type InitiativeUpdate, type InitiativeUpdateInput, type Project, type StateName, type Task, type TaskEvent } from "@swarm-board/core/types";
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type ConversationLine, type OrgRow, type Pulse, type StartRow } from "./api.ts";
 import { checkMove } from "./board-model.ts";
-import { draftWeeks, type DraftWeek } from "./initiative-model.ts";
+import { draftWeeks, refOf, type DraftWeek } from "./initiative-model.ts";
 import { pushedIn, resumedAt } from "./chat-cards.ts";
 import type { Outgoing } from "./chat-model.ts";
 import { parseRoute, routeUrl, type Route } from "./route.ts";
@@ -38,12 +38,12 @@ export const S = {
   initiatives: [] as Initiative[],
   /** Update drafts waiting for you. */
   drafts: [] as InitiativeUpdate[],
-  /** The initiative open on its own page (null: the list), and its posted updates. */
+  /** The initiative open on its own page (its `refOf`; null: the list), and its posted updates. */
   initiative: null as string | null,
   history: [] as InitiativeUpdate[],
   /** Inbox: the week whose report you picked from the list (YYYY-MM-DD). */
   report: null as string | null,
-  /** Board and List: only this initiative's tasks. */
+  /** Board and List: only this initiative's tasks (its `refOf`). */
   boardInit: "",
   projects: [] as Project[],
   pulse: null as Pulse | null,
@@ -111,10 +111,20 @@ export function changed(): void {
 /** On while the screen follows the URL, and until it first has: the URL is not written back meanwhile. */
 let following = true;
 
+/** Every org at once is on screen. */
+export const isAll = (): boolean => S.org?.key === ALL_ORGS;
+/** The orgs themselves, without the entry for all of them. */
+export const ownOrgs = (): OrgRow[] => S.orgs.filter((o) => o.key !== ALL_ORGS);
+const keyOf = (orgId: string): string => S.orgs.find((o) => o.id === orgId)!.key;
+
+export const openedInitiative = (): Initiative | undefined => S.initiatives.find((i) => refOf(i.orgId, i.key) === S.initiative);
+/** An initiative in the URL: with every org on screen, its org's key comes first. */
+const initiativePath = (i: Initiative): string => (isAll() ? `${keyOf(i.orgId)}/${i.key}` : i.key);
+
 const shownRoute = (): Route => ({
   org: S.org?.key,
   view: S.view,
-  initiative: S.initiative ?? undefined,
+  initiative: S.initiative ? initiativePath(openedInitiative()!) : undefined,
   task: S.cur ? taskById(S.cur)?.identifier : undefined,
 });
 
@@ -137,9 +147,10 @@ export async function followUrl(r: Route = parseRoute(location.pathname, locatio
       await refresh();
     }
     const view = r.view ?? "queue";
-    const initiative = view === "initiatives" && r.initiative && S.initiatives.some((i) => i.key === r.initiative) ? r.initiative : null;
+    const opened = view === "initiatives" && r.initiative ? S.initiatives.find((i) => initiativePath(i) === r.initiative) : undefined;
+    const initiative = opened ? refOf(opened.orgId, opened.key) : null;
     const task = view === "board" && r.task ? S.tasks.find((t) => t.identifier.toLowerCase() === r.task!.toLowerCase()) : undefined;
-    const history = initiative && S.org ? (await api.initiative(S.org.key, initiative)).updates : [];
+    const history = await historyOf(opened);
     if (task) S.events.set(task.id, (await api.task(task.id)).events);
     Object.assign(S, { view, initiative, history, cur: task?.id ?? (view === "board" ? null : S.cur) });
   } finally {
@@ -225,7 +236,7 @@ export async function refresh(): Promise<void> {
   Object.assign(S, { orgs, tasks, inbox: toHead(cutIn, pinCurrent ? keepCurrent(S.inbox[0], inbox) : inbox), initiatives, drafts, projects, pulse, conversation, starts, org: orgs.find((o) => o.id === org.id) ?? org });
   const open = [S.cur, ...S.log.filter((e) => e.w === "card").map((e) => e.task!)].filter((x): x is string => !!x && !!taskById(x));
   await Promise.all(open.map(async (id) => S.events.set(id, (await api.task(id)).events)));
-  if (S.initiative) S.history = (await api.initiative(org.key, S.initiative)).updates;
+  if (S.initiative) S.history = await historyOf(openedInitiative());
   changed();
 }
 
@@ -235,10 +246,12 @@ export async function loadEvents(id: string): Promise<void> {
   changed();
 }
 
-/** Opens an initiative's page; null goes back to the list. */
-export async function openInitiative(key: string | null): Promise<void> {
-  const history = key && S.org ? (await api.initiative(S.org.key, key)).updates : [];
-  set({ view: "initiatives", initiative: key, history });
+const historyOf = async (i: Pick<Initiative, "orgId" | "key"> | undefined): Promise<InitiativeUpdate[]> => (i ? (await api.initiative(keyOf(i.orgId), i.key)).updates : []);
+
+/** Opens an initiative's page. */
+export async function openInitiative(orgId: string, key: string): Promise<void> {
+  const history = await historyOf({ orgId, key });
+  set({ view: "initiatives", initiative: refOf(orgId, key), history });
 }
 
 /** A task picked in the Inbox: its card goes to the end of the conversation (once, however often you pick it). */
@@ -367,9 +380,9 @@ export async function setPane(t: Task, setting: "model" | "effort", value: strin
 export const setInitiative = (t: Task, key: string | null) => write(() => api.setInitiative(t.id, key), key ? "Initiative を設定しました" : "Initiative を外しました");
 
 /** Makes an initiative (key null) or changes one. */
-export const saveInitiative = (key: string | null, input: InitiativeInput | InitiativePatch) =>
-  write(() => (key ? api.updateInitiative(S.org!.key, key, input) : api.createInitiative(S.org!.key, input as InitiativeInput)), key ? "Initiative を直しました" : "Initiative を作りました");
-export const postUpdate = (key: string, input: InitiativeUpdateInput) => write(() => api.postUpdate(S.org!.key, key, input), "更新を投稿しました");
+export const saveInitiative = (orgId: string, key: string | null, input: InitiativeInput | InitiativePatch) =>
+  write(() => (key ? api.updateInitiative(keyOf(orgId), key, input) : api.createInitiative(keyOf(orgId), input as InitiativeInput)), key ? "Initiative を直しました" : "Initiative を作りました");
+export const postUpdate = (i: Initiative, input: InitiativeUpdateInput) => write(() => api.postUpdate(keyOf(i.orgId), i.key, input), "更新を投稿しました");
 const decided = async (done: Promise<boolean>) => {
   const ok = await done;
   if (ok) resumeFlow();
@@ -420,9 +433,8 @@ export async function sayToChiefOfStaff(body: string, files: File[]): Promise<bo
   return true;
 }
 
-export async function createTask(input: { title: string; url: string; project: string | null; initiative: string | null; state: "Triage" | "Backlog" }): Promise<boolean> {
-  if (!S.org) return false;
-  return write(() => api.createTask(S.org!.key, input), `「${input.title}」を追加しました`);
+export async function createTask(orgId: string, input: { title: string; url: string; project: string | null; initiative: string | null; state: "Triage" | "Backlog" }): Promise<boolean> {
+  return write(() => api.createTask(keyOf(orgId), input), `「${input.title}」を追加しました`);
 }
 
 export async function switchOrg(id: string): Promise<void> {

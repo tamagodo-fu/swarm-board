@@ -24,7 +24,7 @@ import { handoverLines } from "./handover-prompt.ts";
 import { recordFallbacks, recordSession, resumableSession } from "./resume.ts";
 import { resumePrompt } from "./resume-prompt.ts";
 import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission, sendWithdrawn } from "./prompt.ts";
-import { ensureChiefOfStaffTab } from "./chief-of-staff-window.ts";
+import { createChatTab, WORKSPACE } from "./chief-of-staff-tab.ts";
 import { closeEarlierTabs, closeFinishedTabs, forgetTab, hasTab, rememberTab, tabOfRun } from "./tabs.ts";
 import { createProjectChooser } from "./project-choice.ts";
 import { choreDir, DEFAULT_PROJECT_ROOTS, projectDir, REPO_NAME } from "./workdir.ts";
@@ -55,6 +55,8 @@ export interface RunnerOptions {
   slackUserId?: string;
   /** tools.json `slack.autoSend`: agents may send internal Slack themselves. Off = Slack stops at a draft. */
   slackAutoSend?: boolean;
+  /** The account the org's agents use GitHub as (tools.json `accounts.github`). */
+  githubAccount?: string;
   /** tools.json `slack.prefix`: the line such a message opens with. */
   slackPrefix?: string;
   /** tools.json `projectRoots`: where a task's project directory is looked for. */
@@ -135,6 +137,9 @@ export interface TickReport {
   skipped: Array<{ task: string; reason: "capacity" | "no_project_dir" | "launch_failed" | "model_limit" | "elsewhere" }>;
 }
 
+/** A task whose runs ended this many times within the window is held instead of started again. */
+const RESTART_LIMIT = 3;
+const RESTART_WINDOW_MS = 3_600_000;
 const RUNNER = { kind: "system", name: "runner" } as const;
 const LOCAL_AGENT = "local-text";
 // Each inference starts an Ollama server. Share one slot across the orgs in this runner process.
@@ -176,7 +181,7 @@ function localHistory(task: Task, events: TaskEvent[], work: LocalWork): boolean
   });
 }
 
-const PASSED_ENV = ["SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA"] as const;
+const PASSED_ENV = ["SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_ONLY_ORG"] as const;
 
 const SB_BIN = fileURLToPath(new URL("../../cli/src/bin.ts", import.meta.url));
 
@@ -192,7 +197,13 @@ export function ensureSbShim(stateDir: string, nodeBin = process.execPath): stri
   return dir;
 }
 
-const WORKSPACE = "swarm-board";
+/** Variables every pane of the org gets: the org, the ledger, the state dir and a PATH with sb. */
+export function orgVars(env: Env, stateDir: string, orgKey: string): Record<string, string> {
+  const vars: Record<string, string> = { SWARM_BOARD_ORG: orgKey, SWARM_BOARD_STATE_DIR: stateDir };
+  for (const k of PASSED_ENV) if (env[k]) vars[k] = env[k]!;
+  vars.PATH = [ensureSbShim(stateDir), env.PATH].filter(Boolean).join(":");
+  return vars;
+}
 
 /** agent-browser's variables for a pane that may drive the person's signed-in browser. Page text comes fenced, as data.
  * With `playwrightProfile`, playwright-cli's too: its snapshots and recordings go to `<stateDir>/browser-output/<task>`
@@ -259,6 +270,7 @@ export function createRunner(opts: RunnerOptions) {
       if (listTaskFiles(opts.stateDir, task.id).length) throw new SwarmBoardError("conflict", "task files changed");
       await store.submitForReview(task.id, LOCAL_AGENT, {
         output: { body },
+        noSlackDraft: "ローカルモデルは文面を作るだけ",
         note,
         expectedRevision: { version: task.version, eventSeq: claimed.seq },
       }, ref);
@@ -403,43 +415,10 @@ export function createRunner(opts: RunnerOptions) {
     return usable.sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0] ?? null;
   }
 
-  /** Variables every pane of the org gets: the org, the ledger, the state dir and a PATH with sb. */
-  function orgVars(org: Org): Record<string, string> {
-    const vars: Record<string, string> = { SWARM_BOARD_ORG: org.key, SWARM_BOARD_STATE_DIR: opts.stateDir };
-    for (const k of PASSED_ENV) if (env[k]) vars[k] = env[k]!;
-    vars.PATH = [ensureSbShim(opts.stateDir), env.PATH].filter(Boolean).join(":");
-    return vars;
-  }
-
-  /** The Chief of Staff's tab is looked after once per runner process, and again after herdr could not be reached (it
-   * restarted, or the Mac did): a restart finds the open chat and leaves it, and a tab the human closed comes back
-   * only then. */
   // The chat is Claude Code: an org that runs only other agents (codex only, say) gets no chat tab.
-  const noChiefOfStaffTab = !opts.chiefOfStaffTab || !(opts.agents ?? DEFAULT_AGENTS).includes("claude-code");
-  let chiefOfStaffChecked = noChiefOfStaffTab;
-
-  async function keepChiefOfStaffTab(org: Org, workspace?: string): Promise<void> {
-    if (noChiefOfStaffTab) return;
-    let ws = workspace;
-    // Asked on every tick, so that a herdr that stopped is noticed even while the tab was already looked after.
-    if (!ws) {
-      try {
-        ws = (await herdr.listWorkspaces()).find((w) => w.label === WORKSPACE)?.workspace;
-      } catch (err) {
-        chiefOfStaffChecked = false; // herdr is not running: look again once it is back
-        throw err;
-      }
-    }
-    if (!ws || (chiefOfStaffChecked && !opts.codexOnClaudeLimit)) return;
-    const fallback = opts.codexOnClaudeLimit ? { store, now: now(), onlyOnLimit: chiefOfStaffChecked } : undefined;
-    chiefOfStaffChecked = true;
-    try {
-      const opened = await ensureChiefOfStaffTab(herdr, { workspace: ws, org, stateDir: opts.stateDir, env, vars: orgVars(org), projectRoots: opts.projectRoots, fallback });
-      if (opened?.provider === "codex") alert("chief of staff: Claude Code reached its usage limit, switched chat to Codex");
-    } catch (err) {
-      alert(`could not open the Chief of Staff's tab: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  const chatTab = opts.chiefOfStaffTab && (opts.agents ?? DEFAULT_AGENTS).includes("claude-code")
+    ? createChatTab({ store, herdr, stateDir: opts.stateDir, env, vars: (key) => orgVars(env, opts.stateDir, key), projectRoots: opts.projectRoots, codexOnClaudeLimit: opts.codexOnClaudeLimit, now, alert })
+    : null;
 
   /** A tab named after the task, in the one `swarm-board` workspace (made if missing, with a tab that shows the Chief of Staff). */
   async function openTab(task: Task, cwd: string, vars: Record<string, string>): Promise<HerdrPlace> {
@@ -467,7 +446,7 @@ export function createRunner(opts: RunnerOptions) {
       if (agent in CURSOR_MODELS && !cursorGuardInstalled(home)) {
         throw new Error(`${agent}: the guard hook is not in ~/.cursor/hooks.json (see swarm-board-setup), so nothing would hold its sends`);
       }
-      const vars: Record<string, string> = { ...orgVars(org), SWARM_BOARD_TASK: task.id, SWARM_BOARD_RUN: claim.run.id, SWARM_BOARD_AGENT: agent };
+      const vars: Record<string, string> = { ...orgVars(env, opts.stateDir, org.key), SWARM_BOARD_TASK: task.id, SWARM_BOARD_RUN: claim.run.id, SWARM_BOARD_AGENT: agent };
       if (opts.slackAutoSend) vars.SWARM_BOARD_SLACK_AUTO_SEND = "1";
       if (opts.slackPrefix) vars.SWARM_BOARD_SLACK_PREFIX = opts.slackPrefix;
       // Text other people wrote (an intake's) never gets the person's signed-in browser, confined or not.
@@ -506,6 +485,7 @@ export function createRunner(opts: RunnerOptions) {
         slackUserId: opts.slackUserId,
         slackAutoSend: opts.slackAutoSend,
         slackPrefix: opts.slackPrefix,
+        githubAccount: opts.githubAccount,
         internalDomains: opts.internalDomains,
         person: opts.person,
         decisionsProposal: opts.decisionsProposal,
@@ -543,7 +523,7 @@ export function createRunner(opts: RunnerOptions) {
       mkdirSync(join(opts.stateDir, "launch"), { recursive: true });
       writeFileSync(script, `${launch.command}\n`, { mode: 0o700 });
       await herdr.runInPane(place.pane, paneCommand(script, secret, varsFile));
-      await keepChiefOfStaffTab(org, place.workspace);
+      await chatTab?.keep(org, place.workspace);
       return { task: task.identifier, agent, ...place, sessionId: launch.sessionId };
     } catch (err) {
       rmSync(varsFile, { force: true });
@@ -595,6 +575,17 @@ export function createRunner(opts: RunnerOptions) {
     }
   }
 
+  /** A task whose runs keep ending without a submission (lease expired, stopped) is not opened in a new tab again: it goes On Hold with one comment. */
+  async function holdIfRestartedTooOften(task: Task): Promise<boolean> {
+    const since = new Date(now().getTime() - RESTART_WINDOW_MS).toISOString();
+    const ended = (await store.listEvents(task.id)).filter((e) => (e.type === "lease_expired" || e.type === "stopped") && e.createdAt >= since);
+    if (ended.length < RESTART_LIMIT) return false;
+    const comment = `${RESTART_WINDOW_MS / 3_600_000} 時間に ${ended.length} 回、起動し直しても実行が終わりました(lease 切れ・停止)。tab を開き直し続けないよう、保留にしました。agent の pane が落ちる、ログインや許可で止まる、などが原因の可能性があります。直したら Todo に戻してください。`;
+    await store.move(task.id, "Backlog", { comment, actor: RUNNER });
+    alert(`${task.identifier}: ${comment}`);
+    return true;
+  }
+
   async function tick(): Promise<TickReport> {
     const org = await resolveOrg();
     const report: TickReport = { stopped: null, expired: [], resumed: [], kept: [], stalled: [], nudged: [], blocked: [], relayed: [], talk: [], outputs: [], closed: [], started: [], localStarted: [], skipped: [] };
@@ -623,7 +614,7 @@ export function createRunner(opts: RunnerOptions) {
       alert("ANTHROPIC_API_KEY is set: agents would bill the API instead of the subscription. Not starting anything.");
       return { ...report, stopped: "anthropic_api_key" };
     }
-    await keepChiefOfStaffTab(org);
+    await chatTab?.keep(org);
     const counts = countByAgent(await slotHolders(org.id));
     let running = [...counts.values()].reduce((a, b) => a + b, 0);
     const line = byUrgency((await store.listClaimable(org.id)).filter((t) => !isSplitParent(t)));
@@ -639,6 +630,7 @@ export function createRunner(opts: RunnerOptions) {
         report.skipped.push({ task: task.identifier, reason: "capacity" });
         continue;
       }
+      if (!errand && (await holdIfRestartedTooOften(task))) continue;
       const local = await tryLocal(task, report);
       if (local !== "normal") {
         if (local === "started") running++;

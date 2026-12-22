@@ -9,7 +9,8 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import type { Pulse } from "./api.ts";
-import { healthRows } from "./initiative-model.ts";
+import { healthRows, refOf } from "./initiative-model.ts";
+import { OrgMark } from "./org-mark.tsx";
 import { openInitiative, S } from "./store.ts";
 import { HealthBadge, UpdateCard } from "./update-card.tsx";
 import { md } from "./view.ts";
@@ -39,9 +40,10 @@ function Health() {
         <Text type="label" color="secondary">最新の健康度(週次の報告から。灰色は 2 週間以上更新なし)</Text>
         {rows.length ? null : <Text color="secondary">進行中の Initiative はありません</Text>}
         {rows.map(({ initiative: i, health }) => (
-          <HStack key={i.key} gap={2} vAlign="center" {...tid("health-row", { "data-initiative": i.key })}>
+          <HStack key={refOf(i.orgId, i.key)} gap={2} vAlign="center" {...tid("health-row", { "data-initiative": i.key })}>
+            <OrgMark orgId={i.orgId} />
             <HealthBadge health={health} />
-            <Link onClick={() => void openInitiative(i.key)}>{i.name}</Link>
+            <Link onClick={() => void openInitiative(i.orgId, i.key)}>{i.name}</Link>
             {i.latestUpdate ? <Text type="supporting" color="secondary">{md(i.latestUpdate.createdAt)}</Text> : null}
           </HStack>
         ))}

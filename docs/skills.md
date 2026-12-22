@@ -10,7 +10,7 @@ Org だけの手順は、同梱の skill を書き換えずに `orgs/<key>/skill
 | [`swarm-board-ops`](#swarm-board-ops-日々の運用を本人と一緒に回す) | 「タスクを足して」「何が詰まってる?」「再起動して」と頼んだ時 | 運用する人 | 起票、状態の移動、`tools.json`(了承を取ってから) |
 | [`swarm-board-define`](#swarm-board-define-定義の下書きを書く) | 「EX-12 の定義を書いて」と頼んだ時 | 本人と agent | タスクの定義の下書き |
 | [`swarm-board-prioritize`](#swarm-board-prioritize-優先度を理由と一緒に付ける) | 「EX-12 の優先度を付けて」と頼んだ時 | 本人と agent | タスクの優先度と理由 |
-| [`swarm-board-crux`](#swarm-board-crux-目標に照らして今週のタスクを提案する) | 「crux review して」と頼んだ時、毎週月曜の `kind=crux-review` のタスク | 本人と agent | 診断と、Triage への提案(3 件までと、大きなタスクが無い目標の分) |
+| [`swarm-board-crux`](#swarm-board-crux-目標に照らして今週のタスクを提案する) | 「crux review して」と頼んだ時、毎週月曜の `kind=crux-review` のタスク | 本人と agent | 診断と、Triage への提案(3 件まで) |
 | [`swarm-board-work`](#swarm-board-work-起動された-agent-がタスクを進める) | runner がタスクで agent を起動した時 | タスクを進める agent | output の提出、質問、心拍 |
 | [`swarm-board-schedule`](#swarm-board-schedule-本人の代理で日程を決める) | runner が `kind=schedule` のタスクで agent を起動した時 | タスクを進める agent | 予定の作成と、依頼への返信(どちらも手順の条件の中で) |
 | [`swarm-board-chore`](#swarm-board-chore-雑務を最後まで済ませる) | runner が雑務(`chore:<種類>`)のタスクで agent を起動した時 | タスクを進める agent | 範囲の中の承認・共有の実行と、`sb submit --done` での完了 |
@@ -98,7 +98,7 @@ runner がタスクで agent を起動すると、`SWARM_BOARD_TASK` などの�
 
 ## swarm-board-crux: 目標に照らして今週のタスクを提案する
 
-毎週月曜、runner が `cruxReview` を有効にした Org ごとに `kind=crux-review` のタスクを立て、agent がこの手順で進めます。Org の `context/crux.md` が正とするものだけを正とし、事実で crux(最も重要で手を付けられる難所)を 1 つに絞り、今週のタスクを Triage に 3 件まで提案します。`crux.md` が「大きなタスクを持つ目標」を挙げる Org では、`sb crux facts` で目標ごとの大きなタスク(ラベル `kr-task`)の有無を確かめ、無い目標には、成果・2 つの期日・制約の 3 分類を書いた起票案を別枠で出します。手で頼む時に Org の名指しが無ければ、どの Org を見るかを本人に聞きます。「全部」なら Org ごとに別のセッションでレビューし、最後に Org ごとの結論を並べて要約します。
+毎週月曜、runner が `cruxReview` を有効にした Org ごとに `kind=crux-review` のタスクを立て、agent がこの手順で進めます。Org の `context/crux.md` が正とするものだけを正とし、事実で crux(最も重要で手を付けられる難所)を 1 つに絞り、今週のタスクを Triage に 3 件まで提案します。KR や Initiative の達成そのものを題にしたタスクは起票せず、アーカイブされた起票案は言い換えて出し直しません。手で頼む時に Org の名指しが無ければ、どの Org を見るかを本人に聞きます。「全部」なら Org ごとに別のセッションでレビューし、最後に Org ごとの結論を並べて要約します。
 
 ## swarm-board-schedule: 本人の代理で日程を決める
 

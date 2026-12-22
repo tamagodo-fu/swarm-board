@@ -208,7 +208,8 @@ sudo systemctl enable --now swarm-board-herdr swarm-board-server swarm-board-run
 1. 台帳のマシンの `tools.json` の `runner.elsewhere` に、回す担当名(例 `claude-code-mac`)か project を足す。runner はそのタスクを起動せず Todo に残し、その pane を見張らない。
 2. 手元のマシンで `SWARM_BOARD_DB=ssh://<host>` にする(`~/.ssh/config` にその `Host` と鍵を書く)。`sb orgs list` が台帳のマシンの Org を返すことを確かめる。
 3. 手元のマシンの `tools.json` に、同じ名前を `runner.only` に書き、`runner.agents` に手元で使う agent を書く。手元で runner を常駐させると、そのタスクだけを起動し、成果物を台帳のマシンに送り、添付を取ってくる。取り込みや Chief of Staff は動かさない。
-4. 台帳のマシンで `sb restore` する前は、手元の runner も止める(つながっている間は断られる)。
+4. 複数の Org のうち 1 つだけを別のマシンに置くなら、`SWARM_BOARD_DB` は変えず、`ledgers.json` でその Org を `ssh://<host>` にする(手順は `docs/org-ledgers.md`)。
+5. 台帳のマシンで `sb restore` する前は、手元の runner も止める(つながっている間は断られる)。
 
 手元の agent の pane では、guard が台帳のホストへの ssh・scp・rsync・git などを断る。ただし guard は 1 行ずつ照らす多重防御の 1 段で、スクリプトのファイルを書いて動かす形は通る。固くするなら、台帳の接続にだけ使う ssh の鍵を作り、台帳のマシンの `authorized_keys` でその鍵に `command=` を付けて `sb ledger-serve` と成果物の rsync だけを許す。本人がマシンの管理に使う鍵は、agent が読めない場所に置く。
 

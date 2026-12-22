@@ -3,11 +3,11 @@
 // - Idle (or done) without submitting or asking: nudged once, then stopped if it stays idle.
 // - Its lease is renewed only while the agent works (working / blocked), waits on the person's answer, or is idle
 //   for less than the time above. A pane with no agent, or herdr unreachable, is left to expireLeases.
-// - Held by a dialog the board does not know (no open ask: Claude Code's folder trust, say): the person is told once
-//   in the Chief of Staff's conversation, without the screen (it can show a login URL or a token). Such a dialog is
-//   answered in the pane; on another machine nobody sees it.
+// - Held by a dialog the board does not know (no open ask: Claude Code's folder trust, say): it becomes a question
+//   in the Inbox, and the choice made there is typed into the pane (pane-dialog.ts).
 import type { Store, Task } from "@swarm-board/core";
 import type { Herdr } from "./herdr.ts";
+import { createPaneDialogs } from "./pane-dialog.ts";
 import { heldUntil, holdModel, jst, limitedModel, limitLine, resetTime, runModel } from "./model-limits.ts";
 
 const RUNNER = { kind: "system", name: "runner" } as const;
@@ -15,8 +15,8 @@ const RUNNER = { kind: "system", name: "runner" } as const;
 const RENEW_BEFORE_MS = 2 * 60_000;
 /** Lines at the bottom of the pane where a limit message is looked for. */
 const TAIL_LINES = 15;
-/** A dialog the board does not know is told to the person after this long. */
-const BLOCKED_MS = 3 * 60_000;
+/** A dialog the board does not know goes to the Inbox after this long (a hook opens its own request in seconds). */
+const BLOCKED_MS = 30_000;
 
 export const NUDGE =
   "swarm-board の runner より: このタスクでしばらく動きがありません。成果物ができたら提出(sb submit)、本人の判断が要るなら質問(sb ask)、まだ作業があるなら続けてください。どれにするかを決めて進めてください。";
@@ -39,18 +39,19 @@ export interface WatchReport {
   kept: string[];
   stalled: Stalled[];
   nudged: string[];
-  /** Tasks whose pane was told to the person as held by a dialog the board does not know. */
+  /** Tasks whose pane's dialog was put in the Inbox. */
   blocked: string[];
 }
 
 /** Per run: since when it is idle (null while it works), and whether it was nudged. In memory: a restart only delays. */
-type Watch = Map<string, { idleSince: number | null; nudged: boolean; blockedSince: number | null; told: boolean }>;
+type Watch = Map<string, { idleSince: number | null; nudged: boolean; blockedSince: number | null }>;
 
 /** `watches`: the tasks whose panes are this machine's (a pane id means another pane on another machine). */
 export function createPaneWatch(store: Store, herdr: Herdr, stateDir: string, opts: StallOptions = {}, watches: (task: Task) => boolean = () => true) {
   const idleMs = opts.idleMs ?? 20 * 60_000;
   const afterNudgeMs = opts.afterNudgeMs ?? 20 * 60_000;
   const watch: Watch = new Map();
+  const dialogs = createPaneDialogs(store, herdr, stateDir);
 
   async function stop(task: Task, agent: string, comment: string): Promise<boolean> {
     // store.stop needs the lease on the task: one just past its expiry is taken back first.
@@ -80,19 +81,11 @@ export function createPaneWatch(store: Store, herdr: Herdr, stateDir: string, op
       // herdr unreachable: nothing proves the agent is alive.
       const pane = await herdr.getPane(run.herdrPane).catch(() => null);
       if (!pane?.agent || pane.status === "unknown") continue;
+      // A pane that does not take the keys now is asked about again on a later tick.
+      await dialogs.settle(task, run, pane).catch(() => undefined);
       const waiting = task.asks.some((a) => a.status === "open");
-      const w = watch.get(run.id) ?? { idleSince: null, nudged: false, blockedSince: null, told: false };
+      const w = watch.get(run.id) ?? { idleSince: null, nudged: false, blockedSince: null };
       watch.set(run.id, w);
-
-      if (pane.status !== "blocked" || waiting) Object.assign(w, { blockedSince: null, told: false });
-      else if (w.blockedSince === null) w.blockedSince = now.getTime();
-      else if (!w.told && now.getTime() - w.blockedSince >= BLOCKED_MS) {
-        const body = `${task.identifier} の agent が pane の確認で止まっています。Inbox には届かない確認なので、herdr の tab「${task.identifier}」で答えてください(agent が別のマシンで動いている時は、そのマシンの herdr に入ります)。`;
-        if (await store.addOrgMessage(task.orgId, { author: "chief-of-staff", body, refs: [task.identifier] }).then(() => true, () => false)) {
-          w.told = true;
-          report.blocked.push(task.identifier);
-        }
-      }
 
       if (pane.status !== "working" && !waiting) {
         const line = limitLine(await herdr.readPane(run.herdrPane, TAIL_LINES).catch(() => ""));
@@ -101,6 +94,13 @@ export function createPaneWatch(store: Store, herdr: Herdr, stateDir: string, op
           if (stalled) report.stalled.push(stalled);
           continue;
         }
+      }
+
+      if (pane.status !== "blocked" || waiting) w.blockedSince = null;
+      else if (w.blockedSince === null) w.blockedSince = now.getTime();
+      else if (now.getTime() - w.blockedSince >= BLOCKED_MS) {
+        // A lease just past its expiry refuses the card; it is renewed below and the card follows.
+        if (await dialogs.ask(task, run).then(() => true, () => false)) report.blocked.push(task.identifier);
       }
 
       if (waiting || pane.status === "working" || pane.status === "blocked") w.idleSince = null;

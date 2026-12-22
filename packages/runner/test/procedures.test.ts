@@ -84,6 +84,13 @@ describe("the org's own additions to a skill (orgs/<key>/skills/<name>/SKILL.md)
     expect(prompt).toContain(`additions to the guide (they win where the two differ): ${join(orgsDir, "ex", "skills", "swarm-board-work", "SKILL.md")}`);
   });
 
+  it("tells the agent to read the work guide before the work, not only names where it is", async () => {
+    const w = await world();
+    const prompt = await firstPrompt(w, [], { agentGuide: "/guide/SKILL.md" });
+    expect(prompt).toContain("Read the work guide in full before you start the work");
+    expect(prompt.indexOf("Read the work guide")).toBeLessThan(prompt.indexOf("/guide/SKILL.md"));
+  });
+
   it("adds nothing when the org has no additions", async () => {
     const w = await world();
     const orgsDir = join(w.fakes.root, "orgs");

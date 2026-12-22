@@ -1,11 +1,12 @@
 // The server's MessageSink (packages/server/src/messages.ts, worker C): what the compose box and the
 // panel's 指示 / 止める send. The shapes are restated here so the runner does not depend on the server.
 import type { Task } from "@swarm-board/core";
+import { isOf } from "./all-orgs.ts";
 import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
-import { ELSEWHERE_NOTICE, elsewhereOf, runsHere } from "./machine.ts";
+import { ELSEWHERE_NOTICE, machineOf, runsHere } from "./machine.ts";
 
 export type MessageTarget =
   | { kind: "chief-of-staff" }
@@ -60,16 +61,13 @@ export function createMessageSink(opts: SinkOptions) {
   const secretaries = new Map<string, ReturnType<typeof createChiefOfStaff>>();
 
   async function orgTask(orgId: string, taskId: string): Promise<Task> {
-    const task = await store.getTask(taskId);
-    if (!task || task.orgId !== orgId) throw new Error(`task not found: ${taskId}`);
+    const [org, task] = [await store.getOrg(orgId), await store.getTask(taskId)];
+    if (!org || !task || !isOf(org, task)) throw new Error(`task not found: ${taskId}`);
     return task;
   }
 
   /** Read on every message: tools.json may change while the server runs. */
-  async function here(task: Task): Promise<boolean> {
-    const org = await store.getOrg(task.orgId);
-    return runsHere(task, { elsewhere: org ? elsewhereOf(opts.env, org.key) : [] });
-  }
+  const here = (task: Task): boolean => runsHere(task, machineOf(opts.env, task));
 
   function chiefOfStaffOf(orgId: string) {
     let s = secretaries.get(orgId);
@@ -79,7 +77,7 @@ export function createMessageSink(opts: SinkOptions) {
         org: orgId,
         deliverToTask: async (taskId, text) => {
           const task = await orgTask(orgId, taskId);
-          const pane = (await here(task)) ? latestPane(task, true) : null;
+          const pane = here(task) ? latestPane(task, true) : null;
           if (pane) await herdr.prompt(pane, text);
         },
       });
@@ -96,7 +94,7 @@ export function createMessageSink(opts: SinkOptions) {
         return { delivered: "chief-of-staff" };
       }
       const task = await orgTask(m.orgId, m.to.taskId);
-      const elsewhere = !(await here(task));
+      const elsewhere = !here(task);
       if (elsewhere && m.kind === "stop") return { delivered: "ledger", notice: ELSEWHERE_NOTICE };
       if (m.kind === "stop") {
         const pane = latestPane(task, false);

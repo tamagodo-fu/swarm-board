@@ -28,5 +28,5 @@ export async function board(env: Record<string, string> = {}, opts: StoreOptions
   return { store, org, sb };
 }
 
-export const DEF = { outcome: "a reply", acceptance: ["says yes"], deliverableForm: "slack reply" };
+export const DEF = { outcome: "a reply", acceptance: ["says yes"], deliverableForm: "a note" };
 export const ATT = [{ url: "https://example.com/thread", title: "the thread" }];

@@ -20,13 +20,20 @@ describe("sb tasks state", () => {
     expect((await store.getTask(id))!.state.name).toBe("Triage");
   });
 
-  it("closes only on the person's words", async () => {
+  it("completes only on the person's words, and archives without them", async () => {
     const { sb, store, id } = await working();
-    const refused = await sb(["tasks", "state", "EX-1", "Archived", "--reason", "不要"]);
+    const refused = await sb(["tasks", "state", "EX-1", "Done", "--reason", "終わり"]);
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("said");
-    await store.comment(id, "これはもうアーカイブして");
-    const r = await sb(["tasks", "state", "EX-1", "Archived", "--reason", "本人の依頼", "--said", "アーカイブして"]);
+    await store.comment(id, "これはもう完了にして");
+    const done = await sb(["tasks", "state", "EX-1", "Done", "--reason", "本人の依頼", "--said", "完了にして"]);
+    expect(done.code, done.stderr).toBe(0);
+    expect((await store.getTask(id))!.state.name).toBe("Done");
+  });
+
+  it("archives a task without the person's words", async () => {
+    const { sb, store, id } = await working();
+    const r = await sb(["tasks", "state", "EX-1", "Archived", "--reason", "誤って起票された"]);
     expect(r.code, r.stderr).toBe(0);
     expect((await store.getTask(id))!.state.name).toBe("Canceled");
   });

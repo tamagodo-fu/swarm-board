@@ -6,7 +6,7 @@ describe("swarm-board MCP — reading", () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["ask", "claim", "handoffs", "heartbeat", "initiatives_get", "initiatives_list", "inbox_next", "orgs_list", "rules_search", "submit", "tasks_block", "tasks_create", "tasks_get", "tasks_list", "tasks_state"].sort(),
+      ["ask", "claim", "comment", "handoffs", "heartbeat", "initiatives_get", "initiatives_list", "inbox_next", "orgs_list", "rules_search", "submit", "tasks_block", "tasks_create", "tasks_get", "tasks_list", "tasks_state"].sort(),
     );
   });
 

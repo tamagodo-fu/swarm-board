@@ -27,6 +27,9 @@ export interface Actor {
 
 // ---------- org / project / initiative / agent ----------
 
+/** The key that stands for every org at once. */
+export const ALL_ORGS = "ALL";
+
 export interface Org {
   id: string;
   /** Short key used in identifiers, e.g. "EX" → EX-8. Uppercase letters/digits. */
@@ -160,6 +163,11 @@ export interface TaskRelation {
 export const SEND_KINDS = ["slack-internal", "slack-external", "email-internal", "email-external", "github", "other"] as const;
 export type SendKind = (typeof SEND_KINDS)[number];
 
+export type SlackDraft =
+  /** `opening`: how the saved draft begins, so a reader sees which words are in Slack. */
+  | { state: "saved"; channel: string; threadTs: string | null; at: string; opening: string }
+  | { state: "none"; reason: string };
+
 /** What the agent hands in for review (the output "as it will arrive"). */
 export interface Output {
   /** Destination in words, e.g. "reply in #ops 11/12 thread". */
@@ -169,6 +177,8 @@ export interface Output {
   send?: string;
   /** What kind of destination `send` goes to (none: "other"). */
   sendKind?: SendKind;
+  /** Whether a Slack reply or draft in this output is in Slack. Set by the ledger at submission, never by the agent. */
+  slackDraft?: SlackDraft;
   /** Anything else (links, files). */
   [k: string]: unknown;
 }
@@ -396,6 +406,7 @@ export type EventType =
   | "updated"
   | "definition_set"
   | "comment"
+  | "slack_draft_saved"
   | "state_changed"
   | "approved_definition"
   | "approved_output"
@@ -461,6 +472,8 @@ export interface OrgMessage {
   refs: string[];
   /** The card the Slack DM showed when you wrote the line. */
   card?: ShownCard;
+  /** In the conversation over all orgs: the orgs the line is about, by key (none when it does not say). */
+  orgs?: string[];
   createdAt: string;
 }
 /** An Inbox item as a window showed it: context for a line, not its subject. */
@@ -476,9 +489,11 @@ export interface OrgMessageInput {
   id?: string;
   author: OrgMessageAuthor;
   body: string;
-  /** Identifiers of tasks in the same org. */
+  /** Identifiers of tasks in the same org (of any org, on the line of the conversation over all of them). */
   refs?: string[];
   card?: ShownCard;
+  /** Set by joinLedgers on a line about several orgs: their keys. */
+  orgs?: string[];
 }
 
 export interface OrgMessageQuery {
@@ -504,9 +519,10 @@ export interface Handoff {
 
 /** One hit of `searchRules`: a decision rule in force, or one of the person's own decisions (decision history). */
 export type RuleHit =
-  | { kind: "rule"; id: string; project: string; text: string; at: string; score: number }
+  | { kind: "rule"; id: string; project: string; text: string; at: string; score: number; /** Its org's key, in a search over all orgs. */ org?: string }
   | {
       kind: "decision";
+      org?: string;
       /** Event id. */
       id: string;
       project: string | null;
@@ -616,6 +632,8 @@ export interface SubmitInput {
   /** A chore (label `chore:<kind>`) found already done, or finished within the chore rules: Done without review.
    * Refused for any other task, with a send still to do, or once the person refused a permission on it. */
   done?: boolean;
+  /** Why the Slack reply or draft handed in is not in Slack. Without it (or a saved draft) such a submission is refused. */
+  noSlackDraft?: string;
   /** Short note for history. */
   note?: string;
 }
@@ -716,6 +734,8 @@ export interface Store {
   createTask(orgId: string, input: TaskInput, actor?: Actor): Promise<Task>;
   /** By uuid or identifier ("EX-8"). */
   getTask(idOrIdentifier: string): Promise<Task | null>;
+  /** The org id of the task, run, ask, event, effect, relation, rule or update with this id; null when the ledger has none. */
+  findOrg(id: string): Promise<string | null>;
   listTasks(orgId: string, filter?: TaskFilter): Promise<Task[]>;
   updateTask(taskId: string, patch: TaskPatch, actor?: Actor): Promise<Task>;
   /** Migration: create or update (by `externalId`) a task in any state. No lease is created. */
@@ -754,6 +774,8 @@ export interface Store {
   unsnooze(taskId: string, actor?: Actor): Promise<Task>;
   /** Reverse the latest undoable human action in the org (up to `undoDepth`). */
   undo(orgId: string, actor?: Actor): Promise<UndoResult>;
+  /** When the action `undo` would reverse was made; null when there is none. */
+  lastUndoable(orgId: string): Promise<string | null>;
 
   // leases / runs (agent side)
   /** Tasks the runner may start: Todo (or In Progress without an active lease, unless held by hand), unblocked, oldest first. */
@@ -772,6 +794,8 @@ export interface Store {
   agentMove(taskId: string, to: StateName, o: AgentMoveOptions): Promise<Task>;
   /** In Progress → In Review (releases the lease). Replaces any not-yet-approved effects. */
   submitForReview(taskId: string, agent: string, input: SubmitInput, from?: RunRef): Promise<Task>;
+  /** The guard saw this draft saved in Slack: the evidence a submission needs. Not for agents to call. */
+  recordSlackDraft(taskId: string, draft: { channel: string; threadTs: string | null; text: string }, by: { agent: string; runId?: string | null }): Promise<void>;
 
   // asks
   openAsk(
@@ -781,7 +805,7 @@ export interface Store {
   getAsk(askId: string): Promise<Ask | null>;
   /**
    * Closes an open permission ask that was settled in the agent's pane: allowed or denied by the person in the
-   * dialog there, or canceled because the pane closed. No grant: what was allowed there runs there, once.
+   * dialog there, or canceled because the pane closed (any ask can be canceled: its dialog is gone). No grant: what was allowed there runs there, once.
    * False when it was no longer open (the first answer stands).
    */
   closeAskFromPane(askId: string, outcome: "allowed" | "denied" | "canceled"): Promise<boolean>;

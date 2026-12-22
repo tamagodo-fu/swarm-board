@@ -28,7 +28,7 @@ async function guarded(agent = "claude-code") {
 
 /** The agent submits the message for review, the person decides, and the agent takes the task again to send it. */
 async function reviewed(board: Board, agent: string, send: string, approve: { send?: boolean } = {}) {
-  await board.store.submitForReview(board.taskId, agent, { output: { body: "下書き", send, sendKind: "slack-internal" } });
+  await board.store.submitForReview(board.taskId, agent, { output: { body: "下書き", send, sendKind: "slack-internal" }, noSlackDraft: "試験" });
   await board.store.act(board.taskId, "go", approve);
   if (approve.send === false) return;
   const { run } = await board.store.claimTask(board.taskId, { agent });
@@ -85,7 +85,7 @@ describe("a Slack send the person approved in review", () => {
     const { board, guard } = await guarded();
     const message = '確認しました。\n\n- 木曜に出します "v2" $5 `x`';
     const send = slackSendText({ channel: MESSAGE.channel_id, threadTs: null, text: message });
-    execFileSync(process.execPath, [SB, "submit", "EX-1", "--body", "下書き", "--send-kind", "slack-internal", "--send", `${send}\n`], {
+    execFileSync(process.execPath, [SB, "submit", "EX-1", "--body", "下書き", "--no-slack-draft", "試験", "--send-kind", "slack-internal", "--send", `${send}\n`], {
       env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", SWARM_BOARD_DB: board.dbPath, SWARM_BOARD_ORG: "EX", SWARM_BOARD_AGENT: "claude-code", SWARM_BOARD_RUN: board.runId, SWARM_BOARD_TASK: board.taskId },
     });
     await board.store.act(board.taskId, "go");
@@ -151,5 +151,25 @@ describe("an org that lets agents send Slack themselves", () => {
     const { board, guard } = await guarded();
     expect(await guard(call({ ...MESSAGE, message: "AIアシスタントによる代理の連絡です\n\n本文" }), { SWARM_BOARD_SLACK_AUTO_SEND: "1" })).toBeNull();
     expect(await openAsks(board)).toEqual([]);
+  });
+});
+
+describe("a saved draft is the evidence a submission needs", () => {
+  const submit = (board: Board) => board.store.submitForReview(board.taskId, "claude-code", { output: { body: "返信する", send: APPROVABLE, sendKind: "slack-internal" } });
+  const saved = (extra: Record<string, unknown> = {}) => call(MESSAGE, { hook_event_name: "PostToolUse", tool_name: `${SEND}_draft`, tool_response: [{ type: "text", text: '{"draft_id":"Dr1"}' }], ...extra });
+
+  it.each(["claude-code", "codex"])("%s: the guard records the draft it saw saved", async (agent) => {
+    const { board, guard } = await guarded(agent);
+    await guard(saved());
+    const t = await board.store.submitForReview(board.taskId, agent, { output: { body: "返信する", send: APPROVABLE, sendKind: "slack-internal" } });
+    expect(t.output!.slackDraft).toMatchObject({ state: "saved", channel: MESSAGE.channel_id });
+  });
+
+  it("records nothing for a draft that failed", async () => {
+    const { board, guard } = await guarded();
+    await guard(saved({ tool_response: { isError: true } }));
+    await guard(saved({ hook_event_name: "PostToolUseFailure" }));
+    for (const tool_response of ["", undefined, "execution_failed: channel_not_found"]) await guard(saved({ tool_response }));
+    await expect(submit(board)).rejects.toThrow(/slack_send_message_draft/);
   });
 });

@@ -9,7 +9,7 @@ describe("swarm-board MCP — agent flow", () => {
       state: "Todo",
       outcome: "a reply",
       acceptance: ["names the owner"],
-      deliverableForm: "slack reply",
+      deliverableForm: "a note",
       attachments: READY.attachments,
       project: "ops",
     });
@@ -117,5 +117,22 @@ describe("swarm-board MCP — human operations", () => {
     await store.claimTask(t.id, { agent: "codex" });
     const held = await call("tasks_state", { task: t.identifier, agent: "codex", state: "Backlog", reason: "later", resumeOn: "2099-01-05" });
     expect(held).toMatchObject({ state: { name: "Backlog" }, resumeOn: "2099-01-05" });
+  });
+
+  it("knows the task it claimed itself, when it was started with none", async () => {
+    const { store, org, call } = await connect({ SWARM_BOARD_AGENT: "codex" });
+    await store.createTask(org.id, { title: "mine", state: "Todo", ...READY });
+    await store.createTask(org.id, { title: "other" });
+    await call("claim", { task: "EX-1" });
+    expect(await call("comment", { task: "EX-1", body: "半分" })).toMatchObject({ actor: { name: "codex" } });
+    expect(await call("comment", { task: "EX-2", body: "先に片付いた" })).toMatchObject({ actor: { name: "codex (EX-1)" } });
+  });
+
+  it("lets an agent comment on another task, saying which task it works on", async () => {
+    const env: Record<string, string> = { SWARM_BOARD_AGENT: "codex" };
+    const { store, org, call } = await connect(env);
+    env.SWARM_BOARD_TASK = (await store.createTask(org.id, { title: "mine" })).id;
+    await store.createTask(org.id, { title: "other" });
+    expect(await call("comment", { task: "EX-2", body: "先に片付いた" })).toMatchObject({ type: "comment", actor: { kind: "agent", name: "codex (EX-1)" }, body: "先に片付いた" });
   });
 });

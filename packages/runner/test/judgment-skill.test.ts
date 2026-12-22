@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Task } from "@swarm-board/core";
 import { DEFAULT_JUDGMENT_DIR, loadJudgment, MAX_CHARS, oversized, readSkillFiles, type JudgmentSkill } from "../src/judgment-skill.ts";
+import type { Org } from "@swarm-board/core";
 import { paneBrief, chiefOfStaffPrompt, chiefOfStaffPromptOf } from "../src/chief-of-staff-prompt.ts";
+import { quickPrompt } from "../src/chief-of-staff-quick.ts";
+import { chatRules } from "../src/chief-of-staff-window.ts";
 import { triagePrompt } from "../src/triage-prompt.ts";
 
 const task = { identifier: "EX-1", title: "t", description: "", dueDate: null, initiative: null, project: null, labels: [], attachments: [], definition: null, drafting: true } as unknown as Task;
@@ -40,6 +43,16 @@ describe("judgement skill: the wording of triage and the Chief of Staff lives in
 
   it("is told, in both prompts, that asking to resume the asking is not a request to file", () => {
     for (const p of [chiefOfStaff(loadJudgment()), paneBrief("rules", [], "")]) expect(p).toContain("「再開して」");
+  });
+
+  it("is told, wherever it writes a new task's title, to add no limit the human did not say", () => {
+    const org = { name: "Example", key: "EX" } as Org;
+    for (const p of [chiefOfStaff(loadJudgment()), paneBrief("rules", [], ""), chatRules(org)]) expect(p).toContain("no limit or stopping point");
+  });
+
+  it("is told, in every prompt, to read the ledger's record before saying a draft is in Slack", () => {
+    const prompts = [chiefOfStaff(loadJudgment()), paneBrief("rules", [], ""), quickPrompt([{ name: "Example", key: "EX" }], "送った?", [], ""), chatRules({ name: "Example", key: "EX" } as Org)];
+    for (const p of prompts) expect(p).toContain("output.slackDraft");
   });
 
   it("keeps the current request and waiting task IDs when the conversation and outputs are large", () => {

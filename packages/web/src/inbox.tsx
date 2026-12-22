@@ -28,6 +28,7 @@ import { draftWeeks } from "./initiative-model.ts";
 import { ReportCard, reportTitle } from "./report.tsx";
 import { currentItem, resumeFlow, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
 import { CardTitle, ItemCard, openInBoard } from "./item-card.tsx";
+import { TaskId } from "./org-mark.tsx";
 import { StartNote } from "./start.tsx";
 import { age, agentOf, attention, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, splitHistory, stampJst, stateLabel, who } from "./view.ts";
 
@@ -53,7 +54,7 @@ function Row({ t, testid, isCurrent, snoozed }: { t: Task; testid: string; isCur
       isSelected={isCurrent}
       onClick={() => void showCard(t.id)}
       startContent={k ? <KindBadge k={k} /> : <StatusDot variant={attention(t) === "land" ? "success" : "accent"} label={attention(t) === "land" ? "送信中" : "作業中"} />}
-      label={<Text maxLines={1}><Text type="supporting" color="secondary">{t.identifier}</Text> {t.title}</Text>}
+      label={<Text maxLines={1}><TaskId t={t} /> {t.title}</Text>}
       description={`${snoozed ? "後回し · " : ""}${sub(t)}`}
       endContent={<Text type="supporting" color="secondary" hasTabularNumbers>{age(t.stateChangedAt)}</Text>}
       {...tid(testid)}

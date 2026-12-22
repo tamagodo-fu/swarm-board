@@ -1,8 +1,8 @@
-// Runs the same suite against SQLite, Postgres, and SQLite used from another machine (over a line link).
+// Runs the same suite against SQLite, Postgres, SQLite used from another machine (over a line link), and a ledger per org.
 import { randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
 import { afterEach, inject } from "vitest";
-import { connectStore, openPostgresStore, openSqliteStore, serveStore } from "../../src/index.ts";
+import { connectStore, joinLedgers, openPostgresStore, openSqliteStore, serveStore } from "../../src/index.ts";
 import type { Store, StoreOptions } from "../../src/types.ts";
 
 export interface Backend {
@@ -40,6 +40,25 @@ export const backends: Backend[] = [
         return { readable: down, writable: up, end: () => (up.end(), down.end()) };
       }, { where: "test" });
       opened.push(ledger, s);
+      return s;
+    },
+  },
+  {
+    name: "a ledger per org",
+    skip: null,
+    async open(opts) {
+      const orgs: Record<string, string> = {};
+      const s = joinLedgers(
+        {
+          ledgers: () => Object.entries(orgs).map(([key, id]) => ({ id, orgs: [key] })),
+          open: () => openSqliteStore(":memory:", opts),
+          placeFor: (key) => key,
+          record: (key, id) => void (orgs[key] = id),
+          entry: () => "entry",
+        },
+        { now: opts?.now },
+      );
+      opened.push(s);
       return s;
     },
   },

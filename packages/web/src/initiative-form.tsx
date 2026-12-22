@@ -11,6 +11,7 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState, type ComponentProps } from "react";
 import { HEALTH_LABEL, STATUSES } from "./initiative-model.ts";
+import { newOrgId, OrgPick } from "./org-mark.tsx";
 import { S, saveInitiative, toast } from "./store.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
@@ -23,21 +24,24 @@ export function InitiativeForm({ initiative, onDone }: { initiative: Initiative 
   const [status, setStatus] = useState<InitiativeStatus>(initiative?.status ?? "Planned");
   const [targetDate, setTargetDate] = useState(initiative?.targetDate ?? null);
   const [projects, setProjects] = useState(initiative?.projects ?? []);
+  const [org, setOrg] = useState(initiative?.orgId ?? newOrgId());
   const ok = async () => {
+    if (!org) return toast("どの Org に入れるかを選んでください");
     if (!name.trim()) return toast("名前を入れてください");
     const input = { name: name.trim(), description, owner: owner.trim() || null, status, targetDate, projects };
-    if (await saveInitiative(initiative?.key ?? null, input)) onDone();
+    if (await saveInitiative(org, initiative?.key ?? null, input)) onDone();
   };
   return (
     <Card padding={3} elevation="low" {...tid("initiative-form")}>
       <VStack gap={2}>
+        {initiative ? null : <OrgPick value={org} onChange={(v) => (setOrg(v), setProjects([]))} />}
         <TextInput label="名前" value={name} onChange={setName} hasAutoFocus />
         <TextArea label="説明" value={description} onChange={setDescription} rows={4} />
         <HStack gap={2} wrap="wrap">
           <TextInput label="Owner(1 人)" value={owner} onChange={setOwner} />
           <Selector label="Status" value={status} onChange={(v) => v && setStatus(v as InitiativeStatus)} options={[...STATUSES]} width="10rem" />
           <DateInput label="Target date" hasClear format="system_date" value={(targetDate ?? undefined) as ISODate} onChange={(v) => setTargetDate(v ?? null)} />
-          <MultiSelector label="Projects(タスクを自動で含める)" triggerDisplay="labels" width="16rem" value={projects} onChange={setProjects} options={S.projects.map((p) => p.name)} />
+          <MultiSelector label="Projects(タスクを自動で含める)" triggerDisplay="labels" width="16rem" value={projects} onChange={setProjects} options={S.projects.filter((p) => p.orgId === org).map((p) => p.name)} />
         </HStack>
         <HStack gap={1} hAlign="end">
           <Button size="sm" variant="ghost" label="やめる" onClick={onDone} />

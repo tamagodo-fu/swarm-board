@@ -73,13 +73,13 @@ describe("files in a message to the Chief of Staff", () => {
   it("may copy one to a task with sb chief-of-staff attach", async () => {
     const w = await world();
     expect(unattendedBash(`sb chief-of-staff attach EX-1 /s/a.txt --said "使って"`)).toBe(true);
-    expect(actAccess(env(w), stateDir(w), w.org.id).allow).toContain("Bash(sb chief-of-staff attach *)");
+    expect(actAccess(env(w), stateDir(w), [w.org.id]).allow).toContain("Bash(sb chief-of-staff attach *)");
   });
 
   // Files not moved yet (see moveChatFiles) lie in the working folder, where only a deny keeps them closed.
   it("is refused the chat files' first place in the state folder, even before it exists", async () => {
     const w = await world();
-    expect(actAccess(env(w), stateDir(w), w.org.id).deny).toContain(`Read(/${stateDir(w)}/chat-files/**)`);
+    expect(actAccess(env(w), stateDir(w), [w.org.id]).deny).toContain(`Read(/${stateDir(w)}/chat-files/**)`);
   });
 
   // The file tools reach the working folder (the state folder) and the --add-dir folders only (--restricted).

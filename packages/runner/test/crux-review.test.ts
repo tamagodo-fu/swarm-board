@@ -80,12 +80,15 @@ describe("jobsFor: crux review", () => {
   });
 });
 
-describe("weekly crux review: a large task per goal", () => {
-  it("asks for the proposals a goal without one gets, outside the cap of three", async () => {
+describe("weekly crux review: no task for a goal itself", () => {
+  it("forbids filing a goal's attainment as a task and re-filing an archived proposal", async () => {
     const w = await world();
     w.clock.advance(TO_MONDAY_8);
     await job(w).tick();
     const [review] = await reviews(w);
-    expect(review!.definition!.acceptance.join("\n")).toContain("kr-task");
+    const text = review!.definition!.acceptance.join("\n");
+    expect(text).not.toContain("kr-task");
+    expect(text).toContain("達成そのものを題や成果にしたタスクは起票していない");
+    expect(text).toContain("アーカイブされた起票案");
   });
 });

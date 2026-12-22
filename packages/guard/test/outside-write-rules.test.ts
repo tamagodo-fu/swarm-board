@@ -39,6 +39,10 @@ describe("which tool calls count as outside writes", () => {
     expect(bash("gh api repos/o/r/issues -f title=x")).toBe(true);
     expect(bash("gh api --method=POST repos/o/r/issues")).toBe(true);
     expect(bash("gh workflow run deploy.yml")).toBe(true);
+    // As another account (what the runner tells an agent to do for an org that names one).
+    expect(bash("GH_TOKEN=$(gh auth token --user example-dev) gh pr view 12")).toBe(false);
+    expect(bash("GH_TOKEN=$(gh auth token --user example-dev) gh pr create --fill")).toBe(true);
+    expect(bash('GH_TOKEN="$(gh auth token --user example-dev)" git push origin HEAD')).toBe(true);
   });
 
   it("treats curl and wget as writes unless they are a plain GET", () => {

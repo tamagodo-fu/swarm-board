@@ -1,6 +1,6 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.5.1-informational.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.6.0-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
@@ -90,7 +90,7 @@ flowchart TB
 - **runner** は常駐して、承認されたタスクを herdr の tab に起動し、心拍が途切れたタスクを戻し、Inbox の変化を Chief of Staff に伝えます。
 - **agent** は `sb` CLI(または同じ操作の MCP サーバー)で DB を読み書きします。agent の種類が違っても、手順は同じです。
 - **skill** は agent 向けの手順書です。runner が起動した agent は `swarm-board-work` を読んでタスクを進め、人は導入・運用・定義・優先度を Claude Code や Codex に頼む時に残りの 4 つを使います([同梱の skill](#同梱の-skill-導入から納品までの-5-つの手順書))。
-- **Org** は世界を分ける単位です。指示・コンテキスト・外部ツールを `orgs/<org>/` のファイルで持ち、Org をまたいで情報を混ぜません。
+- **Org** は世界を分ける単位です。指示・コンテキスト・外部ツールを `orgs/<org>/` のファイルで持ち、Org をまたいで情報を混ぜません。台帳のファイルも Org ごとに分けられ、1 つの Org だけを別のマシンへ移せます([Org ごとの台帳と、Org の引っ越し](docs/org-ledgers.md))。Inbox と Chief of Staff は、全 Org をまとめて 1 つです。
 
 ## タスクの一生: 人が入るのは 3 か所だけ
 
@@ -128,7 +128,8 @@ stateDiagram-v2
 agent がメールの送信・返信・転送、Slack の予約送信、購入、公開、本番への deploy、main への push をしようとすると、guard が止めて Inbox に許可の依頼を出します。依頼には、ツール名・宛先・本文(コマンドなら実行するフォルダも)がそのまま載ります。
 
 - 許可すると、agent がそのまま実行します。許可は中身に結び付き、本文や宛先が変わると依頼し直します。guard は実行の直前に、その許可がまだ有効かを確かめます。許可の直後にタスクを Done・アーカイブにしたり `z` で戻したりした時は、実行しません。
-- Claude Code では、同じ依頼が agent の pane の許可ダイアログ、Inbox、Board のタスクに出ます。どこで答えても先の答えで確定します。pane で許可した時は、その呼び出し 1 回だけが実行されます(画面で台帳が閉じるのは、呼び出しが終わった時です)。pane で「No」を選ぶと agent の作業はそこで中断します。runner は、ダイアログが出ている pane には打ち込みません。agent が pane にキーを送るコマンド(`herdr pane send-keys` など)は guard が拒否します。
+- Claude Code では、同じ依頼が agent の pane の許可ダイアログ、Inbox、Board のタスクに出ます。どこで答えても先の答えで確定します。pane で許可した時は、その呼び出し 1 回だけが実行されます(画面で台帳が閉じるのは、呼び出しが終わった時です)。pane で「No」を選ぶと agent の作業はそこで中断します。runner は、ダイアログが出ている pane に文を打ち込みません(Inbox に出した確認の答えだけを、下の形で打ち込みます)。agent が pane にキーを送るコマンド(`herdr pane send-keys` など)は guard が拒否します。
+- フォルダの信頼や MCP サーバーの承認のように hook に届かない確認で pane が止まると、30 秒後の runner の確認で Inbox に質問のカードが出ます。画面の選択肢がそのまま並び、選ぶと runner が矢印キーと Enter で打ち込みます(「棄却」は Esc)。pane で答えた時は、カードを取り消します。選択肢の形で読めない画面と、サインインや秘密らしい値がある画面は、中身を載せず、Esc だけを選べるカードを出します。見るのはタスクの agent の pane だけで、`sb helper` の pane と Chief of Staff の tab は対象外です。
 - `permission_mode` が `default`・`acceptEdits`・`auto` 以外の pane、Codex、Grok、Cursor、Copilot では pane にダイアログは出ず、hook が Inbox と Board の答えを待ちます。
 - 拒否すると、agent は下書きを残して納品前レビューに回し、本人が自分で送ります。
 - GitHub のレビューのように、見てから送りたいものは、agent が「承認すると送る中身」を付けて納品前レビューに出します。送る設定なら、承認(か「完了」)で agent がもう一度起き、その中身だけを送り、届いたことを確かめてから Done にします。swarm-board 自体は何も送りません。
@@ -167,11 +168,13 @@ agent が自分の依頼を自分で承認できないように、guard は pane
 
 `tools.json` の `"chiefOfStaff": { "arrangeInbox": true }` を足すと(試験的な機能。runner の再起動が要ります)、画面と Slack の DM は Chief of Staff の順番で出します。Chief of Staff は、どこで流れが詰まっているか(agent の空き、Todo の数、待っている種類ごとの件数)、期限、タスク同士の関連を見て並べます。並べ方は `agents/judgment/chief-of-staff.md`(Org の上書きは `orgs/<key>/judgment/`)の文で変えられ、直すと次の runner の確認から並べ直します。いま見ているカードは先頭のままです。Chief of Staff が答えられない時は、基本の順番に戻ります。`sb inbox next` は常に基本の順番です。
 
-Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブ、後回し、agent の質問への回答まで行います(許可・送信・削除は本人だけです)。簡単な質問には、Chief of Staff より先に軽いモデル(Haiku 5.5)が台帳を読むだけで数秒で答えます(速答。[案と計測](docs/quick-answer-routing.md))。頼みごとや判断を求める発言、ファイル付きの発言、入力欄でモデルを選んだ発言は Chief of Staff が答えます。Chief of Staff は Claude Code でだけ動きます。Codex は実行できるコマンドを絞れないため、`tools.json` の `chiefOfStaff` に `codex` を指定しても claude が答えます。Chief of Staff の書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。発言にタスクの番号が無くても、直前に話していたタスクや成果物、タイトルの言い回しで 1 件に決まる時は、Chief of Staff がそのタスクを操作し、番号の指定が無かったことをタスクのコメントに残します。決まらない時だけ聞き返します。引用した発言が別のタスクの番号だけを含む操作は通りません。runner が行える移動は、図のルートのままです。
+Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブ、後回し、agent の質問への回答まで行います(許可・送信・削除は本人だけです)。簡単な質問には、Chief of Staff より先に軽いモデル(Haiku 5.5)が台帳を読むだけで数秒で答えます(速答。[案と計測](docs/quick-answer-routing.md))。頼みごとや判断を求める発言、ファイル付きの発言、入力欄でモデルを選んだ発言は Chief of Staff が答えます。Chief of Staff は Claude Code でだけ動きます。Codex は実行できるコマンドを絞れないため、`tools.json` の `chiefOfStaff` に `codex` を指定しても claude が答えます。本人の名前での書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。引用なしで書けるのはタスクへのコメントだけで、Chief of Staff の名前で残り、本人の指示としては扱われません。発言にタスクの番号が無くても、直前に話していたタスクや成果物、タイトルの言い回しで 1 件に決まる時は、Chief of Staff がそのタスクを操作し、番号の指定が無かったことをタスクのコメントに残します。決まらない時だけ聞き返します。引用した発言が別のタスクの番号だけを含む操作は通りません。runner が行える移動は、図のルートのままです。
 
 ### 担当の agent も状態を動かす
 
 agent は担当のタスクを `sb tasks state <EX-8> <state> --reason …`(MCP の `tasks_state`)で動かします。On Hold・Draft・Todo・In Progress・In Review へは理由だけで動きます。人の判断を兼ねる移動(Done・Archived、閉じたタスクの再開、定義の承認になる Draft からの移動、人が動かしたタスクを戻すこと)は、前の提出より後のコメントか回答にある本人の言葉を `--said` に引いた時だけ通ります。誰がなぜ動かしたかはタスクの経緯に残り、人はいつでも動かし直せます。この移動は何も送りません。`sb tasks move` などの人のコマンドは、agent からは今までどおり断ります。
+
+別のタスクに知らせることがある時は、agent が `sb comment <EX-9> --body …`(MCP の `comment`)で、同じ Org のどのタスクにもコメントできます。経緯には「claude-code (EX-8)」のように書いた側のタスクの番号が付き、相手の agent は次に起動した時に、本人の指示ではない連絡として読みます。別の Org のタスクへは書けません。
 
 ## Initiatives と Pulse: タスクが何に効いているかを週に 1 回読む
 
@@ -187,7 +190,7 @@ Initiative は、Linear の [Initiatives](https://linear.app/docs/initiatives) �
 
 agent は Org の `context/crux.md` に書いた「正とするもの」(ビジョンと目標)と事実の場所を読み、Rumelt の言う crux(最も重要で、手を付けられる難所)を 1 つに絞って診断します。どの目標にも効かない仕事は「やめる」候補に挙げ、今週しっかり取り組むタスクを 3 件まで Triage に提案します。日曜の夜に下書きされる Initiative の更新も入力にします。
 
-`crux.md` の「大きなタスクを持つ目標」に Initiative のキーを挙げると、目標ごとに「指標が動いた状態」を成果にした大きなタスク(ラベル `kr-task`)を 1 件持たせます。無くなった目標には、3 件とは別に起票案が出ます。有無と定点の指標(直近 7 日の Done のうち Initiative 付き・run が 2 回以上の割合、In Review の在庫)は `sb crux facts <キー>…` で数えます。
+KR や Initiative の達成そのものを題や成果にしたタスクは起票しません。タスクは目標を動かす具体的な 1 つの仕事にします。定点の指標(直近 7 日の Done のうち Initiative 付き・run が 2 回以上の割合、In Review の在庫)は `sb crux facts` で数えます。
 
 提案は Triage に置かれるので、あなたが Inbox で進めるまで動きません。棄却やアーカイブに添えたコメントは判断ルールになり、次の週の提案に効きます。手順は skill `.agents/skills/swarm-board-crux/`、`crux.md` の雛形は `orgs/example/context/crux.md` です。
 
@@ -355,7 +358,7 @@ node packages/server/src/main.ts            # http://127.0.0.1:4517
 node packages/runner/bin/sb-runner.ts --org ACME
 ```
 
-server・runner・CLI・guard・Slack の bot は、同じ規則で DB を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。
+server・runner・CLI・guard・Slack の bot は、同じ規則で DB を選びます。`SWARM_BOARD_DATABASE_URL`(Postgres。スキーマは `SWARM_BOARD_PG_SCHEMA`)があればそれを、無ければ `SWARM_BOARD_DB`(省くと `~/.local/state/swarm-board/board.db`)を使います。環境変数は、すべてのプロセスで同じ値にしてください。`SWARM_BOARD_DB` の隣に `ledgers.json` があると、そこに書いた Org ごとの台帳を開きます([Org ごとの台帳と、Org の引っ越し](docs/org-ledgers.md))。
 
 台帳を別のマシン(VM など)に置いた時は、手元のマシンで `SWARM_BOARD_DB=ssh://<host>` にします。手元の `sb`・guard・MCP・runner は、store の呼び出しを 1 回ずつ ssh でそのマシンの `sb ledger-serve` に送ります(取引と時計は台帳のマシンに残ります)。ssh は聞き返さない設定で 1 本の接続を共有するので、鍵は `~/.ssh/config` の `Host` に書いておきます。そのマシンの ssh で `sb` が PATH に無い時は、`SWARM_BOARD_LEDGER_COMMAND` に `ledger-serve` で終わるコマンドを書きます。両方のマシンは同じ版にします(違うと断ります)。手元の agent の pane では、guard がそのホストへの ssh・scp・rsync を断ります。
 
@@ -380,7 +383,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
 | `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |
-| `cruxReview` | 毎週月曜の朝、目標に照らした crux review のタスクを立てる。agent が事実で診断し、今週のタスクを Triage に 3 件まで、大きなタスクが無い目標の分と一緒に提案する(下の「crux review」) | `.agents/skills/swarm-board-crux/` |
+| `cruxReview` | 毎週月曜の朝、目標に照らした crux review のタスクを立てる。agent が事実で診断し、今週のタスクを Triage に 3 件まで 提案する(下の「crux review」) | `.agents/skills/swarm-board-crux/` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 | `projects.<project>.worktree` | `true` の project は、runner がタスクごとに git worktree(checkout の隣の `<checkout>.wt/<識別子の小文字>`、ブランチ `wk/<同じ名前>`、`main` から)を作り、agent をそこで起こす。同じタスクの次の起動は同じ worktree を使う。Done になり変更が残っていなければ worktree を外す(ブランチは残る)。`systemProject` は既定で `true`。`true` でない project でも、agent は repo の本体を直すタスクでは `swarm-board-work` の手順で自分で worktree を作るかを判断する(agent が作った worktree は runner が消さない) | `packages/runner/src/worktree.ts` |
 | `runner.codexOnClaudeLimit` | `true` にすると、Sonnet と Opus の両方が利用上限の間は、通常のタスクを Codex に引き継ぎます。Codex も上限の間は、タスクを Grok に引き継ぎます(Cursor の CLI の Grok モデル。Cursor の guard の hook が無い間は引き継がず待ちます)。Chief of Staff は Grok に切り替えません。Claude Code の上限が解けると Claude Code に戻し、Codex だけが先に解けると Grok を止めて Codex に戻します。Chief of Staff の会話タブは、その会話で上限を検知すると Codex に切り替わります。ChatGPT にログイン済みの Codex CLI が必要です | `packages/runner/src/runner.ts` |
@@ -389,6 +392,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `runner.localReplyDrafts`・`runner.localBrowserUrls` | ローカルで返信の下書きや許可したページの読み取りを行います。 | [設定と対象条件](docs/learning-loop.md) |
 | `shapingReview.evolution` | `enabled: true` に加えて `evolution: true` を指定すると、初稿の差し戻しを集計し、未使用の事例で複数の改善案を比較します。 | [採用条件と採用後の検証](docs/learning-loop.md) |
 | `runner.only` | 台帳を別のマシンに置いた手元のマシン(`SWARM_BOARD_DB=ssh://<host>`)の tools.json に書く。ここに並べた担当名か project のタスクだけを、`runner.agents` の agent で起動する。取り込み・Chief of Staff・判断の改善は動かさない(台帳のマシンの runner の仕事)。確認のたびに、agent の成果物を台帳のマシンに送り、タスクの添付を取ってくる(rsync。消すことはしない)。台帳が別のマシンにある時、`runner.only` の無い Org は動かさない(二重に動かないため) | `packages/runner/src/runner.ts` |
+| `accounts` | Org のサインインがどのアカウントかを名前で書く(token は書かない)。`github` を書くと、agent はそのアカウントで `gh` を実行する。Org を移す時に、作り直すサインインの一覧に出る | [Org ごとの台帳](docs/org-ledgers.md) |
 | `browser.profile`・`browser.session`・`browser.playwrightProfile` | 本人が 1 回ログインした agent-browser のプロファイルを、agent の pane に渡す(取り込みが起票したタスクと、閉じ込めた pane には渡さない)。agent は社内のシングルサインオンの奥のアプリも本人としてブラウザで操作できる。`session` の既定は `swarm-board`。`playwrightProfile` を足すと、録画や本人が見ながらの作業に playwright-cli も使える | `docs/browser.md` |
 | `sandbox.intakeTasks`・`sandbox.allowedDomains` | 既定は無効。`true` にすると、取り込み(Slack・Gmail など)が起票したタスクの Claude Code の pane を閉じ込める(下の「取り込み由来のタスクを閉じ込める」)。`allowedDomains` は、その pane のシェルのコマンドが追加でつなげるホスト名 | `packages/runner/src/sandbox.ts` |
 
@@ -505,7 +509,7 @@ Org ごとに育てたい手順(本人の好み、社内の資料の場所、固
 | `swarm-board-ops` | 「タスクを足して」「何が詰まってる?」「再起動して」 | 運用する人 | 起票、Inbox の片付け、機能の追加、判断の規則を育てる、ログと再起動、止まった時の切り分け |
 | `swarm-board-define` | 「EX-12 の定義を書いて」 | 本人と agent | タスクの定義(成果・受け入れ基準・形)の下書き。承認は本人 |
 | `swarm-board-prioritize` | 「EX-12 の優先度を付けて」 | 本人と agent | タスクの優先度付けと、その理由の記録 |
-| `swarm-board-crux` | 「crux review して」、毎週月曜の `kind=crux-review` のタスク | 本人と agent | 目標に照らした診断と、今週のタスクの提案(Triage に 3 件まで)、大きなタスクが無い目標の起票案 |
+| `swarm-board-crux` | 「crux review して」、毎週月曜の `kind=crux-review` のタスク | 本人と agent | 目標に照らした診断と、今週のタスクの提案(Triage に 3 件まで)  |
 | `swarm-board-work` | runner がタスクで agent を起動した時 | タスクを進める agent | DB の読み方、確保(lease)と心拍、人への質問、外への送信、output の提出 |
 | `swarm-board-schedule` | runner が `kind=schedule` のタスクで agent を起動した時 | タスクを進める agent | 本人の代理での日程調整 |
 | `swarm-board-chore` | runner が雑務(`chore:<種類>`)のタスクで agent を起動した時 | タスクを進める agent | 済んでいるかの確認と、範囲の中の雑務の実行。範囲の外は最後の一手だけを本人に聞く |

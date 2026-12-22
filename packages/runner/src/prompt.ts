@@ -141,6 +141,8 @@ export function agentPrompt(input: {
   browserSession?: string;
   /** tools.json `browser.playwrightProfile`: playwright-cli is signed in too, for recording and watched work. */
   playwrightCli?: boolean;
+  /** tools.json `accounts.github`. */
+  githubAccount?: string;
   /** tools.json `intake.person`, for the kind procedures. */
   person?: Person;
   /** tools.json `internalDomains`, for the kind procedures. */
@@ -226,6 +228,13 @@ export function agentPrompt(input: {
     );
     return lines.join("\n");
   }
+  // Only what GitHub lets an account be called: it goes into a command.
+  if (/^[A-Za-z\d-]+$/.test(input.githubAccount ?? "")) {
+    const as = `GH_TOKEN=$(gh auth token --user ${input.githubAccount})`;
+    lines.push(
+      `This org's GitHub account is ${input.githubAccount}. This machine is signed in to others too, so run gh, and git over https, as it: ${as} gh … (${as} git push …). Do not run gh auth switch: it changes the account of every other pane.`,
+    );
+  }
   if (input.slackAutoSend) {
     lines.push(
       `In this org you may send Slack messages inside the company yourself, without asking each time (Slack Connect channels, with people outside the company, still need the human's permission). Open every message (scheduled ones and drafts too) with the line ${input.slackPrefix || DEFAULT_SLACK_PREFIX}, then a blank line, then the message; without it the hook denies the send. Where each message went is recorded in the task's history, and replies come back to this task.`,
@@ -242,7 +251,11 @@ export function agentPrompt(input: {
       );
   }
   if (input.agentGuide) {
-    lines.push(`How to work with the board (claim, heartbeat, ask, submit): ${input.agentGuide}`);
+    // A bare path reads as a reference to look up when stuck, and agents then work without its steps.
+    lines.push(
+      "Read the work guide in full before you start the work: it has the steps for asking, for a source or a sign-in you cannot get past, for sending, and for what a submission says first.",
+      `How to work with the board (claim, heartbeat, ask, submit): ${input.agentGuide}`,
+    );
     const extra = orgSkillExtra(input.orgsDir, input.org.key, "swarm-board-work");
     if (extra) lines.push(`This org's additions to the guide (they win where the two differ): ${extra.file}`);
   }

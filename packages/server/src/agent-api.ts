@@ -94,6 +94,7 @@ export function createAgentApp({ store, stateDir }: Omit<AgentServerOptions, "po
     const to = text(input.to, "to");
     const done = await ops.submit(ctx(r), task.id, grant.agent, {
       output: body === undefined ? null : { body, ...(to ? { to } : {}) },
+      noSlackDraft: "この pane は Slack の下書きを作れない",
       premises: texts(input.premises, "premises"),
       note: text(input.note, "note"),
     }, { artifacts, stateDir });

@@ -11,7 +11,7 @@ const CHIEF_OF_STAFF: Actor = { kind: "agent", name: "chief-of-staff" };
 const actorOf = (a: OrgMessageAuthor): Actor => (a === "you" ? YOU : CHIEF_OF_STAFF);
 
 const toMessage = (r: R): OrgMessage => {
-  const data = fromJson<{ refs?: string[]; card?: ShownCard }>(r.data, {});
+  const data = fromJson<{ refs?: string[]; card?: ShownCard; orgs?: string[] }>(r.data, {});
   return {
     id: r.id,
     orgId: r.org_id,
@@ -20,6 +20,7 @@ const toMessage = (r: R): OrgMessage => {
     body: r.body,
     refs: data.refs ?? [],
     ...(data.card ? { card: data.card } : {}),
+    ...(data.orgs ? { orgs: data.orgs } : {}),
     createdAt: r.created_at,
   };
 };
@@ -27,6 +28,12 @@ const toMessage = (r: R): OrgMessage => {
 export function orgApi(ctx: Ctx) {
   const { db } = ctx;
   return {
+    async findOrg(id: string): Promise<string | null> {
+      const tables = ["tasks", "runs", "asks", "events", "effects", "task_relations", "handoffs", "initiative_updates"];
+      const r = await db.get<R>(tables.map((t) => `SELECT org_id FROM ${t} WHERE id = ?`).join(" UNION ALL ") + " LIMIT 1", tables.map(() => id));
+      return r?.org_id ?? null;
+    },
+
     async latestSeq(orgId: string): Promise<number> {
       const r = await db.get<R>("SELECT event_seq FROM orgs WHERE id = ?", [orgId]);
       return r ? Number(r.event_seq) : fail("not_found", `org ${orgId}`);
@@ -37,11 +44,12 @@ export function orgApi(ctx: Ctx) {
       if (!i.body?.trim()) fail("validation", "the message is empty");
       return db.transaction(async (tx) => {
         const refs = i.refs ?? [];
-        for (const ref of refs) {
+        // A line about several orgs (`orgs`) has its tasks in other ledgers: joinLedgers looked them up.
+        for (const ref of i.orgs ? [] : refs) {
           const t = await tx.get<R>("SELECT id FROM tasks WHERE org_id = ? AND identifier = ?", [orgId, ref]);
           if (!t) fail("validation", `no task ${ref} in this org`);
         }
-        const id = await appendEvent(ctx, tx, { id: i.id, orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs, ...(i.card ? { card: i.card } : {}) } });
+        const id = await appendEvent(ctx, tx, { id: i.id, orgId, taskId: null, type: "org_message", actor: actorOf(i.author), body: i.body, data: { refs, ...(i.card ? { card: i.card } : {}), ...(i.orgs ? { orgs: i.orgs } : {}) } });
         return toMessage((await tx.get<R>("SELECT * FROM events WHERE id = ?", [id]))!);
       });
     },

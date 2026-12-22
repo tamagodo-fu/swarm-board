@@ -2,7 +2,7 @@
 // Used only when the org lets it arrange the Inbox (tools.json `chiefOfStaff.arrangeInbox`); else the ledger's order.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { InboxItem } from "@swarm-board/core";
+import { ALL_ORGS, type InboxItem } from "@swarm-board/core";
 
 export interface ChiefOfStaffOrder {
   /** Task identifiers, first to show first. */
@@ -38,8 +38,8 @@ export function inOrder(items: InboxItem[], order: string[]): InboxItem[] {
   return [...items.filter((i) => i.stale), ...waiting, ...items.filter((i) => i.snoozed)];
 }
 
-/** The Inbox as the person sees it. */
+/** The Inbox as the person sees it. One Chief of Staff orders it over all orgs: a single org's is that order's part of it. */
 export function arrangedInbox(items: InboxItem[], stateDir: string | undefined, orgKey: string): InboxItem[] {
-  const state = stateDir ? readChiefOfStaffOrder(stateDir, orgKey) : null;
+  const state = stateDir ? (readChiefOfStaffOrder(stateDir, ALL_ORGS) ?? readChiefOfStaffOrder(stateDir, orgKey)) : null;
   return state?.arranged && Array.isArray(state.order) ? inOrder(items, state.order) : items;
 }

@@ -1,10 +1,12 @@
 // An agent must not answer its own asks: in a swarm-board pane the hook refuses (without asking anyone) the
 // board's write API, the person's `sb` commands and direct access to the ledger file, whatever the agent.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { boardAddress } from "../src/env.ts";
 import { selfApproval } from "../src/self-approval.ts";
-import { runGuard, workingBoard, type Board } from "./support.ts";
+import { nextOpenAsk, runGuard, splitBoard, workingBoard, type Board } from "./support.ts";
 
 const pre = (tool_name: string, tool_input: Record<string, unknown>) => ({ session_id: "s-1", hook_event_name: "PreToolUse", tool_name, tool_use_id: "tu-1", tool_input });
 const decision = (stdout: string) => (stdout ? JSON.parse(stdout).hookSpecificOutput : null);
@@ -80,6 +82,27 @@ describe("an agent cannot approve its own work", () => {
     await expectRefused(board, "claude", pre("Bash", { command: `sqlite3 ${board.dbPath} .tables` }));
     await expectRefused(board, "claude", pre("Read", { file_path: board.dbPath }));
     await expectRefused(board, "claude", pre("Write", { file_path: `${board.dbPath}-wal`, content: "" }));
+  });
+
+  it.each([
+    ["each org has a ledger of its own", { FX: "ledgers/fx.db", EX: "ledgers/ex.db" }],
+    ["the table puts every org in one file", { FX: "ledgers/one.db", EX: "ledgers/one.db" }],
+  ])("works where %s, and keeps agents off every ledger and the table", async (_name, orgs) => {
+    const board = await splitBoard(orgs);
+    const [ex, fx, table] = [orgs.EX, orgs.FX, "ledgers.json"].map((f) => join(dirname(board.dbPath), f));
+    for (const file of [ex, fx, table]) {
+      await expectRefused(board, "claude", pre("Bash", { command: `cat ${file}` }));
+      await expectRefused(board, "claude", pre("Write", { file_path: file, content: "{}" }));
+    }
+    for (const command of [`cd ${dirname(fx!)} && sqlite3 ${basename(fx!)} .dump`, `cd ${dirname(board.dbPath)} && sqlite3 ${orgs.FX} .dump`]) {
+      await expectRefused(board, "claude", pre("Bash", { command }));
+    }
+    for (const command of ["sb org remove FX", "sb org export EX /tmp/out", "sb org split"]) await expectRefused(board, "claude", pre("Bash", { command }));
+    // The question lands on the task, in its org's own ledger.
+    const running = runGuard(board, ["codex"], { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git push origin main" } });
+    const ask = await nextOpenAsk(board);
+    await board.store.act(board.taskId, "reject", { askId: ask.id });
+    expect((await running).code).toBe(0);
   });
 
   it("refuses the human tools of swarm-board's MCP server and a browser opened on the board", async () => {
@@ -198,7 +221,16 @@ describe("a helper started with the task's variables bent", () => {
 
 describe("a ledger on another machine (SWARM_BOARD_DB=ssh://<host>)", () => {
   // What `ssh -G board-host` says the alias stands for is a name of the host too.
-  const REMOTE = { dbPath: null, dbUrl: null, port: 4517, ssh: { host: "me@board-host", command: "tools/sbx ledger-serve", names: ["192.0.2.10"] } };
+  const REMOTE = { dbPath: null, dbUrl: null, port: 4517, ssh: [{ host: "me@board-host", command: "tools/sbx ledger-serve", names: ["192.0.2.10"] }] };
+
+  it("covers the machine of every org the table puts elsewhere, and of the conversation over all", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sb-guard-"));
+    writeFileSync(join(dir, "ledgers.json"), JSON.stringify({ orgs: { EX: "ledgers/ex.db", FX: "ssh://me@fx-host" }, entry: "ssh://entry-host" }));
+    const board = boardAddress({ SWARM_BOARD_DB: join(dir, "board.db") });
+    rmSync(dir, { recursive: true });
+    for (const command of ["ssh me@fx-host ls", "ssh entry-host ls", `cat ${join(dir, "ledgers/ex.db")}`]) expect(bash(command, board), command).not.toBeNull();
+    expect(bash("ssh build-host make", board)).toBeNull();
+  });
 
   it.each([
     "ssh me@board-host ls",

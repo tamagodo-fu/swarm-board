@@ -1,7 +1,7 @@
 // The weekly crux review. Work that arrives as requests (mail, chat, meetings) crowds out work nobody asks for but the
 // org's goals need. On Monday morning (Japan time) this files one Todo task: an agent reads the facts against the org's
 // goals, names the crux (the most important challenge it can act on), cuts work that serves no goal, and proposes at
-// most three tasks in Triage, plus one large task for each goal that has none open (label `kr-task`). The procedure is the skill .agents/skills/swarm-board-crux/SKILL.md (label `kind=crux-review`); what counts
+// most three tasks in Triage. It never files a task whose title or outcome is a goal itself being attained. The procedure is the skill .agents/skills/swarm-board-crux/SKILL.md (label `kind=crux-review`); what counts
 // as the goals and where the facts are is the org's own file, orgs/<key>/context/crux.md. Nothing it proposes runs
 // before the person moves it on in the Inbox, and its diagnosis comes back as the task's output for review.
 // It reads the initiatives' weekly updates drafted on Sunday evening, so it runs after them.
@@ -37,16 +37,16 @@ function dueMonday(now: Date, hour: number): string | null {
 
 const DEFINITION = {
   outcome:
-    "本人が、Org の目標に照らした今週の診断(最も重要で手を付けられる難所 1 つと、その根拠)と、今週しっかり取り組むタスク 3 件まで、大きなタスクが無い目標の起票案を読んで、進めるかどうかを決められる。",
+    "本人が、Org の目標に照らした今週の診断(最も重要で手を付けられる難所 1 つと、その根拠)と、今週しっかり取り組むタスク 3 件までを読んで、進めるかどうかを決められる。",
   acceptance: [
     "agent が確かめる: 手順(kind=crux-review)の 4 段(事実 → 診断 → 削る → 一貫した行動)を踏み、各主張に出典(ファイル・タスク ID・メッセージの日付)がある",
     "agent が確かめる: Org の目標(context/crux.md が正とするもの)のどれに効くかを、提案するタスクごとに書いた",
-    "agent が確かめる: context/crux.md が挙げる目標(KR)ごとに、未完了の大きなタスク(ラベル kr-task)の有無を sb crux facts で確かめ、無い目標には起票案を 1 件ずつ Triage に出した",
-    "agent が確かめる: 今週のタスクとして新しく提案するもの(kr-task を除く)は Triage に 3 件まで起票し、同じことを扱う未完了のタスクが無いことを tasks list で確かめた。既存のタスクの状態・優先度・定義は変えていない",
+    "agent が確かめる: 今週のタスクとして新しく提案するものは Triage に 3 件まで起票し、同じことを扱う未完了のタスクが無いことを tasks list で確かめた。既存のタスクの状態・優先度・定義は変えていない",
+    "agent が確かめる: KR や Initiative の達成そのものを題や成果にしたタスクは起票していない(各タスクは、目標を動かす具体的な 1 つの仕事の粒度)。アーカイブされた起票案を、言い換えて出し直していない",
     "agent が確かめる: 前回の crux review が提案したタスクを、本人がどう扱ったか(進めた・棄却・アーカイブ)と、進んだかを最初に書いた",
     "人が判断する: 診断と、今週のタスクの選び方が合っているか",
   ],
-  deliverableForm: "提出の本文に、結論(3 行まで)・診断・目標ごとの大きなタスクの有無・今週のタスク(identifier と効く目標)・やめる候補・定点の指標。起票したタスクは Triage に並ぶ",
+  deliverableForm: "提出の本文に、結論(3 行まで)・診断・今週のタスク(identifier と効く目標)・やめる候補・定点の指標。起票したタスクは Triage に並ぶ",
 };
 
 export function createCruxReview(opts: CruxReviewOptions) {

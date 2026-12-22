@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openSqliteStore, type Org, type Store, type TaskInput } from "@swarm-board/core";
+import { openStoreFromEnv } from "@swarm-board/cli";
+import { ALL_ORGS, openSqliteStore, type Org, type Store, type TaskInput } from "@swarm-board/core";
 import { makeFakes, type Fakes } from "./fakes.ts";
 
 export const DEF = { outcome: "done", acceptance: ["ok"], deliverableForm: "doc" };
@@ -48,6 +49,67 @@ export async function world(opts: { sendsOnApproval?: () => boolean } = {}): Pro
       }),
   };
 }
+
+export const KEYS = ["EX", "FX", "GX"] as const;
+/** Where the ledgers of three orgs may be: the board over them is the same for each. */
+const LAYOUTS = {
+  "one shared ledger, no table": null,
+  "a table that puts every org in one file": { orgs: Object.fromEntries(KEYS.map((k) => [k, "board.db"])), entry: "board.db" },
+  "a ledger per org": { orgs: Object.fromEntries(KEYS.map((k) => [k, `ledgers/${k.toLowerCase()}.db`])), entry: "ledgers/all.db" },
+};
+type Layout = keyof typeof LAYOUTS;
+export const layouts = Object.keys(LAYOUTS) as Layout[];
+
+/** A board of three orgs, each with one review waiting: EX-1, FX-1 and GX-1. */
+export async function board(layout: Layout) {
+  const fakes = makeFakes();
+  const stateDir = join(fakes.root, "state");
+  mkdirSync(join(stateDir, "ledgers"), { recursive: true });
+  const table = LAYOUTS[layout];
+  const fileOf = (key: string) => join(stateDir, table?.orgs[key] ?? "board.db");
+  const orgs = {} as Record<(typeof KEYS)[number], Org>;
+  for (const key of KEYS) {
+    const s = await openSqliteStore(fileOf(key));
+    orgs[key] = await s.createOrg({ key, name: `Org ${key}` });
+    await s.close();
+  }
+  if (table) {
+    await (await openSqliteStore(join(stateDir, table.entry))).close();
+    writeFileSync(join(stateDir, "ledgers.json"), JSON.stringify(table));
+  }
+  const orgsDir = join(fakes.root, "orgs");
+  const env: Record<string, string> = { ...fakes.env, SWARM_BOARD_DB: join(stateDir, "board.db"), SWARM_BOARD_STATE_DIR: stateDir, SWARM_BOARD_ORGS_DIR: orgsDir };
+  const store = await openStoreFromEnv(env);
+  for (const key of KEYS) {
+    const t = await store.createTask(orgs[key].id, { title: `${key} secret report`, definition: DEF, state: "Todo", attachments: [{ url: "https://example.com/source", title: "source" }] });
+    await store.claimTask(t.id, { agent: "codex" });
+    await store.submitForReview(t.id, "codex", { output: { body: "done" } });
+  }
+  return {
+    fakes,
+    store,
+    stateDir,
+    env,
+    home: fakes.env.HOME!,
+    orgs,
+    all: (await store.getOrg(ALL_ORGS))!,
+    /** Writes the org's tools.json. */
+    tools(key: string, tools: object) {
+      mkdirSync(join(orgsDir, key.toLowerCase()), { recursive: true });
+      writeFileSync(join(orgsDir, key.toLowerCase(), "tools.json"), JSON.stringify(tools));
+    },
+    /** What an org's own ledger file has, read past the board. */
+    async inFile<T>(key: string, read: (s: Store) => Promise<T>): Promise<T> {
+      const s = await openSqliteStore(key === ALL_ORGS ? join(stateDir, table?.entry ?? "board.db") : fileOf(key));
+      try {
+        return await read(s);
+      } finally {
+        await s.close();
+      }
+    },
+  };
+}
+export type Board = Awaited<ReturnType<typeof board>>;
 
 /** Values that follow `flag` in argv, up to the next flag ([] without the flag). */
 export function valuesOf(args: string[], flag: string): string[] {

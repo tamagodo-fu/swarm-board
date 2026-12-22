@@ -1,6 +1,7 @@
 // Agent / runner side: leases, runs, submitting for review, asks, handoffs.
 import type { Row, Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
+import { checkSlackDraft, type SavedDraft } from "../slack-draft.ts";
 import { CHORE_LABELER, isChore } from "../chores.ts";
 import { contentHash } from "../hash.ts";
 import type { AskKind, ClaimOptions, ClaimResult, Handoff, Lease, Run, RunRef, SubmitInput, Task, TaskRevision } from "../types.ts";
@@ -190,6 +191,8 @@ export function agentApi(ctx: Ctx) {
         const l = heldLease(t, t.lease, agent, from);
         if (input.expectedRevision && t.version !== input.expectedRevision.version) fail("conflict", `${t.identifier} changed concurrently`);
         const now = ctx.now();
+        const saved = await tx.all<{ data: string; created_at: string }>("SELECT data, created_at FROM events WHERE task_id = ? AND type = 'slack_draft_saved' ORDER BY seq", [t.id]);
+        const checked = checkSlackDraft(t, input, saved.map((e) => ({ ...(JSON.parse(e.data) as Omit<SavedDraft, "at">), at: e.created_at })));
         if (input.sent) {
           const approved = await tx.get(
             "SELECT id FROM grants WHERE task_id = ? AND scope = 'output' AND content_hash = ? AND revoked_at IS NULL AND expires_at > ?",
@@ -241,10 +244,10 @@ export function agentApi(ctx: Ctx) {
           });
         }
         const extra: Record<string, string> = {};
-        if (input.output !== undefined) extra.output = toJson(input.output);
+        if (checked !== undefined) extra.output = toJson(checked);
         // Sent: nothing is left to send. (A Done output that still names a send is one nobody sent.)
         if (input.sent) {
-          const { send: _send, sendKind: _kind, ...rest } = input.output ?? t.output!;
+          const { send: _send, sendKind: _kind, ...rest } = checked ?? t.output!;
           extra.output = toJson(rest);
         }
         if (input.premises !== undefined) extra.premises = toJson(input.premises);
@@ -259,6 +262,14 @@ export function agentApi(ctx: Ctx) {
         });
         await checkEventRevision(tx, t, input.expectedRevision, eventId);
         return mustTask(ctx, tx, t.id);
+      });
+    },
+
+    async recordSlackDraft(taskId: string, draft: { channel: string; threadTs: string | null; text: string }, by: { agent: string; runId?: string | null }) {
+      await db.transaction(async (tx) => {
+        const t = await mustTask(ctx, tx, taskId);
+        const data = { channel: draft.channel, threadTs: draft.threadTs, text: draft.text, ...(by.runId ? { runId: by.runId } : {}) };
+        await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "slack_draft_saved", actor: agentActor(by.agent), data });
       });
     },
 
@@ -297,14 +308,14 @@ export function agentApi(ctx: Ctx) {
         const r = await tx.get<R>("SELECT * FROM asks WHERE id = ?", [askId]);
         if (!r) return false;
         const ask = toAsk(r);
-        if (ask.kind !== "permission") fail("validation", "only a permission is answered in a pane");
+        if (ask.kind !== "permission" && outcome !== "canceled") fail("validation", "only a permission is answered in a pane");
         const allow = outcome === "allowed";
         const answer = outcome === "canceled" ? null : toJson({ allow, via: "pane" });
         const n = await tx.run("UPDATE asks SET status = ?, answer = ?, answered_at = ? WHERE id = ? AND status = 'open'", [outcome, answer, ctx.now(), askId]);
         if (n !== 1) return false;
         const t = await mustTask(ctx, tx, ask.taskId);
         const about = { orgId: t.orgId, taskId: t.id, data: { askId, allow, via: "pane" } };
-        if (outcome === "canceled") await appendEvent(ctx, tx, { ...about, type: "comment", actor: SYSTEM, body: "agent の pane が閉じたので、許可の依頼を取り消した" });
+        if (outcome === "canceled") await appendEvent(ctx, tx, { ...about, type: "comment", actor: SYSTEM, body: ask.kind === "permission" ? "agent の pane が閉じたので、許可の依頼を取り消した" : "pane の確認が無くなったので、質問を取り消した" });
         else await appendEvent(ctx, tx, { ...about, type: allow ? "ask_answered" : "rejected", actor: { kind: "human", name: "you" }, body: allow ? "pane で許可した" : "pane で許可しなかった" });
         return true;
       });

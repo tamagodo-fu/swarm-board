@@ -24,6 +24,9 @@ const REQUIRED: Array<[string, RegExp, string]> = [
   ["SWARM_BOARD_SLACK_ORG", /\S/, "the key of the org whose Inbox the bot shows"],
 ];
 
+/** The environment the bot opens the board with: its own org only, so that nothing of another org can reach this org's Slack. */
+export const boardOf = (env: NodeJS.ProcessEnv, org: string): NodeJS.ProcessEnv => ({ ...env, SWARM_BOARD_ONLY_ORG: org });
+
 export function readConfig(env: NodeJS.ProcessEnv): SlackConfig {
   const problems = REQUIRED.filter(([name, re]) => !re.test(env[name] ?? "")).map(([name, , what]) => `${name} must be ${what}`);
   if (problems.length) throw new Error(`sb-slack refuses to start: ${problems.join("; ")}`);

@@ -77,6 +77,7 @@ export async function seed(store: Store): Promise<Seeded> {
   await store.submitForReview(review.id, "claude-code", {
     output: { to: "#ops の 11/12 のスレッドに返信", body: "お待たせしました。担当者リストの更新版です。" },
     premises: ["管理部門は機能別に 3 名とした"],
+    noSlackDraft: "デモ用のデータ",
   });
 
   const todo = await store.createTask(ex.id, {

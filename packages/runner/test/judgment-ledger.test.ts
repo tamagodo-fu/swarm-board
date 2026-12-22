@@ -146,7 +146,7 @@ describe("intake: the answer key", () => {
     const t = await filed(w, "返信する件");
     await w.store.act(t.id, "go");
     await w.store.claimTask(t.id, { agent: "claude-code" });
-    await w.store.submitForReview(t.id, "claude-code", { output: { body: "draft" } });
+    await w.store.submitForReview(t.id, "claude-code", { output: { body: "draft" }, noSlackDraft: "試験" });
     await w.store.act(t.id, "reject", { comment: "文面を直して" });
 
     expect(keysOf(await intakeCases(w.store, w.org.id, SINCE, UNTIL))).toEqual({ [t.identifier]: true });

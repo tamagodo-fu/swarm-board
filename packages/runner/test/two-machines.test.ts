@@ -176,7 +176,10 @@ describe("the person's words for a task the other machine runs", () => {
   it("are kept in the task history by the input box and the Chief of Staff's route, with no pane typed into", async () => {
     const w = await world();
     const t = await runningThere(w, { project: "board-dev" }, "w1:p1");
-    const delivery = createDelivery({ store: w.store, org: "EX", env: w.fakes.env, stateDir: `${w.fakes.root}/state`, elsewhere: ["board-dev"] });
+    const orgs = join(w.fakes.root, "orgs");
+    mkdirSync(join(orgs, "ex"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify({ runner: { elsewhere: ["board-dev"] } }));
+    const delivery = createDelivery({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: orgs }, stateDir: `${w.fakes.root}/state` });
 
     const out = await delivery.send({ to: { kind: "task", task: t.identifier }, text: "use the 11/12 thread" });
 

@@ -13,7 +13,7 @@ description: 導入済みの swarm-board を日々運用する人を手伝う。
 
 - 人の判断(定義の承認・FB・output の承認・外への送信の許可)は、本人の言葉が無い限り代わりに下さない。`sb tasks go` / `reject` / `archive` は、本人がそう言った時だけ使う。
 - `tools.json` を書き換える前と、常駐プロセスを再起動する前に、何をするかを見せて了承を取る。
-- `sb` は `SWARM_BOARD_DATABASE_URL`(Postgres)、無ければ `SWARM_BOARD_DB` の DB を見る。server も runner も同じ規則なので、これらの値が server と同じか先に確かめる(違うと別の DB を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。
+- `sb` は `SWARM_BOARD_DATABASE_URL`(Postgres)、無ければ `SWARM_BOARD_DB` の DB を見る。server も runner も同じ規則なので、これらの値が server と同じか先に確かめる(違うと別の DB を見る)。Org は `--org KEY` か `SWARM_BOARD_ORG` で決める。隣に `ledgers.json` があれば、台帳は Org ごとのファイルか別のマシンにある(`docs/org-ledgers.md`)。Org を分ける・移す・消す `sb org …` は本人が実行するので、コマンドを渡す。
 
 ## 1. 仕事を足す
 
@@ -112,8 +112,9 @@ skill も同じ考えで分ける。`.agents/skills/` は公開の手順で、�
 | Todo のまま始まらない | 画面の起動待ちの理由。`projectRoots` の下に project のフォルダがあるか、同時実行の上限(`runner.maxConcurrent`、既定 4)に達していないか |
 | runner が agent を起動しない | `ANTHROPIC_API_KEY` が runner の環境にあると起動しない。runner が herdr の中、または herdr が見える PATH で動いているか |
 | agent が途中で止まった | runner は、提出も質問もせずに止まった pane を一度促し、続けば止めて Todo に戻す。使用量の上限に当たった時は、そのモデルを解除まで使わない。ログの `stalled` / `nudged` を見る |
-| agent の pane が確認で止まった | Inbox に届かない確認(Claude Code のフォルダの信頼など)で 3 分止まると、runner が Chief of Staff の会話でどの tab かを知らせる(ログの `blocked`)。画面には秘密の値が出ることがあるので、文面は載せない。その tab で答える。フォルダの信頼なら、`projectRoots` と状態フォルダを含むフォルダ(ホームなど)で Claude Code を一度開いて信頼しておくと、もう出ない |
+| agent の pane が確認で止まった | hook に届かない確認(Claude Code のフォルダの信頼など)は、runner が Inbox の質問のカードにする(ログの `blocked`)。カードで選ぶと pane に打ち込まれる。読めない画面(サインインなど)のカードは、herdr の tab で答える。`sb helper` の pane と Chief of Staff の tab は、その場で答える。フォルダの信頼なら、`projectRoots` と状態フォルダを含むフォルダ(ホームなど)で Claude Code を一度開いて信頼しておくと、もう出ない |
 | 確保(lease)が切れて戻る | agent が `sb heartbeat` を出しているか。`sb: command not found` なら、PATH に `sb` が無い |
+| 1 つの Org だけ画面に出ない | `ledgers.json` のその Org の置き場所。ログの `going on without the ledger at` の行。`ssh://` なら、そのマシンにつながるか |
 | 画面と `sb` で中身が違う | `SWARM_BOARD_DATABASE_URL`・`SWARM_BOARD_DB`・`SWARM_BOARD_PG_SCHEMA` が server と `sb` で同じか |
 | 取り込みが動かない | `tools.json` の `intake` と `intake.person`、使うコネクタ(Gmail など)と `gh` のログイン。ログの `ALERT` 行 |
 | 外への送信が止まる | guard の hook が、許可の無い送信を止めて Inbox に許可の依頼を出している。中身と宛先を読んで、許可か拒否を答える。拒否した時と下書きの指定の時は、納品前レビューの下書きを本人が送る |

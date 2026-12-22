@@ -11,7 +11,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
 import { FoldedMarkdown } from "./fold.tsx";
 import { UpdateForm } from "./initiative-form.tsx";
-import { draftWeeks, initiativeName, type DraftWeek } from "./initiative-model.ts";
+import { draftWeeks, findInitiative, initiativeName, type DraftWeek } from "./initiative-model.ts";
+import { OrgMark } from "./org-mark.tsx";
 import { approveDraft, approveDrafts, openInitiative, rejectDraft, S } from "./store.ts";
 import { BOARD_HEALTH_NOTE, HealthBadge } from "./update-card.tsx";
 
@@ -27,13 +28,14 @@ export function reportTitle(week: string, now = Date.now()): string {
 function Draft({ d }: { d: InitiativeUpdate }) {
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
-  const imported = S.initiatives.find((i) => i.key === d.initiativeKey)?.imported;
+  const imported = findInitiative(S.initiatives, d.orgId, d.initiativeKey)?.imported;
   return (
     <Card variant="muted" padding={3} {...tid("draft", { "data-initiative": d.initiativeKey })}>
       <VStack gap={2}>
         <HStack gap={2} vAlign="center" wrap="wrap">
+          <OrgMark orgId={d.orgId} />
           <HealthBadge health={d.health} />
-          <Link onClick={() => void openInitiative(d.initiativeKey)}>{initiativeName(S.initiatives, d.initiativeKey)}</Link>
+          <Link onClick={() => void openInitiative(d.orgId, d.initiativeKey)}>{initiativeName(S.initiatives, d.orgId, d.initiativeKey)}</Link>
           {imported ? <Text type="supporting" color="secondary">{BOARD_HEALTH_NOTE}</Text> : null}
         </HStack>
         {editing ? (

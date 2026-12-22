@@ -30,6 +30,8 @@ export interface OpsContext {
   org?: string | undefined;
   /** SWARM_BOARD_RUN: the run this session was started as. */
   run?: string | undefined;
+  /** SWARM_BOARD_TASK: the task this session works on. */
+  task?: string | undefined;
   /** HERDR_PANE_ID. */
   pane?: string | undefined;
   /** Runs this process claimed itself, by task id: for a long-lived server, whose environment keeps the old run. */
@@ -220,6 +222,25 @@ export async function heartbeat(ctx: OpsContext, task: string, agent: string, tt
     await ctx.store.updateRun(run.id, { herdrPane: place.herdrPane, herdrWorkspace: run.herdrWorkspace ?? place.herdrWorkspace ?? null });
   }
   return lease;
+}
+
+/** Names the next agent would read as the person's, or the Chief of Staff's. */
+const NOT_AN_AGENT = /^(human|you|chief-of-staff)$/i;
+
+/**
+ * An agent's comment on any task of its org. On a task other than its own, its name says which task it writes from
+ * ("codex (EX-7)"). Another org's ledger gets nothing of this one's.
+ */
+export async function comment(ctx: OpsContext, task: string, agent: string, body: string | undefined) {
+  if (!/^[\w.-]+$/.test(agent) || NOT_AN_AGENT.test(agent)) throw new SwarmBoardError("validation", `${agent} is not an agent's name`);
+  const t = await getTask(ctx, task);
+  const text = body?.trim();
+  if (!text) throw new SwarmBoardError("validation", "a comment needs a body (--body)");
+  const own = t.id === ctx.task || !!ctx.claimed?.has(t.id) || t.runs.some((r) => r.id === ctx.run);
+  const home = own ? t.id : (ctx.task ?? [...(ctx.claimed?.keys() ?? [])].at(-1));
+  const from = home ? await getTask(ctx, home) : null;
+  if (t.orgId !== (from?.orgId ?? (await resolveOrg(ctx)).id)) throw new SwarmBoardError("cross_org", `${t.identifier} belongs to another org: an agent comments inside its own`);
+  return ctx.store.comment(t.id, text, { kind: "agent", name: own ? agent : `${agent} (${from?.identifier ?? "no task"})` });
 }
 
 export const NO_EFFECTS =
@@ -417,12 +438,10 @@ export async function getInitiative(ctx: OpsContext, key: string) {
   return { ...initiative, progress: progressOf(tasks), updates };
 }
 
-/** `goals` are initiative keys; an unknown one is refused, so a renamed goal is not reported as "no task". */
-export async function cruxReviewFacts(ctx: OpsContext, goals: string[], date?: string) {
+export async function cruxReviewFacts(ctx: OpsContext, date?: string) {
   if (date !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)))) throw new SwarmBoardError("validation", "--date must be YYYY-MM-DD");
   const org = await resolveOrg(ctx);
-  for (const key of goals) await mustInitiative(ctx, key);
-  return cruxFacts(await ctx.store.listTasks(org.id), goals, { now: new Date(), date });
+  return cruxFacts(await ctx.store.listTasks(org.id), { now: new Date(), date });
 }
 
 export async function createInitiative(ctx: OpsContext, input: InitiativeInput) {

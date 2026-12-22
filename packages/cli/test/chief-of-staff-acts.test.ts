@@ -69,6 +69,19 @@ describe("sb chief-of-staff — what the human told the Chief of Staff in this m
     expect(c.acts()).toHaveLength(1);
   });
 
+  it("comments in its own name when it quotes nobody", async () => {
+    const c = call("EX-1 はどうなった?");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { title: "t" });
+
+    const r = await sb(["chief-of-staff", "comment", "EX-1", "--body", "EX-2 で手順が変わった"]);
+
+    expect(r.code, r.stderr).toBe(0);
+    const comment = (await store.listEvents(t.id)).filter((e) => e.type === "comment").at(-1)!;
+    expect(comment).toMatchObject({ actor: { kind: "agent", name: "chief-of-staff" }, body: "EX-2 で手順が変わった" });
+    expect(c.acts()).toEqual([{ command: "comment", task: "EX-1", own: true }]);
+  });
+
   it("changes the priority (a word or 0-4)", async () => {
     const c = call("EX-1 の優先度を High にして");
     const { store, org, sb } = await board(c.env);
@@ -271,6 +284,20 @@ describe("sb chief-of-staff — what the human told the Chief of Staff in this m
 
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/permission/);
+    expect((await store.getAsk(ask.id))!.status).toBe("open");
+    expect(c.acts()).toEqual([]);
+  });
+
+  it("does not answer a dialog of the pane: what it grants is the human's to pick, on the card", async () => {
+    const c = call("いいよ、進めて");
+    const { store, org, sb } = await board(c.env);
+    const t = await store.createTask(org.id, { ...ready, state: "Todo" });
+    await store.claimTask(t.id, { agent: "codex" });
+    const ask = await store.openAsk(t.id, { agent: "codex", kind: "question", payload: { question: "Trust this folder?", options: [{ label: "No" }, { label: "Yes" }], paneDialog: true } });
+
+    const r = await sb(["chief-of-staff", "answer", "EX-1", "--option", "b", "--said", "進めて"]);
+
+    expect(r.code).toBe(1);
     expect((await store.getAsk(ask.id))!.status).toBe("open");
     expect(c.acts()).toEqual([]);
   });

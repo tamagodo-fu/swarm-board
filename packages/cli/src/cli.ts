@@ -42,7 +42,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     const args: Args = {
       values: values as Args["values"],
       positionals,
-      ctx: { store: io.store, org: (values.org as string | undefined) ?? io.env.SWARM_BOARD_ORG, run: io.env.SWARM_BOARD_RUN, pane: io.env.HERDR_PANE_ID },
+      ctx: { store: io.store, org: (values.org as string | undefined) ?? io.env.SWARM_BOARD_ORG, run: io.env.SWARM_BOARD_RUN, task: io.env.SWARM_BOARD_TASK, pane: io.env.HERDR_PANE_ID },
       io,
     };
     // An agent must not approve its own work: human operations are refused where an agent runs.

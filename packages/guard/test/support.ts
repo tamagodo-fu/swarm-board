@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
@@ -32,6 +32,24 @@ export async function workingBoard(agent = "claude-code"): Promise<Board> {
   const t = await store.createTask(org.id, { title: "x", definition: DEF, initiative: "room/KR1-1", state: "Todo", attachments: [{ url: "https://example.com/source", title: "source" }] });
   const { run } = await store.claimTask(t.id, { agent });
   return { store, dbPath, orgId: org.id, taskId: t.id, runId: run.id };
+}
+
+/** The same, where a table gives each org its ledger: `dbPath` is what SWARM_BOARD_DB says, and no such file is there. */
+export async function splitBoard(orgs = { FX: "ledgers/fx.db", EX: "ledgers/ex.db" }): Promise<Board> {
+  const dir = mkdtempSync(join(tmpdir(), "sb-guard-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, "ledgers"));
+  for (const [key, file] of Object.entries(orgs)) {
+    const s = await openSqliteStore(join(dir, file));
+    await s.createOrg({ key, name: key });
+    await s.close();
+  }
+  writeFileSync(join(dir, "ledgers.json"), JSON.stringify({ orgs }));
+  const store = await openSqliteStore(join(dir, orgs.EX));
+  const org = (await store.getOrg("EX"))!;
+  const t = await store.createTask(org.id, { title: "x", definition: DEF, state: "Todo" });
+  const { run } = await store.claimTask(t.id, { agent: "codex" });
+  return { store, dbPath: join(dir, "board.db"), orgId: org.id, taskId: t.id, runId: run.id };
 }
 
 export interface HookRun {

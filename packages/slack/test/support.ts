@@ -58,7 +58,7 @@ export function button(blocks: unknown[], actionId: string): { action_id: string
   throw new Error(`no button ${actionId}`);
 }
 
-export const DEF = { outcome: "返信が届いている", acceptance: ["相手が読める"], deliverableForm: "Slack の返信" };
+export const DEF = { outcome: "返信が届いている", acceptance: ["相手が読める"], deliverableForm: "返信の文面" };
 export const SRC = [{ url: "https://example.com/thread", title: "元のスレッド" }];
 
 export async function setup(extra: Partial<SlackInboxOptions> = {}, store_?: StoreOptions) {

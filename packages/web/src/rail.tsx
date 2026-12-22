@@ -6,14 +6,14 @@ import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav
 import { VStack } from "@astryxdesign/core/Stack";
 import { FlagIcon, SignalIcon, InboxIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { connect } from "./live.ts";
-import { S, set, switchOrg, type View } from "./store.ts";
+import { isAll, ownOrgs, S, set, switchOrg, type View } from "./store.ts";
 
 export const VIEW_NAME: Record<View, string> = { queue: "Inbox", board: "Board", initiatives: "Initiatives", pulse: "Pulse" };
 const ICON = { queue: InboxIcon, board: ViewColumnsIcon, initiatives: FlagIcon, pulse: SignalIcon };
 
 function OrgSwitch() {
   const o = S.org!;
-  const others = S.orgs.some((x) => x.id !== o.id && x.waiting > 0);
+  const others = !isAll() && ownOrgs().some((x) => x.id !== o.id && x.waiting > 0);
   return (
     <VStack {...({ "data-testid": "org-switch" } as object)}>
     <DropdownMenu

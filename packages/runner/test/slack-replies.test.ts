@@ -280,7 +280,7 @@ describe("replies to AI の代理's Slack messages", () => {
       await intake.run();
       const [follow] = await followUps(w);
       await w.store.claimTask(follow!.id, { agent: "claude-code" });
-      await w.store.submitForReview(follow!.id, "claude-code", { output: { body: "下書き" } });
+      await w.store.submitForReview(follow!.id, "claude-code", { output: { body: "下書き" }, noSlackDraft: "試験" });
 
       intakeReturns(w, [], [reply("1795586200000200", "二つ目")]);
       await intake.run();

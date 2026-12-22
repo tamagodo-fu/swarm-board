@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// The resident runner (launchd keeps it alive). Every interval, for each org:
-// return expired tasks, relay late answers, start claimable tasks, and wake the Chief of Staff on changes.
+// The resident runner (launchd keeps it alive). Every interval, for each org whose ledger is on this machine:
+// return expired tasks, relay late answers and start claimable tasks. Then wake the Chief of Staff on changes: one over
+// every org (its settings: orgs/all/, like an org's), or the org's own on a board of one org.
 // Initiatives are imported (initiatives.import.command) at start and hourly. Then the decision loop: once a day the decision rules are distilled per project. In an org with
 // decisionsProposal on, on Monday morning (Japan time) the week's candidates for gbrain decisions/ are filed as one Triage task.
 //
 //   sb-runner [--org EX]... [--once] [--decision-loop]
+//                                        --org ALL is the Chief of Staff over every org; without --org: all of it
 //   sb-runner [--org EX]... --rescore   judge every Triage task without a priority once, then exit
 //   sb-runner [--org EX]... --reshape [--dry-run] [--limit N] [--only EX-1,EX-2]
 //                                        shape every Triage / Backlog task once (size, Initiative, acceptance, priority,
@@ -42,6 +44,8 @@
 //                                                             afterNudgeMinutes (20) later; a pane on a usage limit is stopped at once
 //   slack       { autoSend, prefix }                          false (default): agents leave Slack as a draft for the person;
 //                                                             true: they send internal Slack themselves, opening with prefix
+//   accounts    { github, slackBot, claude, … }               which account each sign-in is, by name (no secrets): agents run gh as
+//                                                             `github`; the rest is what sb org export lists to sign in to again
 //   projectRoots ["~/src"]                                    a task's project is <root>/<project> (default ~/src)
 //   intake.person { name, email, github, aliases }            the one place your name is set (used by the intakes, reply judging, procedures)
 //   systemProject "swarm-board"                               project of tasks about swarm-board itself (default: this repository's folder name)
@@ -59,7 +63,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { ledgerFromEnv, markResident, moveChatFiles, moveChiefOfStaffFiles, waitForWake } from "@swarm-board/cli";
+import { ledgerOf, markResident, moveChatFiles, moveChiefOfStaffFiles, practiceKeys, tableOf, waitForWake } from "@swarm-board/cli";
+import { ALL_ORGS, type Org } from "@swarm-board/core";
 import { openStoreFromEnv } from "@swarm-board/guard";
 import { claudeCliDistiller } from "@swarm-board/handoff";
 import {
@@ -83,11 +88,18 @@ import {
   saveEval,
   scoreLine,
   skillHash,
+  DEFAULT_AGENTS,
+  type ChiefOfStaffResult,
   type OrgConfig,
 } from "../src/index.ts";
+import { createChatTab } from "../src/chief-of-staff-tab.ts";
 import { run } from "../src/exec.ts";
+import { createHerdr } from "../src/herdr.ts";
 import { isLocalTextModel } from "../src/org-config.ts";
-import { createRemoteFiles } from "../src/remote-files.ts";
+import { createOrgPractice } from "../src/org-practice.ts";
+import { createOrgFiles, createRemoteFiles } from "../src/remote-files.ts";
+import { orgVars } from "../src/runner.ts";
+import { DEFAULT_PROJECT_ROOTS } from "../src/workdir.ts";
 
 function orgConfig(orgsDir: string | undefined, key: string): OrgConfig {
   if (!orgsDir) return {};
@@ -99,6 +111,14 @@ function orgConfig(orgsDir: string | undefined, key: string): OrgConfig {
 }
 
 const log = (msg: string) => process.stderr.write(`${new Date().toISOString()} ${msg}\n`);
+
+function tell(key: string, results: Array<ChiefOfStaffResult | null>) {
+  for (const said of results) {
+    if (said?.say) log(`[${key}] chief of staff: ${said.say}`);
+    if (said?.acts.length) log(`[${key}] chief of staff acts: ${JSON.stringify(said.acts)}`);
+    if (said?.unbacked.length) log(`[${key}] ALERT chief of staff said it did what nothing written backs: ${said.unbacked.join(", ")}`);
+  }
+}
 
 async function main() {
   const { values } = parseArgs({
@@ -113,7 +133,10 @@ async function main() {
   moveChatFiles(stateDir);
   moveChiefOfStaffFiles(stateDir, orgsDir);
   const store = await openStoreFromEnv(env);
-  const keys = values.org?.length ? values.org : (await store.listOrgs()).map((o) => o.key);
+  // The table names the orgs whose ledger cannot be reached now, too.
+  const table = tableOf(env);
+  const orgs = table ? Object.keys(table.orgs) : (await store.listOrgs()).map((o) => o.key);
+  const keys = values.org?.length ? values.org.filter((k) => k !== ALL_ORGS) : orgs;
 
   if (values["judgment-eval"]) {
     const model = values.model ?? "haiku";
@@ -162,9 +185,16 @@ async function main() {
     return;
   }
 
-  const ledger = ledgerFromEnv(env);
-  const remote = ledger.kind === "ssh" ? ledger : null;
+  /** The Chief of Staff over every org; null: a board of one org, whose own it is. */
+  const everyOrg = await store.getOrg(ALL_ORGS);
+  const taskIds = async (key: string): Promise<string[]> => {
+    const org = await store.getOrg(key);
+    if (!org) throw new Error(`org not found: ${key}`);
+    return (await store.listTasks(org.id, { includeCanceled: true })).map((t) => t.id);
+  };
   const loops = keys.map((key) => {
+    const ledger = ledgerOf(env, key);
+    const remote = ledger?.kind === "ssh" ? ledger : null;
     const cfg = orgConfig(orgsDir, key);
     const jobs = jobsFor(cfg);
     for (const p of jobs.problems) log(`[${key}] ALERT ${p}`);
@@ -177,7 +207,19 @@ async function main() {
     // The runner of another machine than the ledger's: only the tasks it is named for. The org-wide work (intake,
     // the Chief of Staff, the judgement loops) is the main runner's, or it would run twice.
     const satellite = !!cfg.runner?.only?.length;
+    const link = remote && { host: remote.host, stateDir, remoteStateDir: env.SWARM_BOARD_REMOTE_STATE_DIR, run: (bin: string, args: string[]) => run(bin, args, env, { timeoutMs: 120_000 }), onAlert: (m: string) => log(`[${key}] ALERT ${m}`) };
+    // A table: this machine has other orgs' files too, and only this org's may go there.
+    const files = !link ? null : table ? createOrgFiles({ ...link, key, runsHere: satellite, tasks: () => taskIds(key), others: async () => (await Promise.all(Object.keys(tableOf(env)?.orgs ?? table.orgs).filter((k) => k !== key).map(taskIds))).flat() }) : createRemoteFiles(link);
     if (remote && !satellite) {
+      if (table) {
+        log(`[${key}] the ledger is on ${remote.host}: its runner runs this org`);
+        let busy = false;
+        return async () => {
+          if (busy) return;
+          busy = true;
+          void files!.sync().finally(() => (busy = false)); // the orgs on this machine do not wait for it
+        };
+      }
       log(`[${key}] ALERT the ledger is on ${remote.host}: its runner runs this org. Name what this machine starts in runner.only, or leave the org out`);
       return async () => undefined;
     }
@@ -185,6 +227,7 @@ async function main() {
       slackUserId: cfg.slackIntake?.userId,
       slackAutoSend: cfg.slack?.autoSend === true,
       slackPrefix: cfg.slack?.prefix,
+      githubAccount: cfg.accounts?.github,
       projectRoots: cfg.projectRoots,
       internalDomains: cfg.internalDomains,
       person: cfg.intake?.person,
@@ -211,7 +254,7 @@ async function main() {
         idleMs: cfg.runner?.idleMinutes ? cfg.runner.idleMinutes * 60_000 : undefined,
         afterNudgeMs: cfg.runner?.afterNudgeMinutes ? cfg.runner.afterNudgeMinutes * 60_000 : undefined,
       },
-      chiefOfStaffTab: !satellite,
+      chiefOfStaffTab: !satellite && !everyOrg,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
     });
     const tickRunner = async () => {
@@ -221,15 +264,12 @@ async function main() {
       return r;
     };
     if (satellite) {
-      const files = remote
-        ? createRemoteFiles({ host: remote.host, stateDir, remoteStateDir: env.SWARM_BOARD_REMOTE_STATE_DIR, run: (bin, args) => run(bin, args, env, { timeoutMs: 120_000 }), onAlert: (m) => log(`[${key}] ALERT ${m}`) })
-        : null;
       return async () => {
         await files?.sync();
         await tickRunner();
       };
     }
-    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, elsewhere: cfg.runner?.elsewhere, ...chiefOfStaffOf(cfg), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
+    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, ...chiefOfStaffOf(cfg), ...(everyOrg ? { ownOnly: true, arrangeInbox: false } : {}), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
     const decisions = createDecisionLoop({
       store,
       org: key,
@@ -265,14 +305,46 @@ async function main() {
       const r = await tickRunner();
       if (!r.stopped) {
         if (!values.once) background.kick();
-        const said = await chiefOfStaff.onLedgerChange();
-        if (said?.say) log(`[${key}] chief of staff: ${said.say}`);
-        if (said?.acts.length) log(`[${key}] chief of staff acts: ${JSON.stringify(said.acts)}`);
-        if (said?.unbacked.length) log(`[${key}] ALERT chief of staff said it did what nothing written backs: ${said.unbacked.join(", ")}`);
+        tell(key, everyOrg ? await chiefOfStaff.catchUp() : [await chiefOfStaff.onLedgerChange()]);
       }
       if (decisionLoopOn) await decisions.tick();
     };
   });
+
+  /** The Chief of Staff over every org, with its chat tab. */
+  function chiefOfStaffLoop(all: Org) {
+    const cfg = orgConfig(orgsDir, ALL_ORGS);
+    const each = <T>(of: (c: OrgConfig) => readonly T[]): T[] => [...new Set(orgs.flatMap((k) => of(orgConfig(orgsDir, k))))];
+    // Left out of its own settings: the folders and the agents of all the orgs.
+    const projectRoots = cfg.projectRoots ?? each((c) => c.projectRoots ?? DEFAULT_PROJECT_ROOTS);
+    const agents = cfg.runner?.agents ?? each((c) => c.runner?.agents ?? DEFAULT_AGENTS);
+    const codexOnClaudeLimit = cfg.runner?.codexOnClaudeLimit === true;
+    const { chiefOfStaff } = createDelivery({ store, org: ALL_ORGS, env, stateDir, ...chiefOfStaffOf(cfg), projectRoots, codexOnClaudeLimit });
+    const tab = agents.includes("claude-code")
+      ? createChatTab({ store, herdr: createHerdr(env), stateDir, env, vars: (key) => orgVars(env, stateDir, key), projectRoots, codexOnClaudeLimit, now: () => new Date(), alert: (m) => log(`[${ALL_ORGS}] ALERT ${m}`) })
+      : null;
+    return async () => {
+      if (env.ANTHROPIC_API_KEY) return; // each org's runner has said so
+      await tab?.keep(all);
+      tell(ALL_ORGS, [await chiefOfStaff.onLedgerChange()]);
+    };
+  }
+  // It runs where its conversation is kept, not on a machine that only starts some of the tasks.
+  if (everyOrg && ledgerOf(env, ALL_ORGS)?.kind !== "ssh") {
+    if (!values.org?.length || values.org.includes(ALL_ORGS)) loops.push(chiefOfStaffLoop(everyOrg));
+    else log(`[${ALL_ORGS}] not named in --org: this runner does not run the Chief of Staff over every org`);
+  }
+
+  if (!values.once) {
+    const local = practiceKeys(env).filter((k) => !values.org?.length || values.org.includes(k));
+    const practice = createOrgPractice({ store, stateDir, env, keys: local, project: orgs.map((k) => orgConfig(orgsDir, k).systemProject).find(Boolean), onAlert: (m) => log(`ALERT ${m}`) });
+    let busy = false;
+    loops.push(async () => {
+      if (busy) return;
+      busy = true;
+      void practice.tick().finally(() => (busy = false));
+    });
+  }
 
   for (;;) {
     for (const loop of loops) await loop().catch((e: unknown) => log(`ERROR ${e instanceof Error ? e.message : String(e)}`));

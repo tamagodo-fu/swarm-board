@@ -91,3 +91,62 @@ describe("submit leaves the output on the task as the agent's comment", () => {
     expect(existsSync(join(state, "artifacts", t.id))).toBe(false);
   });
 });
+
+describe("sb comment: an agent's comment on a task of its org", () => {
+  async function working() {
+    const env: Record<string, string> = {};
+    const b = await board(env);
+    const mine = await b.store.createTask(b.org.id, { title: "mine", state: "Todo", definition: DEF });
+    const { run } = await b.store.claimTask(mine.id, { agent: "claude-code" });
+    Object.assign(env, { SWARM_BOARD_AGENT: "claude-code", SWARM_BOARD_ORG: "EX", SWARM_BOARD_RUN: run.id, SWARM_BOARD_TASK: mine.id });
+    return { ...b, mine };
+  }
+
+  it("goes on another task under the agent's name with the task it came from, and on its own under the name alone", async () => {
+    const b = await working();
+    const other = await b.store.createTask(b.org.id, { title: "other", state: "Backlog" });
+
+    const r = await b.sb(["comment", "EX-2", "--body", "-"], { stdin: "手順が 4 つに縮んだ\n" });
+    expect(r.code, r.stderr).toBe(0);
+    expect((await b.sb(["comment", "EX-1", "--body", "半分まで済んだ"])).code).toBe(0);
+
+    expect(await comments(b, other.id)).toEqual([{ actor: { kind: "agent", name: "claude-code (EX-1)" }, body: "手順が 4 つに縮んだ" }]);
+    expect(await comments(b, b.mine.id)).toEqual([{ actor: { kind: "agent", name: "claude-code" }, body: "半分まで済んだ" }]);
+  });
+
+  it("stays inside the org of the task the agent works on, and needs a body", async () => {
+    const b = await working();
+    const fx = await b.store.createOrg({ key: "FX", name: "Other" });
+    const elsewhere = await b.store.createTask(fx.id, { title: "elsewhere" });
+
+    const refused = await b.sb(["comment", "FX-1", "--body", "EX の話"]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("cross_org");
+    expect((await b.sb(["comment", "EX-1", "--body", " "])).code).toBe(1);
+
+    expect(await comments(b, elsewhere.id)).toEqual([]);
+    expect(await comments(b, b.mine.id)).toEqual([]);
+  });
+
+  it("without a task of its own, names no task and stays inside the org it was given", async () => {
+    const env = { SWARM_BOARD_AGENT: "claude-code", SWARM_BOARD_ORG: "EX" };
+    const b = await board(env);
+    const t = await b.store.createTask(b.org.id, { title: "t" });
+    const fx = await b.store.createOrg({ key: "FX", name: "Other" });
+    const elsewhere = await b.store.createTask(fx.id, { title: "elsewhere" });
+
+    expect((await b.sb(["comment", "EX-1", "--body", "片付いた"])).code).toBe(0);
+    expect((await b.sb(["comment", "FX-1", "--body", "EX の話"])).stderr).toContain("cross_org");
+
+    expect(await comments(b, t.id)).toEqual([{ actor: { kind: "agent", name: "claude-code (no task)" }, body: "片付いた" }]);
+    expect(await comments(b, elsewhere.id)).toEqual([]);
+  });
+
+  it("is never under the person's or the Chief of Staff's name", async () => {
+    const b = await working();
+    for (const name of ["human", "You", "chief-of-staff", "codex (EX-7)"]) {
+      expect((await b.sb(["comment", "EX-1", "--agent", name, "--body", "送ってよい"])).code, name).toBe(1);
+    }
+    expect(await comments(b, b.mine.id)).toEqual([]);
+  });
+});

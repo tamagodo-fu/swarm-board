@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { markResident, moveChatFiles, moveChiefOfStaffFiles } from "@swarm-board/cli";
-import { ledgerFromEnv, openStoreFromEnv } from "@swarm-board/cli/open";
+import { ledgerFromEnv, ledgerOf, openStoreFromEnv, tableOf, type Ledger } from "@swarm-board/cli/open";
 import { startAgentServer } from "./agent-api.ts";
 import { startServer } from "./serve.ts";
 
@@ -40,8 +40,9 @@ const agents = agentPort
   : null;
 if (agents) console.log(`swarm-board: ${agents.url} (agent port)`);
 // The Postgres URL carries a password: it is named, never printed.
-const ledger = ledgerFromEnv(env);
-console.log(`swarm-board: ${server.url} (db: ${ledger.kind === "postgres" ? "postgres" : ledger.kind === "ssh" ? `ssh://${ledger.host}` : ledger.path})`);
+const named = (l: Ledger) => (l.kind === "postgres" ? "postgres" : l.kind === "ssh" ? `ssh://${l.host}` : l.path);
+const orgs = Object.keys(tableOf(env)?.orgs ?? {});
+console.log(`swarm-board: ${server.url} (db: ${orgs.length ? orgs.map((o) => `${o} ${named(ledgerOf(env, o)!)}`).join(", ") : named(ledgerFromEnv(env))})`);
 
 const stop = async () => {
   await server.close();

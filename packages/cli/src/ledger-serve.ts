@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { serveStore, SwarmBoardError } from "@swarm-board/core";
 import { defaultStateDir } from "./artifacts.ts";
+import { tablePath } from "./ledger-table.ts";
 import { ledgerFromEnv, openStoreFromEnv } from "./open.ts";
 import { markResident } from "./resident.ts";
 
@@ -13,7 +14,8 @@ export async function ledgerServe(env: Record<string, string | undefined>, input
   const ledger = ledgerFromEnv(env);
   if (ledger.kind === "ssh") throw new SwarmBoardError("validation", `this machine's ledger is on another machine (${ledger.host}): serve it from there`);
   // A wrong path (another environment than the server's) must fail, not hand out a new, empty board.
-  if (ledger.kind === "sqlite" && !existsSync(ledger.path)) throw new SwarmBoardError("validation", `no ledger at ${ledger.path}: set SWARM_BOARD_DB as the server has it`);
+  // (With a table of ledgers each org's own file is checked as it is opened.)
+  if (ledger.kind === "sqlite" && !existsSync(ledger.path) && !existsSync(tablePath(ledger.path))) throw new SwarmBoardError("validation", `no ledger at ${ledger.path}: set SWARM_BOARD_DB as the server has it`);
   const store = await openStoreFromEnv(env);
   // Restoring a backup refuses while another machine is using the ledger.
   const unmark = markResident(defaultStateDir(env), "ledger");

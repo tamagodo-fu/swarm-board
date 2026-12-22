@@ -10,11 +10,20 @@ import { commands, curlWrites, OPAQUE, unquote } from "./shell-write.ts";
 export interface BoardAddress {
   /** The SQLite ledger file, or null when the ledger is Postgres. */
   dbPath: string | null;
+  /** Beside it, when the orgs have ledgers of their own: those files, and the table that names them. */
+  ledgers?: string[];
   dbUrl: string | null;
   /** The local server's port. */
   port: number;
-  /** The ledger is on another machine (SWARM_BOARD_DB=ssh://<host>), reached by running this command there. */
-  ssh?: { host: string; command: string; /** What `ssh -G` says the host is (an alias's real name). */ names?: string[] } | null;
+  /** The ledgers on other machines (SWARM_BOARD_DB=ssh://<host>, or an org's in the table), reached by running this command there. */
+  ssh?: RemoteLedger[];
+}
+
+export interface RemoteLedger {
+  host: string;
+  command: string;
+  /** What `ssh -G` says the host is (an alias's real name). */
+  names?: string[];
 }
 
 const SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "run_terminal_command"]);
@@ -53,7 +62,7 @@ function reachesBoard(text: string, port: number, apiPath: boolean): boolean {
 }
 
 const HUMAN_VERBS = "(?:tasks\\s+(?:go|reject|archive|done|move|snooze|undo|model|effort|link|unlink)|initiatives\\s+(?:create|update|post|approve|reject|assign))\\b";
-const HUMAN_SB = new RegExp(`(?:^|[\\s/;&|(\`=])(?:sb|swarm-board|bin\\.ts)\\s+(?:${HUMAN_VERBS}|chief-of-staff\\s+\\w|init\\b|backup\\b|restore\\b)|\\$\\{?\\w+\\}?\\s+${HUMAN_VERBS}`);
+const HUMAN_SB = new RegExp(`(?:^|[\\s/;&|(\`=])(?:sb|swarm-board|bin\\.ts)\\s+(?:${HUMAN_VERBS}|chief-of-staff\\s+\\w|org\\s+\\w|init\\b|backup\\b|restore\\b)|\\$\\{?\\w+\\}?\\s+${HUMAN_VERBS}`);
 export const HUMAN_MCP = /^(tasks_(go|reject|archive|done|move|snooze|undo)|initiatives_(create|update|post_update|approve_draft|reject_draft|assign))$/;
 const OWN_SERVERS = new Set(["swarm-board", "swarm_board"]);
 const BROWSER = /browser|chrome|playwright|puppeteer|pw[-_]|cua/i;
@@ -121,11 +130,12 @@ function namesLedger(line: string, board: BoardAddress): boolean {
   if (/\$\{?SWARM_BOARD_(DB|DATABASE_URL)\b/.test(line)) return true;
   if (board.dbUrl && (line.includes(board.dbUrl) || aimsAtDatabase(line, board.dbUrl))) return true;
   const home = homedir();
-  const folders = [".local/state/swarm-board"];
-  const own = board.dbPath ? dirname(board.dbPath) : ".";
-  if (own !== ".") folders.push(own, ...(own.startsWith(`${home}/`) ? ["~", "$HOME", "${HOME}"].map((h) => h + own.slice(home.length)) : []));
-  const name = board.dbPath?.split("/").pop() ?? "board.db";
-  return folders.some((f) => line.includes(f) && (line.includes(`${f}/*`) || line.split(f).join(" ").includes(name)));
+  const files = [board.dbPath, ...(board.ledgers ?? [])].filter((f) => f !== null);
+  // Any ledger's name with any ledger's folder: a file may be named from the folder above its own.
+  const own = [...new Set(files.map((f) => dirname(f)))].filter((d) => d !== ".");
+  const folders = [".local/state/swarm-board", ...own.flatMap((d) => [d, ...(d.startsWith(`${home}/`) ? ["~", "$HOME", "${HOME}"].map((h) => h + d.slice(home.length)) : [])])];
+  const names = files.length ? files.map((f) => f.split("/").pop()!) : ["board.db"];
+  return folders.some((f) => line.includes(f) && (line.includes(`${f}/*`) || names.some((n) => line.split(f).join(" ").includes(n))));
 }
 
 const SSH_TOOLS = new Set(["ssh", "scp", "sftp", "rsync", "mosh", "autossh", "sshfs"]);
@@ -142,7 +152,7 @@ const toolOf = (w: string) => w.split("/").pop()!;
 const hostOf = (a: string) => a.replace(/^ssh:\/\//, "").replace(/^[^@/]*@/, "").replace(/[:/].*$/, "").replace(/\.$/, "").toLowerCase();
 
 /** ssh and its kin given the ledger's host: there the ledger is one command away, past this guard. */
-function reachesLedgerHost(line: string, ssh: NonNullable<BoardAddress["ssh"]>): boolean {
+function reachesLedgerHost(line: string, ssh: RemoteLedger): boolean {
   // The link's shared connection, and a replaced transport (the program these tools run instead of ssh).
   if (/\.ssh\/sb-|\b(RSYNC_RSH|RSYNC_CONNECT_PROG|AUTOSSH_PATH|GIT_SSH|GIT_SSH_COMMAND|GIT_PROXY_COMMAND|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_\d+)\b|--ssh\b|\bssh_?command\b|\bgit_?proxy\b|\bext::|protocol\.ext\b/i.test(line)) return true;
   // The host's names anywhere on the line (git, borg and the like reach a host over ssh too), as a host: not part of
@@ -183,7 +193,7 @@ function shellRefusal(raw: string, board: BoardAddress): string | null {
   // It answers every store call, the person's included, whatever wrapper runs it.
   // Its variable too: set, it is the command `sb` runs on the ledger's machine. The source file of that name is not it.
   if (/\bledger-serve\b(?![.\w-])|\bSWARM_BOARD_LEDGER_COMMAND\b/.test(said)) return "an sb operation only the person runs";
-  if (board.ssh && reachesLedgerHost(line, board.ssh)) return "direct access to the ledger";
+  if (board.ssh?.some((ssh) => reachesLedgerHost(line, ssh))) return "direct access to the ledger";
   // A helper runs under the guard as this run: its variables come from the runner's record, and are not to be
   // bent on the way (another ledger, Slack sent without asking, no task).
   const helperAt = Math.max(-1, ...[...line.matchAll(/\bsb\s+helper\b/g)].map((m) => m.index!));
@@ -216,9 +226,8 @@ export function selfApproval(toolName: string | undefined, input: Record<string,
     if (OWN_SERVERS.has(server)) return HUMAN_MCP.test(op) ? "a swarm-board tool only the person uses" : null;
     return BROWSER.test(toolName) && strings(input).some((s) => reachesBoard(s, board.port, false)) ? "opening the board in a browser" : null;
   }
-  const db = board.dbPath;
-  if (!db) return null;
+  const files = [board.dbPath, ...(board.ledgers ?? [])].filter((f) => f !== null);
   const paths = [input?.file_path, input?.path, input?.notebook_path].filter((p): p is string => typeof p === "string");
-  const hit = paths.map((p) => resolve(p.replace(/^~(?=\/)/, homedir()))).some((p) => p === db || p.startsWith(`${db}-`));
+  const hit = paths.map((p) => resolve(p.replace(/^~(?=\/)/, homedir()))).some((p) => files.some((f) => p === f || p.startsWith(`${f}-`)));
   return hit ? "direct access to the ledger" : null;
 }

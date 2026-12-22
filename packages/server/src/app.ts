@@ -4,7 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { addChatFile, askAboutTask, defaultStateDir, addTaskFile, arrangedInbox, chiefOfStaffStatePath, listChatFiles, listTaskFiles, MESSAGE_ID, nowPatch, queuePath, readChatFile, readStartQueue, readTaskFile, removeTaskFile, startLine, startStatus, TASK_FILE_MAX_BYTES, wakeRunner, type TaskFile } from "@swarm-board/cli";
 import { answerOpenAsk, ASK_NOTICE, createChiefOfStaffIntake, createMessageSink, EFFORT_LINE, MODEL_LINE, SEND_REVOKED_NOTICE } from "@swarm-board/runner";
-import { attention, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
+import { ALL_ORGS, attention, conversationOf, SwarmBoardError, reportWeekOf, type ErrorCode, type HumanAction, type InitiativeInput, type InitiativeUpdateInput, type Org, type Store, type Task } from "@swarm-board/core";
 import { readArtifact } from "./artifacts.ts";
 import { Live } from "./live.ts";
 import { newMessage, type Delivery, type MessageSink, type MessageTarget, type OutgoingMessage } from "./messages.ts";
@@ -127,7 +127,11 @@ export function createApp(opts: AppOptions): App {
         return "";
       }
     };
-    return `${mtime(queuePath(opts.stateDir!, o.key))}|${mtime(chiefOfStaffStatePath(opts.stateDir!, o.key))}`;
+    const all = await store.getOrg(ALL_ORGS);
+    const keys = o.key === ALL_ORGS ? (await store.listOrgs()).map((x) => x.key) : [o.key];
+    const files = [...keys.map((k) => queuePath(opts.stateDir!, k)), ...[...keys, ALL_ORGS].map((k) => chiefOfStaffStatePath(opts.stateDir!, k))];
+    // One org on screen still shows the conversation over all of them.
+    return [...files.map(mtime), all && all.id !== o.id ? await store.latestSeq(all.id) : ""].join("|");
   };
   const live = new Live(store, opts.pollMs ?? 1000, queueStamp);
   /** Started, or where it waits to start (null: not a task that waits to start). */
@@ -155,6 +159,8 @@ export function createApp(opts: AppOptions): App {
 
   const org = async (c: Context): Promise<Org> =>
     (await store.getOrg(c.req.param("org")!)) ?? fail404(`org ${c.req.param("org")}`);
+  /** The org whose conversation the person has: there is one Chief of Staff over all orgs, whichever is on screen. */
+  const talk = async (o: Org): Promise<Org> => (await store.getOrg(ALL_ORGS)) ?? o;
   const task = async (c: Context): Promise<Task> =>
     (await store.getTask(c.req.param("id")!)) ?? fail404(`task ${c.req.param("id")}`);
   /** A decision's comment also stays on the task as your comment, right after the decision (nothing when empty). */
@@ -180,12 +186,15 @@ export function createApp(opts: AppOptions): App {
         return { ...o, waiting };
       }),
     );
-    return c.json(rows);
+    // Every org at once comes first: it is what the screen opens on.
+    const all = await store.getOrg(ALL_ORGS);
+    return c.json(all ? [{ ...all, waiting: rows.reduce((n, r) => n + r.waiting, 0) }, ...rows] : rows);
   });
 
   app.get("/api/orgs/:org/inbox", async (c) => {
     const o = await org(c);
-    return c.json(arrangedInbox(await store.inboxQueue(o.id), opts.stateDir, o.key));
+    const keys = new Map((await store.listOrgs()).map((x) => [x.id, x.key]));
+    return c.json(arrangedInbox(await store.inboxQueue(o.id), opts.stateDir, o.key).map((i) => ({ ...i, org: keys.get(i.task.orgId) })));
   });
 
   app.post("/api/orgs/:org/undo", async (c) => c.json(await store.undo((await org(c)).id)));
@@ -316,21 +325,21 @@ export function createApp(opts: AppOptions): App {
     });
   });
 
-  /** The org's conversation with the Chief of Staff (oldest first). `?afterSeq=n` returns only newer lines. */
+  /** The conversation with the Chief of Staff (oldest first). `?afterSeq=n` returns only newer lines. */
   app.get("/api/orgs/:org/conversation", async (c) => {
-    const o = await org(c);
+    const o = await talk(await org(c));
     const raw = c.req.query("afterSeq");
     const afterSeq = raw === undefined ? undefined : Number.isInteger(Number(raw)) && raw !== "" ? Number(raw) : bad("afterSeq must be an integer");
-    const lines = await store.listOrgMessages(o.id, { afterSeq });
+    const lines = (await conversationOf(store, o)).filter((m) => m.seq > (afterSeq ?? 0));
     return c.json(lines.map((m) => {
-      const files = chatFiles(o.id, m.id);
+      const files = chatFiles(m.orgId, m.id);
       return files.length ? { ...m, files } : m;
     }));
   });
 
   /** The Chief of Staff (worker D) writes its replies here: { author: "chief-of-staff", body, refs?: ["EX-8"] }. */
   app.post("/api/orgs/:org/conversation", async (c) => {
-    const o = await org(c);
+    const o = await talk(await org(c));
     const b = await body(c);
     const raw = optString(b.author, "author") ?? "chief-of-staff";
     const author = raw === "you" || raw === "chief-of-staff" ? raw : bad("author must be you or chief-of-staff");
@@ -351,25 +360,26 @@ export function createApp(opts: AppOptions): App {
     const id = optString(b.id, "id");
     if (id !== undefined && (!MESSAGE_ID.test(id) || toRaw !== "chief-of-staff")) bad("id must be a message id of a line to the Chief of Staff");
     const words = (optString(b.body, "body") ?? "").trim();
-    const text = words || (id && chatFiles(o.id, id).length ? "ファイルを添付しました" : bad("body is required"));
+    const heard = await talk(o);
+    const text = words || (id && chatFiles(heard.id, id).length ? "ファイルを添付しました" : bad("body is required"));
     if (toRaw === "chief-of-staff") {
-      await store.addOrgMessage(o.id, { id, author: "you", body: text });
-      const msg = newMessage({ orgId: o.id, kind: "say", to: { kind: "chief-of-staff" }, body: text, model: optString(b.model, "model") ?? null });
+      await store.addOrgMessage(heard.id, { id, author: "you", body: text });
+      const msg = newMessage({ orgId: heard.id, kind: "say", to: { kind: "chief-of-staff" }, body: text, model: optString(b.model, "model") ?? null });
       // A sink given by the caller hears these too. Else the quick answer runs now, after the reply (it takes seconds),
       // and what it hands on is left to the runner's Chief of Staff.
       // Then the runner is woken: what was handed on does not wait for its next look.
       const stateDir = opts.stateDir;
       if (opts.sink) await opts.sink.send(msg);
       else if (intake && stateDir)
-        void intake(o.id, msg.model)
+        void intake(heard.id, msg.model)
           .catch((err: unknown) => console.error(`swarm-board: the quick answer failed: ${err instanceof Error ? err.message : String(err)}`))
           .finally(() => wakeRunner(stateDir));
       return c.json({ ...msg, delivered: "chief-of-staff" }, 202);
     }
     const t = (await store.getTask(toRaw)) ?? fail404(`task ${toRaw}`);
-    if (t.orgId !== o.id) bad("the task belongs to another org");
+    if (o.key !== ALL_ORGS && t.orgId !== o.id) bad("the task belongs to another org");
     const to: MessageTarget = { kind: "task", taskId: t.id, identifier: t.identifier, agent: t.lease?.agent ?? t.delegate };
-    const msg = newMessage({ orgId: o.id, kind: "say", to, body: text, model: null });
+    const msg = newMessage({ orgId: t.orgId, kind: "say", to, body: text, model: null });
     // The pane's model / effort line is a setting for the runner: not an answer, and nothing the agent reads.
     const setting = MODEL_LINE.test(text) || EFFORT_LINE.test(text);
     // The answer goes into the history with the ask, so no separate comment.
@@ -418,10 +428,11 @@ export function createApp(opts: AppOptions): App {
   /** Per task id: whether it started, or where it waits to (only tasks that wait to start or run). */
   app.get("/api/orgs/:org/starts", async (c) => {
     const o = await org(c);
-    const queue = queueOf(o.key);
+    const keys = new Map((await store.listOrgs()).map((x) => [x.id, x.key]));
+    const queues = new Map([...keys].map(([id, key]) => [id, queueOf(key)]));
     const rows: Record<string, { status: NonNullable<ReturnType<typeof startStatus>>; line: string }> = {};
     for (const t of await store.listTasks(o.id, { states: ["Todo", "In Progress"] })) {
-      const status = startStatus(t, queue);
+      const status = startStatus(t, queues.get(t.orgId) ?? null);
       if (status) rows[t.id] = { status, line: startLine(status) };
     }
     return c.json(rows);
@@ -513,14 +524,17 @@ export function createApp(opts: AppOptions): App {
 
   /** A file of a line not sent yet: the screen sends its files first, then the line with the same id. */
   app.post("/api/orgs/:org/chat-files/:message", limit, async (c) => {
-    const o = await org(c);
+    const o = await talk(await org(c));
     const { name, body } = await uploaded(c);
     return c.json(addChatFile(filesState(), o.id, c.req.param("message"), name, body));
   });
 
   app.get("/api/orgs/:org/chat-files/:message/:name", async (c) => {
-    const o = await org(c);
-    return handBack(c, opts.stateDir ? readChatFile(opts.stateDir, o.id, c.req.param("message"), c.req.param("name")) : null);
+    const o = await talk(await org(c));
+    // A line of the conversation may be one org's own (said in its Slack DM), with its files there.
+    const orgs = o.key === ALL_ORGS ? [o, ...(await store.listOrgs())] : [o];
+    const found = opts.stateDir ? orgs.map((x) => readChatFile(opts.stateDir!, x.id, c.req.param("message"), c.req.param("name"))).find((f) => f) : null;
+    return handBack(c, found ?? null);
   });
 
   app.delete("/api/tasks/:id/files/:name", async (c) => {

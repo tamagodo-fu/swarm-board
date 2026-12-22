@@ -84,6 +84,17 @@ describe("Chief of Staff: acts on what the human says in the message", () => {
 });
 
 describe("Chief of Staff: never says it did what it did not do", () => {
+  it("flags a restart it claims after writing only a comment of its own", async () => {
+    const w = await world();
+    const t = await w.todo();
+    replies(w, `${t.identifier} を再開させました。伝えました。`, { run: `sb chief-of-staff comment ${t.identifier} --body '手順が変わった'` });
+
+    const r = await says(w, `${t.identifier} 進めろ`);
+
+    expect((await w.store.listEvents(t.id)).at(-1)).toMatchObject({ actor: { kind: "agent", name: "chief-of-staff" }, body: "手順が変わった" });
+    expect(r.unbacked).toEqual(["再開させました"]);
+  });
+
   it("flags a reply that says it moved a task when nothing was written, and notes it in the reply and the decision log", async () => {
     const w = await world();
     const t = await w.todo();

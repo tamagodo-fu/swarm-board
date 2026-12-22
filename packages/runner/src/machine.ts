@@ -2,6 +2,7 @@
 // machine, so a run's pane may be typed into, sent keys or watched only by the machine whose runner started it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ledgerOf } from "@swarm-board/cli";
 import type { Task } from "@swarm-board/core";
 import type { Env } from "./exec.ts";
 import { runningPane } from "./chief-of-staff-route.ts";
@@ -26,13 +27,19 @@ export function paneHere(task: Task, m: Machine): string | null {
   return runsHere(task, m) ? runningPane(task) : null;
 }
 
-/** The org's `runner.elsewhere`, from its tools.json (none without SWARM_BOARD_ORGS_DIR or the file). */
-export function elsewhereOf(env: Env, orgKey: string): string[] {
-  if (!env.SWARM_BOARD_ORGS_DIR) return [];
+/** What this machine runs of the task's org, from the org's tools.json. An org whose ledger is on another machine is run
+ * over there: here, only what `runner.only` names. */
+export function machineOf(env: Env, task: Pick<Task, "identifier">): Machine {
+  const key = task.identifier.slice(0, task.identifier.lastIndexOf("-"));
+  const { elsewhere, only } = runnerConfig(env, key);
+  return { elsewhere, ...(ledgerOf(env, key)?.kind === "ssh" ? { only: only ?? [] } : {}) };
+}
+
+function runnerConfig(env: Env, orgKey: string): Machine {
+  if (!env.SWARM_BOARD_ORGS_DIR) return {};
   try {
-    const cfg = JSON.parse(readFileSync(join(env.SWARM_BOARD_ORGS_DIR, orgKey.toLowerCase(), "tools.json"), "utf8")) as { runner?: { elsewhere?: string[] } };
-    return cfg.runner?.elsewhere ?? [];
+    return (JSON.parse(readFileSync(join(env.SWARM_BOARD_ORGS_DIR, orgKey.toLowerCase(), "tools.json"), "utf8")) as { runner?: Machine }).runner ?? {};
   } catch {
-    return [];
+    return {};
   }
 }

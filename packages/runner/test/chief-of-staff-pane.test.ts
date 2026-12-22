@@ -165,6 +165,10 @@ describe("the Chief of Staff's tab is open: it answers the Inbox and Slack", () 
       expect(tool(command), command).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
     }
     expect(onWindowPermission(stateDir(w), "EX")).toBeNull();
+    // The refusal names the character the shell would act on, even inside double quotes.
+    const why = (command: string) => tool(command)!.hookSpecificOutput.permissionDecisionReason;
+    expect(why('sb tasks get EX-1 "see `id` here"')).toContain("原因の文字: `(二重引用符の中");
+    expect(why("sb tasks list | head")).toContain("原因の文字: |");
 
     await receive(w);
 

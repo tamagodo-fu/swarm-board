@@ -21,6 +21,7 @@
 | Slack の bot を用意する | `docs/slack-app-setup.md` |
 | agent に本人がログインしたブラウザを使わせる | `docs/browser.md` |
 | DB の表とつながりを知る | `docs/database.md` |
+| 台帳を Org ごとに分ける、Org を別のマシンへ移す・消す | `docs/org-ledgers.md` |
 | 全体の構成とタスクの流れを知る | `README.md` |
 
 ## どの作業でも守ること

@@ -311,6 +311,28 @@ describe("runner: subscription only", () => {
   });
 });
 
+describe("runner: restarting the same task again and again", () => {
+  it("puts a task on hold with one comment once its runs ended 3 times within an hour, instead of opening another tab", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const t = await w.todo({ delegate: "claude-code" });
+    const runner = runnerFor(w);
+    await runner.tick();
+    for (let i = 0; i < 2; i++) {
+      w.clock.advance(11 * 60_000);
+      expect((await runner.tick()).started.map((s) => s.task)).toEqual([t.identifier]);
+    }
+    w.clock.advance(11 * 60_000);
+    const report = await runner.tick();
+    expect(report.started).toEqual([]);
+    const task = (await w.store.getTask(t.id))!;
+    expect(task.state.name).toBe("Backlog");
+    expect((await w.store.listEvents(t.id)).filter((e) => e.body.includes("起動し直し")).length).toBe(1);
+    w.clock.advance(11 * 60_000);
+    expect((await runner.tick()).started).toEqual([]);
+  });
+});
+
 describe("runner: heartbeat", () => {
   it("returns a task whose lease was not renewed to Todo after the lease expires, then starts it again", async () => {
     const w = await world();

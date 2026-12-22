@@ -1,9 +1,10 @@
 // `sb chief-of-staff …`: what the human told the Chief of Staff to do in the message it is answering. Each write is the
 // human's (actor "you"), marked as said through the Chief of Staff with the human's own words. A decision of the human's
 // (go, send back, approve, done, archive) is made too when their message asks for it: --said must quote those words.
+// Only a comment can also be the Chief of Staff's own: without --said, in its own name.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SwarmBoardError, type Priority, type Task } from "@swarm-board/core";
+import { ALL_ORGS, SwarmBoardError, type Priority, type Task } from "@swarm-board/core";
 import { defaultStateDir } from "./artifacts.ts";
 import type { Args, Command, Result } from "./commands.ts";
 import * as ops from "./ops.ts";
@@ -21,6 +22,7 @@ export const FROM_CHIEF_OF_STAFF_LABEL = "from-chief-of-staff";
 export const ERRAND_LABEL = "代行";
 
 const YOU = { kind: "human", name: "you" } as const;
+const CHIEF_OF_STAFF = { kind: "agent", name: "chief-of-staff" } as const;
 const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
 /** The task numbers of `identifier`'s org written in the words, as whole tokens ("EX-17" is not EX-1). */
@@ -31,10 +33,18 @@ function numbersIn(words: string, identifier: string): string[] {
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The human's words this write rests on; they must be in the message of this call. */
-function said(a: Args): { text: string; message: string; log: (entry: Record<string, unknown>) => void } {
+function callDir(a: Args): string {
   const dir = a.io.env[CALL_ENV];
   if (!dir) throw new SwarmBoardError("validation", "sb chief-of-staff runs only inside a Chief of Staff call (no message from the human to act on)");
+  return dir;
+}
+
+/** What was written, for the runner to check the reply against. */
+const logAct = (dir: string, entry: Record<string, unknown>) => appendFileSync(join(dir, "acts.jsonl"), JSON.stringify(entry) + "\n");
+
+/** The human's words this write rests on; they must be in the message of this call. */
+function said(a: Args): { text: string; message: string; log: (entry: Record<string, unknown>) => void } {
+  const dir = callDir(a);
   let message: string;
   try {
     message = readFileSync(join(dir, "said.txt"), "utf8");
@@ -44,7 +54,7 @@ function said(a: Args): { text: string; message: string; log: (entry: Record<str
   const text = squash((a.values.said as string | undefined) ?? "");
   if (text.length < 2) throw new SwarmBoardError("validation", "--said: quote the human's words that ask for this");
   if (!squash(message).includes(text)) throw new SwarmBoardError("validation", `--said "${text}" is not in the human's message`);
-  return { text, message: message.trim(), log: (entry) => appendFileSync(join(dir, "acts.jsonl"), JSON.stringify({ ...entry, said: text }) + "\n") };
+  return { text, message: message.trim(), log: (entry) => logAct(dir, { ...entry, said: text }) };
 }
 
 const mark = (words: string, note = "") => `(Chief of Staff 経由: 本人「${words}」${note})`;
@@ -197,8 +207,8 @@ export const chiefOfStaffCommands: Record<string, Command> = {
       const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const marked = markFor(words.text, t.identifier);
-      const ask = t.state.name === "In Progress" ? t.asks.find((x) => x.status === "open" && x.kind === "question") : undefined;
-      if (!ask) throw new SwarmBoardError("invalid_transition", `${t.identifier} has no open question to answer (a permission is the human's to allow, on its card)`);
+      const ask = t.state.name === "In Progress" ? t.asks.find((x) => x.status === "open" && x.kind === "question" && !x.payload.paneDialog) : undefined;
+      if (!ask) throw new SwarmBoardError("invalid_transition", `${t.identifier} has no open question to answer (a permission, or a dialog of its pane, is the human's to allow, on its card)`);
       const option = ops.optionIndex(a.values.option as string | undefined);
       const comment = ((a.values.comment as string | undefined) ?? "").trim() || (option === undefined ? words.text : undefined);
       const answered = await a.ctx.store.act(t.id, "go", { comment, option, askId: ask.id });
@@ -209,13 +219,21 @@ export const chiefOfStaffCommands: Record<string, Command> = {
   },
   "chief-of-staff comment": {
     human: true,
-    usage: '<EX-8> --body TEXT --said "<the human\'s words>" [--json]',
+    usage: '<EX-8> --body TEXT [--said "<the human\'s words>"] [--json]   (with --said it is the human\'s comment, without it your own)',
     options: { ...SAID, body: { type: "string" } },
     run: async (a) => {
-      const words = said(a);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const body = ((a.values.body as string | undefined) ?? "").trim();
       if (!body) throw new SwarmBoardError("validation", "--body is empty");
+      if (a.values.said === undefined) {
+        const dir = callDir(a);
+        const org = await ops.resolveOrg(a.ctx);
+        if (org.key !== ALL_ORGS && t.orgId !== org.id) throw new SwarmBoardError("cross_org", `${t.identifier} belongs to another org`);
+        const own = await a.ctx.store.comment(t.id, body, CHIEF_OF_STAFF);
+        logAct(dir, { command: "comment", task: t.identifier, own: true });
+        return { value: own, text: `${t.identifier}: commented as ${own.actor.name}\n` };
+      }
+      const words = said(a);
       const e = await a.ctx.store.comment(t.id, `${body}\n${mark(words.text)}`, YOU);
       words.log({ command: "comment", task: t.identifier });
       return { value: e, text: `${t.identifier}: commented\n` };
@@ -230,9 +248,10 @@ export const chiefOfStaffCommands: Record<string, Command> = {
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
       const path = need(a, 1, "file");
       const org = await ops.resolveOrg(a.ctx);
-      if (t.orgId !== org.id) throw new SwarmBoardError("cross_org", `${t.identifier} belongs to another org`);
+      if (org.key !== ALL_ORGS && t.orgId !== org.id) throw new SwarmBoardError("cross_org", `${t.identifier} belongs to another org`);
       const stateDir = defaultStateDir(a.io.env);
-      const given = chatFileAt(stateDir, org.id, path);
+      // Given in the conversation over every org, or in that of the task's own.
+      const given = chatFileAt(stateDir, org.id, path) ?? chatFileAt(stateDir, t.orgId, path);
       if (!given) throw new SwarmBoardError("validation", `${path}: not a file given in this org's conversation`);
       const kept = addTaskFile(stateDir, t.id, given.file.title, given.body);
       const at = listTaskFiles(stateDir, t.id).find((f) => f.name === kept.name)!.path;

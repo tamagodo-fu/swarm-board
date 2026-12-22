@@ -25,7 +25,7 @@ function toItem(t: Task, nowMs: number): InboxItem | null {
  * then Urgent, then agent-blocking asks > definitions (no agent starts without the go) > reviews, then priority (none last),
  * then waiting longest.
  */
-function compare(nowMs: number) {
+export function inboxOrder(nowMs: number) {
   const soon = new Date(nowMs + DAY).toISOString().slice(0, 10);
   const pri = (i: InboxItem) => (i.task.priority === 0 ? 5 : i.task.priority);
   // Due within 24 h, or missed in the last 2 days, goes first. Older misses are leftovers: ranked by importance.
@@ -40,7 +40,9 @@ function compare(nowMs: number) {
     KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
     pri(a) - pri(b) ||
     a.since.localeCompare(b.since) ||
-    a.task.number - b.task.number;
+    a.task.number - b.task.number ||
+    // the same number in two orgs
+    a.task.identifier.localeCompare(b.task.identifier);
 }
 
 export function inboxApi(ctx: Ctx) {
@@ -53,7 +55,7 @@ export function inboxApi(ctx: Ctx) {
       return tasks
         .map((t) => toItem(t, nowMs))
         .filter((i): i is InboxItem => i !== null)
-        .sort(compare(nowMs));
+        .sort(inboxOrder(nowMs));
     },
     async nextInboxItem(orgId: string): Promise<InboxItem | null> {
       return (await api.inboxQueue(orgId))[0] ?? null;

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { ALL_ORGS } from "@swarm-board/core";
 import { ACT_SB, READ_ONLY_SB } from "./chief-of-staff-tools.ts";
 import { run, type Env } from "./exec.ts";
 
@@ -26,12 +27,14 @@ async function boardTool(request: unknown, env: Env, cwd: string, replay: boolea
   }
   const command = args[0] === "handoffs" ? "handoffs" : args.slice(0, 2).join(" ");
   const allowed = CODEX_BOARD_READS.includes(command) || (!replay && ACT_SB.includes(command));
-  if (!allowed || args.some((arg) => arg === "--" || /^--(?:org|db|agent|send)(?:=|$)/.test(arg))) throw new Error("This sb command is unavailable");
+  // Over every org, --org says which one a read or a new task is for.
+  const all = env.SWARM_BOARD_ORG === ALL_ORGS;
+  if (!allowed || args.some((arg) => arg === "--" || /^--(?:db|agent|send)(?:=|$)/.test(arg) || (!all && /^--org(?:=|$)/.test(arg)))) throw new Error("This sb command is unavailable");
   const actsOnTask = ACT_SB.includes(command) && command !== "chief-of-staff dev" && command !== "chief-of-staff delegate";
   if (actsOnTask || command === "tasks get") {
     const identifier = args[2]?.toUpperCase() ?? "";
-    const prefix = `${env.SWARM_BOARD_ORG?.toUpperCase()}-`;
-    if (!identifier.startsWith(prefix) || !/^\d+$/.test(identifier.slice(prefix.length))) throw new Error("Use a task identifier from this org immediately after the command");
+    const [, key] = /^([A-Z][A-Z0-9]*)-\d+$/.exec(identifier) ?? [];
+    if (!key || (!all && key !== env.SWARM_BOARD_ORG?.toUpperCase())) throw new Error("Use a task identifier from this org immediately after the command");
   }
   const flags = command === "chief-of-staff move" ? ["--no-send"] : [];
   // The CLI validates write arguments and checks --said against this turn before acting.

@@ -23,6 +23,8 @@ import { BoardCard, CardBody } from "./card.tsx";
 import { Detail } from "./detail.tsx";
 import { useDrag } from "./drag.ts";
 import { PriorityIcon, StatusIcon } from "./icons.tsx";
+import { refOf } from "./initiative-model.ts";
+import { TaskId } from "./org-mark.tsx";
 import { loadEvents, moveTo, S, set, taskById } from "./store.ts";
 import { agentOf, colOf, resumeLabel, waitLabel, type Col } from "./view.ts";
 
@@ -137,7 +139,7 @@ function Rows({ tasks }: { tasks: Task[] }) {
               itemKey={t.id}
               isSelected={S.cur === t.id}
               onClick={() => void openPeek(t.id)}
-              startContent={<HStack gap={2} vAlign="center"><PriorityIcon priority={t.priority} /><StatusIcon col={g.col} /><Text type="supporting" color="secondary" hasTabularNumbers>{t.identifier}</Text></HStack>}
+              startContent={<HStack gap={2} vAlign="center"><PriorityIcon priority={t.priority} /><StatusIcon col={g.col} /><TaskId t={t} /></HStack>}
               label={<Text maxLines={1}>{t.title}</Text>}
               endContent={
                 <HStack gap={1} vAlign="center">
@@ -161,7 +163,8 @@ function Rows({ tasks }: { tasks: Task[] }) {
 export function BoardView() {
   const inProject = S.tasks.filter((t) => !S.boardProj || t.project === S.boardProj);
   // canceled ones stay: the board counts them in its Archived lane
-  const tasks = S.boardInit ? tasksIn(S.boardInit, S.initiatives, inProject, { includeCanceled: true }) : inProject;
+  const filter = S.initiatives.find((i) => refOf(i.orgId, i.key) === S.boardInit);
+  const tasks = filter ? tasksIn(filter.key, S.initiatives.filter((i) => i.orgId === filter.orgId), inProject, { includeCanceled: true }) : inProject;
   const open = S.cur ? taskById(S.cur) : undefined;
   const projects = [...new Set([...S.projects.map((p) => p.name), ...S.tasks.map((t) => t.project).filter((x): x is string => !!x)])].sort();
   return (
@@ -177,7 +180,7 @@ export function BoardView() {
               <HStack gap={2} vAlign="center">
                 <Selector label="Project" isLabelHidden size="sm" width="14rem" value={S.boardProj || "__all"} onChange={(v) => set({ boardProj: !v || v === "__all" ? "" : v })} options={[{ value: "__all", label: "すべての Project" }, ...projects.map((p) => ({ value: p, label: p }))]} />
                 {S.initiatives.length ? (
-                  <Selector label="Initiative" isLabelHidden size="sm" width="14rem" value={S.boardInit || "__all"} onChange={(v) => set({ boardInit: !v || v === "__all" ? "" : v })} options={[{ value: "__all", label: "すべての Initiative" }, ...S.initiatives.map((i) => ({ value: i.key, label: i.name }))]} />
+                  <Selector label="Initiative" isLabelHidden size="sm" width="14rem" value={S.boardInit || "__all"} onChange={(v) => set({ boardInit: !v || v === "__all" ? "" : v })} options={[{ value: "__all", label: "すべての Initiative" }, ...S.initiatives.map((i) => ({ value: refOf(i.orgId, i.key), label: i.name }))]} />
                 ) : null}
                 <SegmentedControl label="表示" size="sm" value={S.boardLayout} onChange={(v) => set({ boardLayout: v as "board" | "list" })}>
                   <SegmentedControlItem value="board" label="Board" {...tid("layout-board")} />

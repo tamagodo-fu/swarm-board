@@ -55,8 +55,9 @@ let openDetail: (id: string) => void = () => {};
 
 /** The task's own initiative; without one, the ones its project gives it are named in the empty selector. */
 function InitiativeCell({ t }: { t: Task }) {
-  if (!S.initiatives.length) return <Text color="secondary">この Org には Initiative がありません</Text>;
-  const inherited = t.initiative ? [] : initiativesOf(t, S.initiatives);
+  const all = S.initiatives.filter((i) => i.orgId === t.orgId);
+  if (!all.length) return <Text color="secondary">この Org には Initiative がありません</Text>;
+  const inherited = t.initiative ? [] : initiativesOf(t, all);
   return (
     <Selector
       label="Initiative"
@@ -67,9 +68,9 @@ function InitiativeCell({ t }: { t: Task }) {
       hasClear
       onChange={(v) => v !== t.initiative && void setInitiative(t, v)}
       options={[
-        ...S.initiatives.map((i) => ({ value: i.key, label: i.name })),
+        ...all.map((i) => ({ value: i.key, label: i.name })),
         // a key whose initiative is gone still shows what the task says
-        ...(t.initiative && !S.initiatives.some((i) => i.key === t.initiative) ? [{ value: t.initiative, label: initiativeName(S.initiatives, t.initiative) }] : []),
+        ...(t.initiative && !all.some((i) => i.key === t.initiative) ? [{ value: t.initiative, label: initiativeName(all, t.orgId, t.initiative) }] : []),
       ]}
     />
   );
@@ -235,7 +236,7 @@ export function AskBody({ t, isLead = false }: { t: Task; isLead?: boolean }) {
     return (
       <Sec title={`${a.agent} の質問(そのまま表示)${!isLead && q.doing ? ` · ${q.doing}` : ""}`}>
         {q.header ? <Text weight="semibold">{q.header}</Text> : null}
-        <Text display="block" size={size} weight={isLead ? "semibold" : undefined}><LinkedText text={q.q} /></Text>
+        <Text display="block" size={size} weight={isLead ? "semibold" : undefined}><span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><LinkedText text={q.q} /></span></Text>
       </Sec>
     );
   }

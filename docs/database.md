@@ -1,6 +1,6 @@
 # DB の構成
 
-swarm-board の状態は、すべて 1 つの DB にあります。既定は手元の SQLite のファイル `~/.local/state/swarm-board/board.db` で、`SWARM_BOARD_DATABASE_URL` を設定すると Postgres を使います。どちらも同じ表の形です。表の形は `migrations/` の `.sql` が決め、DB を開く時に足りない migration が流れます。
+swarm-board の状態は、すべて DB にあります。既定は手元の SQLite のファイル `~/.local/state/swarm-board/board.db` で、`SWARM_BOARD_DATABASE_URL` を設定すると Postgres を使います。どちらも同じ表の形です。SQLite では、Org ごとにファイルを分けることもできます([Org ごとの台帳と、Org の引っ越し](org-ledgers.md))。分けた後も表の形は同じで、`orgs` の `ALL` の行が全 Org をまたぐ Chief of Staff の会話を持ちます。表の形は `migrations/` の `.sql` が決め、DB を開く時に足りない migration が流れます。
 
 ## ER 図
 

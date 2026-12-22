@@ -69,7 +69,7 @@ export async function startHelper(input: HelperInput): Promise<HelperStarted> {
     throw new SwarmBoardError("validation", `no record of what the runner gave run ${runId}: sb helper starts helpers only beside an agent the runner started`);
   }
   // The ledger this call checked the lease in is the one the runner gave the run.
-  for (const k of ["SWARM_BOARD_DB", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_STATE_DIR"]) {
+  for (const k of ["SWARM_BOARD_DB", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_ONLY_ORG", "SWARM_BOARD_STATE_DIR"]) {
     if ((env[k] ?? "") !== (record.open[k] ?? "")) throw new SwarmBoardError("validation", `${k} is not what the runner gave this run`);
   }
   if (!!env.SWARM_BOARD_DATABASE_URL !== !!record.secrets?.SWARM_BOARD_DATABASE_URL) throw new SwarmBoardError("validation", "SWARM_BOARD_DATABASE_URL is not what the runner gave this run");

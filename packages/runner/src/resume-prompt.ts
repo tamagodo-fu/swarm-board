@@ -1,7 +1,7 @@
 // The first words to a resumed session: only what happened since its last run started. The task, the guide and the
 // org's rules are already in the conversation.
 import type { EventType, Task, TaskEvent } from "@swarm-board/core";
-import { handoverLines, jst } from "./handover-prompt.ts";
+import { fromOutside, handoverLines, jst } from "./handover-prompt.ts";
 import { isPaneTalk } from "./pane-talk.ts";
 import { approvedSendLines, withdrawnSendLines, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission } from "./prompt.ts";
 
@@ -54,7 +54,7 @@ export function resumePrompt(input: {
   }
   if (go) lines.push(`The human approved this task with a comment: 「${go}」`);
   // Its own comments, and what was said in its pane, are already in the conversation.
-  const others = recent.filter((e) => e.actor.kind !== "agent" && !feedback.includes(e.body) && !isPaneTalk(e.body));
+  const others = recent.filter((e) => (e.actor.kind !== "agent" || fromOutside(e)) && !feedback.includes(e.body) && !isPaneTalk(e.body));
   lines.push(...handoverLines(others, "New comments, newest first:"));
   const files = input.files.filter((f) => f.addedAt >= since);
   if (files.length) {

@@ -5,6 +5,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+export { slackSendText } from "@swarm-board/core";
+
 /**
  * With tools.json `slack.autoSend: true`, every Slack message an agent sends opens with one line (`slack.prefix`,
  * else this one), so the reader knows it is not the person typing. By default a message goes out only after the
@@ -39,13 +41,6 @@ export function slackMessage(toolName: string | undefined, input: Record<string,
     draft: op === "slack_send_message_draft",
   };
 }
-
-/**
- * How an `sb submit --send` names one Slack message: the person approves these words, and only they go out.
- * `connect`: the channel is shared with other companies, and the person is told so in what they approve.
- */
-export const slackSendText = (m: Pick<SlackMessage, "channel" | "threadTs" | "text">, connect = false) =>
-  `Slack channel_id=${m.channel}${m.threadTs ? ` thread_ts=${m.threadTs}` : ""}${connect ? " (Slack Connect: 社外の人がいる)" : ""}\n\n${m.text}`;
 
 /**
  * Whether the call posts nothing but what `slackSendText` shows: any other argument (reply_broadcast, blocks) would

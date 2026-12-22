@@ -81,7 +81,7 @@ export async function seedReview(store: Store, body: string = OUTPUT) {
     definition: { outcome: "対策の案がスレッドに返っている", acceptance: ["手順の変更点がある"], deliverableForm: "スレッド返信 1 通" },
   });
   await store.claimTask(t.id, { agent: "claude-code" });
-  await store.submitForReview(t.id, "claude-code", { output: { to: "依頼のスレッドに返信", body }, premises: ["フォームは今のものを使い続ける"] });
+  await store.submitForReview(t.id, "claude-code", { output: { to: "依頼のスレッドに返信", body }, premises: ["フォームは今のものを使い続ける"], noSlackDraft: "デモ用のデータ" });
   return t;
 }
 

@@ -1,13 +1,13 @@
 // `sb backup` / `sb restore` against temporary ledgers and state folders.
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { openSqliteStore, sqliteIntegrity, type Store } from "@swarm-board/core";
 import { restoreBackup } from "../src/backup.ts";
-import { addChatFile, addTaskFile, listTaskFiles, markResident, readChatFile, readTaskFile, runCli } from "../src/index.ts";
+import { addChatFile, addTaskFile, listTaskFiles, markResident, openStoreFromEnv, readChatFile, readTaskFile, runCli } from "../src/index.ts";
 
 const run = promisify(execFile);
 const BIN = join(import.meta.dirname, "../src/bin.ts");
@@ -213,6 +213,24 @@ describe("sb restore", () => {
     expect((await to.sb(["restore", b.backup])).stderr).toContain(join(to.stateDir, "resident", `runner.${process.pid}`));
   });
 
+  it("counts no mark older than the program that has its pid now, and clears it on the next start", async () => {
+    const b = await backedUp();
+    const to = place();
+    const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    unmarks.push(() => void other.kill());
+    const mark = join(to.stateDir, "resident", `slack.${other.pid}`);
+    mkdirSync(join(to.stateDir, "resident"), { recursive: true });
+    writeFileSync(mark, "");
+    expect((await to.sb(["restore", b.backup])).stderr).toContain(mark);
+    const longAgo = new Date(Date.now() - 24 * 3600_000);
+    utimesSync(mark, longAgo, longAgo);
+    expect(await to.sb(["restore", b.backup])).toMatchObject({ code: 0, stderr: "" });
+    writeFileSync(mark, "");
+    utimesSync(mark, longAgo, longAgo);
+    unmarks.push(markResident(to.stateDir, "runner"));
+    expect(readdirSync(join(to.stateDir, "resident"))).toEqual([`runner.${process.pid}`]);
+  });
+
   it("refuses when only one of the ledger and the state folder is moved: the other would be the everyday one", async () => {
     const b = await backedUp();
     const to = place();
@@ -280,6 +298,74 @@ describe("sb restore", () => {
     rmSync(`${b.dbPath}-wal`, { force: true });
     expect((await b.sb(["restore", b.backup])).code).toBe(0);
     expect(sqliteIntegrity(b.dbPath)).toBe("ok");
+  });
+});
+
+describe("a board with a ledger per org", () => {
+  const keys = async (env: Record<string, string>) => {
+    const s = await openStoreFromEnv(env);
+    try {
+      return (await s.listOrgs()).map((o) => `${o.key} ${o.name}`);
+    } finally {
+      await s.close();
+    }
+  };
+
+  async function split() {
+    const b = await backedUp();
+    await b.store.createOrg({ key: "FX", name: "Second" });
+    await close(b.store);
+    expect((await b.sb(["org", "split"])).stderr).toBe("");
+    return b;
+  }
+
+  it("is copied whole, with its table, and comes back on another machine", async () => {
+    const b = await split();
+    const out = join(b.root, "after");
+    expect((await b.sb(["backup", out])).stderr).toBe("");
+    const [backup] = backupsIn(out);
+    expect(readdirSync(join(backup!, "ledgers")).sort()).toEqual(["all.db", "ex.db", "fx.db"]);
+    expect(existsSync(join(backup!, "board.db"))).toBe(false);
+    const to = place();
+    expect((await to.sb(["restore", backup!])).stderr).toBe("");
+    expect(readFileSync(join(to.stateDir, "ledgers.json"))).toEqual(readFileSync(join(b.stateDir, "ledgers.json")));
+    expect(await keys(to.env)).toEqual(["EX Example", "FX Second"]);
+  });
+
+  it("is not restored from a folder whose table names a ledger outside it", async () => {
+    const b = await split();
+    const out = join(b.root, "after");
+    await b.sb(["backup", out]);
+    const [backup] = backupsIn(out);
+    const table = join(backup!, "ledgers.json");
+    writeFileSync(table, readFileSync(table, "utf8").replace("ledgers/fx.db", "../../elsewhere.db"));
+    const to = place();
+    expect(await to.sb(["restore", backup!])).toMatchObject({ code: 1, stderr: expect.stringContaining("outside it") });
+    expect(existsSync(join(to.stateDir, "ledgers.json"))).toBe(false);
+  });
+
+  it("is not restored when a ledger in it is a link", async () => {
+    const b = await split();
+    const out = join(b.root, "after");
+    await b.sb(["backup", out]);
+    const [backup] = backupsIn(out);
+    const fx = join(backup!, "ledgers/fx.db");
+    renameSync(fx, join(b.root, "elsewhere.db"));
+    symlinkSync(join(b.root, "elsewhere.db"), fx);
+    expect(await place().sb(["restore", backup!])).toMatchObject({ code: 1, stderr: expect.stringContaining("outside it") });
+  });
+
+  it("goes back to the shared ledger when a backup of before the split is restored", async () => {
+    const b = await split();
+    const r = await b.sb(["restore", b.backup]);
+    expect(r).toMatchObject({ code: 0, stderr: "" });
+    expect(readdirSync(b.stateDir)).not.toContain("ledgers.json");
+    expect(readdirSync(join(b.stateDir, "ledgers")).filter((n) => n.endsWith(".db"))).toEqual([]);
+    expect(await keys(b.env)).toEqual(["EX Example"]);
+    const store = await open(b.dbPath);
+    await store.createTask(b.org.id, { title: "takes writes again" });
+    await close(store);
+    expect((await b.sb(["org", "split"])).stderr).toBe("");
   });
 });
 

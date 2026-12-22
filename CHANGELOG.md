@@ -4,6 +4,23 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+## 0.6.0(2026-12-22)
+
+- **agent の pane の確認が、Inbox に届いて、Inbox から答えられます。** フォルダの信頼や MCP サーバーの承認のように hook に届かない確認は、画面の選択肢を並べた質問のカードになり、選ぶと runner が pane に打ち込みます。反映には runner と server の再起動と web のビルドが要ります。
+
+- **Slack の下書きを入れないまま「下書き、未送信」とは提出できなくなりました。** guard の hook が下書きの保存を台帳に記録します。Slack の返信や下書きを出す提出は、この記録が無いと断られます。保存できない時は `sb submit --no-slack-draft "理由"` を付けます。output の先頭には、下書き欄に入れたかどうかの 1 行が付きます。Chief of Staff は、記録がある時だけ「下書きに入っている」と言い、無ければ未確認と伝えて文面を出します。Chief of Staff の tab が Bash を断る時は、原因の文字を名指しします。反映には server・runner・Slack bot の再起動と web のビルドが要ります。
+
+- **agent が、担当以外のタスクにもコメントできます。** `sb comment EX-9 --body …`(MCP の `comment`)で、同じ Org のどのタスクにも書けます。経緯には「claude-code (EX-8)」のように書いた側のタスクの番号が付き、相手の agent は次に起動した時に、本人の指示ではない連絡として読みます。
+- **Chief of Staff が、自分の判断でタスクにコメントできます。** これまでは本人の発言を引用できる時だけでした。引用の無いコメントは Chief of Staff の名前で残ります。反映には runner の再起動と、herdr の Chief of Staff のタブの開き直しが要ります。
+
+- **複数の Org を、Org ごとの台帳のファイルに分けられます。** 本人が `sb org split` を 1 回実行すると、共有の SQLite を Org ごとのファイルに分け、件数・最後の番号・各タスクの状態を突き合わせます。`SWARM_BOARD_DB` の隣の `ledgers.json` に置き場所が書かれ、server・runner・`sb`・MCP・Slack bot・guard がそれを読みます。`sb org export` / `import` / `remove` で、1 つの Org を秘密を除いたフォルダに書き出し、別のマシンで読み込み、元から消せます。runner は週に 1 回、移せる状態かを一時フォルダで確かめます(`sb org practice`)。分けなければ、台帳はこれまでどおり 1 ファイルです。手順は [Org ごとの台帳と、Org の引っ越し](docs/org-ledgers.md) にあります。
+- **Inbox と Chief of Staff が、全 Org で 1 つになりました。** Org が 2 つ以上ある board では、画面の Inbox が全 Org の判断待ちを 1 列に並べ、各カードに Org が付きます。Chief of Staff は全 Org を見る 1 つの会話になり、設定と判断の規則は `orgs/all/` から読みます。今まで使っていた Org の `chiefOfStaff` の設定と `judgment/chief-of-staff.md` を引き継ぐには、`orgs/all/` に写してください。Slack の DM は、その Org だけを見る Chief of Staff が答えます。反映には server・runner・Slack bot の再起動と web の build が要ります。開いたままの古い Chief of Staff の tab は閉じてください。
+- `tools.json` の `accounts.github` に書いたアカウントで、agent が `gh` を実行します。GitHub のアカウントが Org ごとに違う時に使います。
+
+- **agent は、誰も持っていないタスクを、本人の言葉なしでアーカイブできます。** Draft(Triage)のタスクも対象です。Done にする時と、閉じたタスクを開き直す時は、これまでどおり本人の言葉が要ります。他の run が持っているタスクは、アーカイブできません。反映には server と runner の再起動が要ります。
+
+- **crux review は、KR(目標)の達成そのものを題にしたタスク(ラベル `kr-task`)を起票しません。** 「KR ごとに大きなタスクを常に 1 件持たせる」仕組みを止めました。`crux.md` の「大きなタスクを持つ目標」の節は読まれません。`sb crux facts` はキーを取らず、定点の指標だけを数えます。アーカイブされた起票案を言い換えて出し直すことも、手順で禁じました。反映には runner の再起動が要ります。
+
 - [ローカルモデルの実行と生成条件](docs/local-text.md)を別のプロジェクトからも利用できます。
 
 - **判断の規則と作業手順を、活動に合わせて見直します。** `shapingReview.enabled` が有効な組織では水曜の定時実行を廃止し、従来の `hour` は無視します。事例の追加や変更があれば、組織ごとに24時間に1回まで採点します。活動量によりモデル利用料が増える場合があります。別々のタスク2件以上に本人の指摘が付くと、採点を待たずに手順の改善タスクを起票します。任意の `evolution` で[複数案の比較と採用後の検証](docs/learning-loop.md)も有効にできます。

@@ -20,9 +20,9 @@ const state = z.enum(STATE_NAMES as [string, ...string[]]);
 type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
-  const server = new McpServer({ name: "swarm-board", version: "0.5.1" });
+  const server = new McpServer({ name: "swarm-board", version: "0.6.0" });
   const claimed = new Map<string, string>();
-  const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, pane: env.HERDR_PANE_ID, claimed });
+  const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, task: env.SWARM_BOARD_TASK, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
   /** This server acts for the human, not for an agent. */
   const forHuman = env.SWARM_BOARD_MCP_HUMAN === "1" && !env.SWARM_BOARD_AGENT;
@@ -115,7 +115,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   );
   tool(
     "tasks_state",
-    "Move the task you work on: Backlog (shown On Hold), Triage (Draft), Todo, In Progress, In Review on your own. Done, Canceled (Archived), reopening or leaving Draft only with `said`. Moving out of In Progress ends your run.",
+    "Move the task you work on: Backlog (shown On Hold), Triage (Draft), Todo, In Progress, In Review on your own. Done, reopening or leaving Draft only with `said`; Canceled (Archived) needs no words on a task nobody holds. Moving out of In Progress ends your run.",
     {
       task,
       agent,
@@ -137,6 +137,12 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
     ops.heartbeat(ctx(), a.task, who(a.agent), a.ttlSeconds === undefined ? undefined : a.ttlSeconds * 1000),
   );
   tool(
+    "comment",
+    "Leave a comment on a task: your own, or another one of the same org whose agent needs to know something. A running agent is not told; it reads it at its next start.",
+    { task, agent, body: z.string() },
+    (a) => ops.comment(ctx(), a.task, who(a.agent), a.body),
+  );
+  tool(
     "submit",
     "Hand the output in for review (In Progress → In Review). swarm-board sends nothing outside: name a send still to do in `send` (the person's approval hands the task back to an agent to do it), or get permission with `ask` (kind permission) and send it yourself.",
     {
@@ -148,6 +154,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
       sent: z.boolean().optional().describe("The approved send is done and seen to have arrived: the task is Done"),
       done: z.boolean().optional().describe("A chore (label chore:<kind>) found already done, or finished within the chore rules: the task is Done without review"),
       sendKind: z.enum(SEND_KINDS).optional().describe("Where `send` goes (default other)"),
+      noSlackDraft: z.string().optional().describe("Why a Slack reply or draft handed in is not saved in Slack. Without a saved draft or this, such a submission is refused"),
       // Kept in the schema so a caller that still sends it is told why, instead of having it dropped.
       effects: z.array(z.unknown()).optional().describe("Not available yet: refused"),
       artifacts: z.array(z.string()).optional().describe("Screenshots / HTML files (absolute paths) or http(s) URLs shown with the output"),

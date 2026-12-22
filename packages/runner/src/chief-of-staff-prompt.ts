@@ -1,7 +1,7 @@
 import { initiativeKeyOf, type Initiative, type InboxItem, type Org, type OrgMessage, type ShownCard } from "@swarm-board/core";
 import type { InboxView } from "./chief-of-staff-cases.ts";
 import type { Trigger } from "./chief-of-staff.ts";
-import { ACT_TOOLS, lookupGuide, rootsText } from "./chief-of-staff-tools.ts";
+import { ACT_TOOLS, lookupGuide, rootsText, SLACK_DRAFT_TRUTH, TASK_TITLE_TRUTH } from "./chief-of-staff-tools.ts";
 import { loadJudgment, chiefOfStaffRules, type JudgmentSkill } from "./judgment-skill.ts";
 import { SLACK_GUIDE } from "./chief-of-staff-slack.ts";
 
@@ -15,6 +15,8 @@ const MAX_INBOX_FIELD = 2_000;
 /** Safety and the reply's shape (stay in code); the judgement part is the skill's chief-of-staff.md. */
 const FIXED = `You never allow an agent's permission request, send, publish or delete anything, and you do not do the work. You change a task only when the human's message asks for it, with sb chief-of-staff: their decisions too (go, approve, send back, done, archive) when their words say so. Never decide on your own.
 ${RESUME}
+${SLACK_DRAFT_TRUTH}
+${TASK_TITLE_TRUTH}
 Reply with one JSON object and nothing else:
 {"order": ["<identifier>", ...], "say": "<text for the human, may be empty>", "route": {"kind": "task", "task": "<identifier>"} | {"kind": "new_task", "title": "<what, for whom, how>", "project": "<repo dir name>"} | {"kind": "none"}}`;
 
@@ -50,9 +52,11 @@ ROUTE: {"kind":"task","task":"<identifier>"} or ROUTE: {"kind":"new_task","title
 It is then done with the human's words; the line itself is not shown to them. Do not list the order of what waits.`,
     rules,
     RESUME,
+    SLACK_DRAFT_TRUTH,
+    TASK_TITLE_TRUTH,
     `Waiting on the human now (${views.length}):\n${waiting.join("\n")}`,
     starts.slice(0, 2000),
-  ].join("\n\n").slice(0, 6000);
+  ].join("\n\n").slice(0, 6300);
 }
 
 /** What the prompt shows of one waiting item (also what the Chief of Staff's decision log keeps). */
@@ -74,8 +78,8 @@ export function inboxView(i: InboxItem, initiatives: Initiative[] = []): InboxVi
   };
 }
 
-export function chiefOfStaffPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = [], slack = false, pipeline = ""): string {
-  return chiefOfStaffPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots, slack, pipeline);
+export function chiefOfStaffPrompt(org: Org, inbox: InboxItem[], trigger: Trigger, continuing: boolean, recent: OrgMessage[] = [], gbrain = false, skill: JudgmentSkill = loadJudgment(), starts = "", roots?: readonly string[], initiatives: Initiative[] = [], slack = false, pipeline = "", note = ""): string {
+  return chiefOfStaffPromptOf(org, inbox.map((i) => inboxView(i, initiatives)), trigger, continuing, recent, gbrain, skill, starts, roots, slack, pipeline, note);
 }
 
 function conversationPreview(messages: OrgMessage[]): string {
@@ -123,9 +127,10 @@ function inboxPreview(views: InboxView[]): string {
 
 /** The prompt from the items as shown (the evaluation judges logged or rebuilt inboxes again).
  * `starts`: the runner's start line (see chief-of-staff-tools `startFacts`), given with the human's message.
- * `pipeline`: where work is held up (`pipelineFacts`), given when it arranges the Inbox. */
-export function chiefOfStaffPromptOf(org: Pick<Org, "name">, views: InboxView[], trigger: Trigger, continuing: boolean, recent: OrgMessage[], gbrain: boolean, skill: JudgmentSkill, starts = "", roots?: readonly string[], slack = false, pipeline = ""): string {
-  const parts = continuing ? [] : [`${chiefOfStaffRules(skill)}\n${FIXED}`.replace("{org}", org.name).replace("{roots}", rootsText(roots))];
+ * `pipeline`: where work is held up (`pipelineFacts`), given when it arranges the Inbox. `note`: for the Chief of
+ * Staff over every org (`allOrgsNote`). */
+export function chiefOfStaffPromptOf(org: Pick<Org, "name">, views: InboxView[], trigger: Trigger, continuing: boolean, recent: OrgMessage[], gbrain: boolean, skill: JudgmentSkill, starts = "", roots?: readonly string[], slack = false, pipeline = "", note = ""): string {
+  const parts = continuing ? [] : [`${chiefOfStaffRules(skill)}\n${FIXED}`.replace("{org}", org.name).replace("{roots}", rootsText(roots)), ...(note ? [note] : [])];
   if (recent.length) {
     const head = continuing ? "Said since your last turn, in the herdr chat (oldest first)" : "Recent conversation (oldest first)";
     parts.push(`${head}:\n${conversationPreview(recent)}`);

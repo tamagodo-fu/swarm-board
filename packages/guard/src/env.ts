@@ -3,18 +3,19 @@ import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ledgerFromEnv } from "@swarm-board/cli/open";
+import { ledgersOf, tablePath } from "@swarm-board/cli/open";
 import type { Installed } from "./config-write.ts";
 import type { BoardAddress } from "./self-approval.ts";
 
 export { openStoreFromEnv } from "@swarm-board/cli/open";
 
 export function boardAddress(env: Record<string, string | undefined>): BoardAddress {
-  const ledger = ledgerFromEnv(env);
   const port = Number(env.SWARM_BOARD_PORT || 4517);
-  if (ledger.kind === "sqlite") return { dbPath: resolve(ledger.path), dbUrl: null, port };
-  if (ledger.kind === "ssh") return { dbPath: null, dbUrl: null, port, ssh: { host: ledger.host, command: ledger.command, names: realNames(ledger.host) } };
-  return { dbPath: null, dbUrl: ledger.url, port };
+  const all = ledgersOf(env);
+  const [first, ...files] = all.flatMap((l) => (l.kind === "sqlite" ? [l.path] : []));
+  const ssh = all.flatMap((l) => (l.kind === "ssh" ? [{ host: l.host, command: l.command, names: realNames(l.host) }] : []));
+  const url = all.flatMap((l) => (l.kind === "postgres" ? [l.url] : []))[0];
+  return { dbPath: first ?? null, ledgers: first ? [tablePath(first), ...files] : [], dbUrl: url ?? null, port, ssh };
 }
 
 /** The installed files the guard keeps an agent from rewriting. */

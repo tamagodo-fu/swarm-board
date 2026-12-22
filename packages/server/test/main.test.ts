@@ -1,10 +1,11 @@
 // The real server process: it opens the same ledger as `sb` and the runner.
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { openSqliteStore } from "@swarm-board/core";
 import { afterEach, describe, expect, it } from "vitest";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -68,6 +69,22 @@ describe("server process: which ledger it opens", () => {
     expect(out).toContain("ECONNREFUSED");
     // The URL carries a password.
     expect(out).not.toContain("hunter2");
+  });
+
+  it("opens every ledger of the table, and says which org is where", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sb-main-table-"));
+    dirs.push(dir);
+    for (const [file, key] of [["ex.db", "EX"], ["fx.db", "FX"]] as const) {
+      const s = await openSqliteStore(join(dir, file));
+      await s.createOrg({ key, name: `Org ${key}` });
+      await s.close();
+    }
+    writeFileSync(join(dir, "ledgers.json"), JSON.stringify({ orgs: { EX: "ex.db", FX: "fx.db" }, entry: "all.db" }));
+    const { listened, out } = await start({ SWARM_BOARD_DB: join(dir, "board.db") }).done;
+
+    expect(listened).toBe(true);
+    expect(out).toContain(`(db: EX ${join(dir, "ex.db")}, FX ${join(dir, "fx.db")})`);
+    expect(existsSync(join(dir, "board.db"))).toBe(false);
   });
 
   it("without any setting uses the same file as sb, under the home folder", async () => {

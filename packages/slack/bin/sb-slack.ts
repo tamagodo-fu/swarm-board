@@ -10,7 +10,7 @@
 import bolt from "@slack/bolt";
 import { markResident, moveChiefOfStaffFiles } from "@swarm-board/cli";
 import { openStoreFromEnv } from "@swarm-board/guard";
-import { createSlackInbox, readConfig, wireBolt, type SlackClient } from "../src/index.ts";
+import { boardOf, createSlackInbox, readConfig, wireBolt, type SlackClient } from "../src/index.ts";
 
 const log = (msg: string) => process.stderr.write(`${new Date().toISOString()} ${msg}\n`);
 
@@ -18,7 +18,7 @@ async function main() {
   const cfg = readConfig(process.env);
   markResident(cfg.stateDir, "slack"); // `sb restore` refuses while this process is alive
   moveChiefOfStaffFiles(cfg.stateDir, process.env.SWARM_BOARD_ORGS_DIR);
-  const store = await openStoreFromEnv(process.env);
+  const store = await openStoreFromEnv(boardOf(process.env, cfg.org));
   const app = new bolt.App({ token: cfg.botToken, appToken: cfg.appToken, socketMode: true, logLevel: bolt.LogLevel.WARN });
   const inbox = createSlackInbox({
     store,

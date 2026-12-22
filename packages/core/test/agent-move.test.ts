@@ -82,7 +82,8 @@ describe.each(backends)("moves by the agent holding the task ($name)", (b) => {
     await expect(move(s, id, "Done", run, { said: "での発言" })).rejects.toMatchObject({ code: "validation" });
   });
 
-  it.each(["Done", "Canceled"] as const)("moves to %s only on the person's words", async (to) => {
+  it_("moves to Done only on the person's words", async () => {
+    const to = "Done" as const;
     if (b.skip) return;
     const { s, id, run } = await working();
     await expect(move(s, id, to, run)).rejects.toMatchObject({ code: "validation" });
@@ -93,6 +94,16 @@ describe.each(backends)("moves by the agent holding the task ($name)", (b) => {
     await expect(move(s, id, to, run, { said: "完" })).rejects.toMatchObject({ code: "validation" });
     expect((await move(s, id, to, run, { said: "完了にして" })).state.name).toBe(to);
     expect((await s.listEvents(id)).at(-1)!.data).toMatchObject({ said: "完了にして" });
+  });
+
+  it_("archives a task nobody holds, without the person's words, but not one another run holds", async () => {
+    const { s, id, orgId, run } = await working();
+    const idle = await s.createTask(orgId, { title: "y", definition: DEF, state: "Triage" });
+    const t = await move(s, idle.id, "Canceled", "other-run", { agent: "chief", reason: "filed by mistake" });
+    expect(t.state.name).toBe("Canceled");
+    expect((await s.listEvents(idle.id)).at(-1)).toMatchObject({ type: "archived", actor: { kind: "agent", name: "chief" } });
+    await expect(move(s, id, "Canceled", "other-run", { agent: "chief" })).rejects.toMatchObject({ code: "lease_not_held" });
+    expect((await move(s, id, "Canceled", run)).state.name).toBe("Canceled");
   });
 
   it_("takes the answer to its question as the person's words", async () => {

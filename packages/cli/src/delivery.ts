@@ -19,6 +19,8 @@ interface Tools {
 }
 
 const REPO_ORGS = resolve(import.meta.dirname, "../../..", "orgs");
+/** The folder with a folder of settings per org. */
+export const orgsDirOf = (env: Record<string, string | undefined>) => env.SWARM_BOARD_ORGS_DIR || REPO_ORGS;
 const MODES: readonly unknown[] = ["send", "draft"];
 const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 // A channel or DM id has a digit: a capitalised word (CHANGELOG) is not one.
@@ -73,7 +75,7 @@ export function sendKinds(output: Output, o: { internalDomains: readonly string[
  * send, as before the setting existed. A file that cannot be read as settings: draft.
  */
 export function sendsOnApprovalFor(env: Record<string, string | undefined>): (orgKey: string, output: Output) => boolean {
-  const orgsDir = env.SWARM_BOARD_ORGS_DIR || REPO_ORGS;
+  const orgsDir = orgsDirOf(env);
   return (orgKey, output) => {
     let tools: Tools;
     try {

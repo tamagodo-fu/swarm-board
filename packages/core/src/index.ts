@@ -22,10 +22,14 @@ import type { Store, StoreOptions } from "./types.ts";
 
 export * from "./types.ts";
 export { backupSqlite, fileStamp, sqliteInUse, sqliteIntegrity } from "./db/backup.ts";
+export { slackSendText } from "./slack-draft.ts";
+export { copyOrg, orgFacts, orgIds, othersIn, removeLedger, splitLedger, type CopyOptions, type OrgFacts } from "./db/org-copy.ts";
 export { attention } from "./attention.ts";
-export { cruxFacts, KR_TASK_LABEL, type CruxFacts } from "./crux.ts";
+export { cruxFacts, type CruxFacts } from "./crux.ts";
 export { SwarmBoardError } from "./errors.ts";
 export { connectStore, LEDGER_SCHEMA, serveStore, type ConnectOptions, type Link } from "./remote.ts";
+export { joinLedgers, type JoinOptions, type LedgerShelf } from "./ledgers.ts";
+export { conversationOf, keptLines } from "./conversation.ts";
 export { choreLabel, isChore } from "./chores.ts";
 export { initiativeKeyOf, initiativesOf, progressOf, subtreeOf, tasksIn, reportWeekOf } from "./initiatives.ts";
 export { contentHash, shownHash } from "./hash.ts";

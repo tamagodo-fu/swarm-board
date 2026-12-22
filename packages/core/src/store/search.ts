@@ -11,7 +11,7 @@ type R = Row & Record<string, any>;
 /** The person's judgement (same set the distiller reads). */
 const DECISION_TYPES: EventType[] = ["comment", "feedback", "rejected", "archived", "approved_definition", "approved_output", "ask_answered"];
 const PERSON = "you";
-const DEFAULT_LIMIT = 5;
+export const RULES_LIMIT = 5;
 const MAX_GRAMS = 64;
 
 /** Lowercased query n-grams: the bigrams and trigrams of each word. */
@@ -120,7 +120,7 @@ export function searchApi(ctx: Ctx) {
       return hits
         .filter((h) => h.score > 0)
         .sort((a, b) => b.score - a.score || (a.kind === b.kind ? 0 : a.kind === "rule" ? -1 : 1) || b.at.localeCompare(a.at))
-        .slice(0, opts.limit ?? DEFAULT_LIMIT);
+        .slice(0, opts.limit ?? RULES_LIMIT);
     },
   };
 }

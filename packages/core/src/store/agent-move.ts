@@ -96,7 +96,7 @@ export async function callersRun(tx: Sql, t: Task, agent: string, from: RunRef, 
 
 /** Why the move is the person's to decide, or null. */
 function theirs(from: StateName, to: StateName): string | null {
-  if (to === "Done" || to === "Canceled") return `closing a task (${to})`;
+  if (to === "Done") return "closing a task (Done)";
   if (from === "Done" || from === "Canceled") return "reopening a closed task";
   if (from === "Triage") return "taking a task out of Draft (it approves the definition)";
   return null;
@@ -117,7 +117,9 @@ export function agentMoveApi(ctx: Ctx) {
         const waits = o.resumeOn !== undefined || o.resumeAfter !== undefined;
         // The one thing an agent may do to a task it never held: the day of an On Hold one nobody holds, on the person's words.
         const onlyDay = from === "Backlog" && to === "Backlog" && waits && !t.lease && !!said;
-        const run = onlyDay ? null : await callersRun(tx, t, o.agent, o.run ?? {}, !!said);
+        // Archiving is the one move any agent may make without the person's words, on a task nobody holds.
+        const archivesFree = to === "Canceled" && from !== "Done" && !t.lease;
+        const run = onlyDay || archivesFree ? null : await callersRun(tx, t, o.agent, o.run ?? {}, !!said);
         if (onlyDay) {
           if (!(await saidSinceTheirMove(tx, t.id, said))) fail("validation", `the person said "${said}" before they last moved ${t.identifier} or its day`);
           // Today would start it at once: that is a move, which stays the person's.
@@ -136,15 +138,16 @@ export function agentMoveApi(ctx: Ctx) {
           await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "updated", actor, body: [reason, ...lines].join("\n"), data });
           return mustTask(ctx, tx, t.id);
         }
-        if (!run) return fail("lease_not_held", `${o.agent} does not work on ${t.identifier}`);
+        if (!run && !archivesFree) return fail("lease_not_held", `${o.agent} does not work on ${t.identifier}`);
         if (t.landing) fail("invalid_transition", `${t.identifier} is approved and sending: the person moves it`);
-        const why = theirs(from, to);
+        const why = to === "Canceled" && from !== "Done" ? null : theirs(from, to);
         if (why && !said) fail("validation", `${why} is the person's to decide: pass their words (said)`);
 
         // Moving takes back the permission to send.
         await revokeGrants(ctx, tx, t.id, undefined, "output");
         const unsent = to === "Done" ? t.output?.send : undefined;
         if (to === "In Progress") {
+          if (!run) return fail("lease_not_held", `${o.agent} does not work on ${t.identifier}`);
           if (!run.holds) await holdAgain(ctx, tx, t, run.id, o.agent);
           await setState(ctx, tx, t, to);
         } else {
@@ -156,7 +159,7 @@ export function agentMoveApi(ctx: Ctx) {
         if (o.resumeOn) await writeResumeOn(ctx, tx, t, o.resumeOn);
         if (o.resumeAfter) await writeResumeAfter(ctx, tx, t, o.resumeAfter, actor);
         const type = to === "Canceled" ? "archived" : from === "Canceled" ? "restored" : "state_changed";
-        await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type, actor, body: [reason, o.resumeOn ? resumeLine(o.resumeOn) : "", o.resumeAfter ? afterLine(true) : ""].filter(Boolean).join("\n"), data: { from, to, runId: run.id, ...(said ? { said } : {}), ...(o.resumeOn ? { resumeOn: o.resumeOn } : {}) } });
+        await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type, actor, body: [reason, o.resumeOn ? resumeLine(o.resumeOn) : "", o.resumeAfter ? afterLine(true) : ""].filter(Boolean).join("\n"), data: { from, to, ...(run ? { runId: run.id } : {}), ...(said ? { said } : {}), ...(o.resumeOn ? { resumeOn: o.resumeOn } : {}) } });
         if (unsent) await appendEvent(ctx, tx, { orgId: t.orgId, taskId: t.id, type: "comment", actor: SYSTEM, body: `Done にしました。送っていません:\n${unsent}` });
         return mustTask(ctx, tx, t.id);
       });

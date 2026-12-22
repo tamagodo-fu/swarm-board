@@ -70,6 +70,7 @@ export type HookOutput = Record<string, unknown> | null;
 export async function handleHook(input: HookInput, ctx: GuardContext): Promise<HookOutput> {
   if (input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure") {
     await heartbeat(ctx);
+    if (input.hook_event_name === "PostToolUse") await recordDraft(input, ctx);
     if (!ctx.autonomous) return null;
     await allowedInPane(input, ctx);
     if (input.hook_event_name === "PostToolUse") await recordSent(input, ctx);
@@ -231,6 +232,15 @@ async function allowedInPane(input: HookInput, ctx: GuardContext): Promise<void>
     (a) => a.status === "open" && a.kind === "permission" && a.runId === ctx.runId && contentHash({ tool_name: a.payload.tool_name, tool_input: a.payload.tool_input }) === ran,
   );
   if (ask) await ctx.store.closeAskFromPane(ask.id, "allowed");
+}
+
+/** A Slack draft that was saved: what a submission needs to say it is in Slack (core/src/slack-draft.ts). */
+async function recordDraft(input: HookInput, ctx: GuardContext): Promise<void> {
+  const msg = slackMessage(input.tool_name, input.tool_input);
+  // Only an answer that names the draft it made counts: an error or an empty answer records nothing.
+  const answer = input.tool_response ?? input.tool_output ?? input.tool_result;
+  if (!msg?.draft || (answer as { isError?: unknown } | undefined)?.isError || !/draft_id/.test(JSON.stringify(answer ?? ""))) return;
+  await ctx.store.recordSlackDraft(ctx.taskId, { channel: msg.channel, threadTs: msg.threadTs, text: msg.text }, { agent: ctx.agent, runId: ctx.runId });
 }
 
 /** After a Slack send, where it went: kept for the Slack intake (replies) and in the task's history. */

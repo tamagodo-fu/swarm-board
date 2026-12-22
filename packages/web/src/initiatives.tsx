@@ -16,8 +16,9 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import * as stylex from "@stylexjs/stylex";
 import { useState, type ReactNode } from "react";
 import { InitiativeForm, UpdateForm } from "./initiative-form.tsx";
-import { initiativeName, treeRows } from "./initiative-model.ts";
-import { loadEvents, openInitiative, postUpdate, S, saveInitiative, set } from "./store.ts";
+import { initiativeName, refOf, treeRows } from "./initiative-model.ts";
+import { OrgMark } from "./org-mark.tsx";
+import { loadEvents, openedInitiative, openInitiative, postUpdate, S, saveInitiative, set } from "./store.ts";
 import { HealthBadge, UpdateCard } from "./update-card.tsx";
 import { stateLabel } from "./view.ts";
 
@@ -31,7 +32,9 @@ async function openTask(id: string) {
   set({ view: "board", boardProj: "", boardInit: "", cur: id });
 }
 
-const tasksOf = (i: Initiative) => tasksIn(i.key, S.initiatives, S.tasks);
+/** The initiatives of its org: a key means another one in another org. */
+const besides = (i: Initiative) => S.initiatives.filter((x) => x.orgId === i.orgId);
+const tasksOf = (i: Initiative) => tasksIn(i.key, besides(i), S.tasks);
 const isOpen = (t: Task) => t.state.name !== "Done";
 const percent = ({ done, total }: { done: number; total: number }) => (total ? `${Math.round((done / total) * 100)}%(${done}/${total})` : "—");
 
@@ -50,15 +53,15 @@ const healthCell = (i: Initiative) => (i.imported ? <Text color="secondary">{OUT
 
 /** Where it can go: anywhere but under itself. */
 function ParentMenu({ i }: { i: Initiative }) {
-  const under = subtreeOf(i.key, S.initiatives);
-  const move = (parentKey: string | null) => void saveInitiative(i.key, { parentKey });
-  const to = S.initiatives.filter((p) => !under.has(p.key) && p.key !== i.parentKey).map((p) => ({ label: `${p.name} の下へ`, onClick: () => move(p.key) }));
+  const under = subtreeOf(i.key, besides(i));
+  const move = (parentKey: string | null) => void saveInitiative(i.orgId, i.key, { parentKey });
+  const to = besides(i).filter((p) => !under.has(p.key) && p.key !== i.parentKey).map((p) => ({ label: `${p.name} の下へ`, onClick: () => move(p.key) }));
   return <MoreMenu size="sm" label={`${i.name} の親を変更`} items={[...(i.parentKey ? [{ label: "最上位へ", onClick: () => move(null) }] : []), ...to]} {...tid("parent-menu", { "data-key": i.key })} />;
 }
 
 function List() {
   const [adding, setAdding] = useState(false);
-  const rows = treeRows(S.initiatives).map(({ initiative: i, depth }) => ({ key: i.key, i, depth }));
+  const rows = treeRows(S.initiatives).map(({ initiative: i, depth }) => ({ key: refOf(i.orgId, i.key), i, depth }));
   return (
     <Layout
       height="fill"
@@ -86,7 +89,8 @@ function List() {
                     width: proportional(4),
                     renderCell: ({ i, depth }) => (
                       <HStack gap={2} vAlign="center" xstyle={styles.indent(depth)} {...tid("initiative-row", { "data-initiative": i.key, "data-depth": String(depth) })}>
-                        <Link onClick={() => void openInitiative(i.key)}>{i.name}</Link>
+                        <OrgMark orgId={i.orgId} />
+                        <Link onClick={() => void openInitiative(i.orgId, i.key)}>{i.name}</Link>
                         <Marks i={i} />
                       </HStack>
                     ),
@@ -159,7 +163,8 @@ function Page({ i }: { i: Initiative }) {
         <LayoutHeader hasDivider padding={4}>
           <HStack gap={3} vAlign="center" hAlign="between">
             <HStack gap={3} vAlign="center">
-              <Link onClick={() => void openInitiative(null)}>Initiatives</Link>
+              <Link onClick={() => set({ initiative: null, history: [] })}>Initiatives</Link>
+              <OrgMark orgId={i.orgId} />
               <Heading level={1}>{i.name}</Heading>
               <Marks i={i} />
             </HStack>
@@ -179,7 +184,7 @@ function Page({ i }: { i: Initiative }) {
               {item("Owner", i.owner ?? "—")}
               {item("Status", i.imported ? OUTSIDE : i.status)}
               {item("Target date", i.targetDate ?? "—")}
-              {item("Parent", i.parentKey ? <Link onClick={() => void openInitiative(i.parentKey)}>{initiativeName(S.initiatives, i.parentKey)}</Link> : "—")}
+              {item("Parent", i.parentKey ? <Link onClick={() => void openInitiative(i.orgId, i.parentKey!)}>{initiativeName(S.initiatives, i.orgId, i.parentKey)}</Link> : "—")}
               {item("Projects", i.projects.join("、") || "—")}
               {item("Progress", percent(progressOf(tasksOf(i))))}
             </MetadataList>
@@ -187,7 +192,7 @@ function Page({ i }: { i: Initiative }) {
             <Section title="最新の更新">
               {posting ? (
                 <Card padding={3}>
-                  <UpdateForm submitLabel="投稿" onSubmit={(input) => postUpdate(i.key, input)} onCancel={() => setPosting(false)} />
+                  <UpdateForm submitLabel="投稿" onSubmit={(input) => postUpdate(i, input)} onCancel={() => setPosting(false)} />
                 </Card>
               ) : null}
               {latest ? <UpdateCard u={latest} /> : <Text color="secondary">更新はまだありません</Text>}
@@ -208,6 +213,6 @@ function Page({ i }: { i: Initiative }) {
 }
 
 export function InitiativesView() {
-  const open = S.initiative ? S.initiatives.find((i) => i.key === S.initiative) : undefined;
-  return open ? <Page key={open.key} i={open} /> : <List />;
+  const open = openedInitiative();
+  return open ? <Page key={S.initiative} i={open} /> : <List />;
 }

@@ -32,6 +32,6 @@ export async function connect(env: Record<string, string> = {}) {
 }
 
 export const READY = {
-  definition: { outcome: "a reply", acceptance: ["says yes"], deliverableForm: "slack reply" },
+  definition: { outcome: "a reply", acceptance: ["says yes"], deliverableForm: "a note" },
   attachments: [{ url: "https://example.com/thread", title: "the thread" }],
 };
