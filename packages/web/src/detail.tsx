@@ -32,19 +32,20 @@ import { OutputDiff } from "./output-diff-view.tsx";
 import { diffLines, previousOutputOf } from "./output-diff.ts";
 import { leadOf } from "./review-model.ts";
 import { StartNote } from "./start.tsx";
+import { StateLabel } from "./icons.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { initiativesOf } from "@swarm-board/core/initiatives";
 import { initiativeName } from "./initiative-model.ts";
 import { act, S, send, setBlocker, setInitiative, setPane, setResumeAfter, setResumeOn, stop, taskById, toast } from "./store.ts";
 import {
-  agentOf, colOf, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, PANE_EFFORTS, PANE_MODELS, paneEffortOf, paneModelOf, permissionOf, PRIO, questionOf, safeUrl, who, type Kind } from "./view.ts";
+  agentOf, colOf, historyLines, kindOf, leaseLeftMin, mdhm, openAsk, PANE_EFFORTS, paneEffortOf, paneModelOf, paneModelsOf, permissionOf, PRIO, questionOf, safeUrl, who, type Col, type Kind } from "./view.ts";
 
-const KIND: Record<Kind, [string, "warning" | "info" | "purple"]> = { ask: ["作業中の質問", "warning"], rev: ["納品前レビュー", "info"], def: ["定義", "purple"] };
+const KIND: Record<Kind, Col> = { ask: "doing", rev: "review", def: "define" };
 const HEAD: Record<string, string> = {
   define: "agent が定義を下書き中", backlog: "On Hold(今は動かさない)", todo: "Todo(実行待ち)", doing: "In Progress", review: "In Review", done: "Done", archive: "Archived",
 };
 
-export const KindBadge = ({ k }: { k: Kind }) => <Badge variant={KIND[k][1]} label={KIND[k][0]} />;
+export const KindBadge = ({ k }: { k: Kind }) => <StateLabel col={KIND[k]} />;
 
 function TaskLink({ id, children }: { id: string; children: ReactNode }) {
   return <Link onClick={(e) => (e.preventDefault(), void openDetail(id))}>{children}</Link>;
@@ -79,12 +80,12 @@ function InitiativeCell({ t }: { t: Task }) {
 /** Model and effort of the task's next Claude Code pane. A running pane keeps what it was started with. */
 function PaneSettings({ t }: { t: Task }) {
   const events = S.events.get(t.id) ?? [];
-  const model = paneModelOf(events);
+  const model = paneModelOf(events, t.labels);
   const effort = paneEffortOf(events);
   return (
     <VStack gap={1}>
       <HStack gap={2} wrap="wrap">
-        <Selector label="Model" isLabelHidden size="sm" width="8rem" value={model} onChange={(v) => v && v !== model && void setPane(t, "model", v)} options={PANE_MODELS} />
+        <Selector label="Model" isLabelHidden size="sm" width="8rem" value={model} onChange={(v) => v && v !== model && void setPane(t, "model", v)} options={paneModelsOf(t.labels)} />
         <Selector label="Effort" isLabelHidden size="sm" width="8rem" placeholder="effort: 既定" value={effort ?? undefined} onChange={(v) => v && v !== effort && void setPane(t, "effort", v)} options={PANE_EFFORTS} />
       </HStack>
       {t.lease ? <Text type="supporting" color="secondary">作業中の pane は変わりません。次に起こす時から反映</Text> : null}
@@ -349,10 +350,7 @@ export function Detail({ t, onClose, onGoto, withLater = false }: { t: Task; onC
         <LayoutContent padding={4}>
           <VStack gap={4}>
             <HStack hAlign="between" vAlign="center">
-              <HStack gap={2} vAlign="center">
-                {k ? <KindBadge k={k} /> : null}
-                <Text type="supporting" color="secondary">{t.identifier}{t.project ? ` · ${t.project}` : ""}</Text>
-              </HStack>
+              <Text type="supporting" color="secondary">{t.identifier}{t.project ? ` · ${t.project}` : ""}</Text>
               {onClose ? <IconButton variant="ghost" size="sm" label="閉じる" icon={<Icon icon={XMarkIcon} size="sm" />} onClick={onClose} /> : null}
             </HStack>
             <Heading level={2}>{t.title}</Heading>

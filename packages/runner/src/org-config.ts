@@ -41,6 +41,7 @@ export interface OrgConfig {
     idleMinutes?: number;
     afterNudgeMinutes?: number;
     codexOnClaudeLimit?: boolean;
+    claudeOnCodexLimit?: boolean;
     /** Local Ollama model used via Pi, with an optional tag. Omit to disable local text tasks. */
     localTextModel?: string;
     localReplyDrafts?: boolean;

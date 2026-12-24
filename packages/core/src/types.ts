@@ -387,6 +387,9 @@ export interface ImportTaskInput extends Omit<TaskInput, "state"> {
   stateChangedAt?: string;
 }
 
+/** Tasks filed for the person with a definition no model redrafts: the weekly and learning proposals. Their comments
+ * go with the go or the reject, so they never go back to drafting. */
+export const FIXED_DEFINITION_LABELS: readonly string[] = ["learning-review", "decisions-proposal", "shaping-review", "judgment-proposal", "rule-proposal"];
 /** Field edits (not state changes). Setting `definition` ends drafting. */
 export type TaskPatch = Partial<Omit<TaskInput, "state">>;
 

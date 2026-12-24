@@ -36,7 +36,7 @@
 //                                                             from answered questions of the same kind
 //   decisionsProposal { enabled, model }                      Mondays (Japan): decision candidates for gbrain decisions/
 //   cruxReview { enabled, hour, project }                     Mondays (Japan): the weekly crux review task
-//   runner      { maxConcurrent, agents, elsewhere, only, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit, localTextModel, localReplyDrafts, localBrowserUrls }
+//   runner      { maxConcurrent, agents, elsewhere, only, idleMinutes, afterNudgeMinutes, codexOnClaudeLimit, claudeOnCodexLimit, localTextModel, localReplyDrafts, localBrowserUrls }
 //                                                             elsewhere: delegates and projects another machine runs; their tasks wait in Todo
 //                                                             only: on that other machine (SWARM_BOARD_DB=ssh://<host>), the delegates and
 //                                                             projects it runs; it runs nothing else, no intake, no Chief of Staff
@@ -247,6 +247,7 @@ async function main() {
       elsewhere: cfg.runner?.elsewhere,
       only: satellite ? cfg.runner!.only : undefined,
       codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true,
+      claudeOnCodexLimit: cfg.runner?.claudeOnCodexLimit === true,
       localTextModel,
       localReplyDrafts: cfg.runner?.localReplyDrafts,
       localBrowserUrls: cfg.runner?.localBrowserUrls,
@@ -274,6 +275,7 @@ async function main() {
       store,
       org: key,
       stateDir,
+      env,
       distiller: claudeCliDistiller(),
       proposer: jobs.decisionsProposal ? claudeDecisionProposer({ env, model: jobs.decisionsProposal.model }) : undefined,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),

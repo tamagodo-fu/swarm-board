@@ -4,14 +4,15 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SwarmBoardError, type ClaimResult, type Org, type Store, type Task, type TaskEvent } from "@swarm-board/core";
-import { ERRAND_LABEL, FROM_CHIEF_OF_STAFF_LABEL, listTaskFiles, writeRunVars, resumeOrFresh, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
+import { ERRAND_LABEL, FROM_CHIEF_OF_STAFF_LABEL, listTaskFiles, orgSkillExtra, writeRunVars, resumeOrFresh, NOW_LABEL, PROPOSAL_LABEL, writeStartQueue, type QueueRun } from "@swarm-board/cli";
 import type { Env } from "./exec.ts";
 import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
 import { writeClaudeSettings } from "./hooks-settings.ts";
 import { relayLateAnswers } from "./late-answers.ts";
 import { claudeWorkersHeld, heldUntil } from "./model-limits.ts";
-import { choosePaneModel, launchedLine, EFFORT_LINE, MODEL_LINE, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
+import { EXPLORE_LABEL } from "./triage.ts";
+import { choosePaneModel, launchedLine, DEFAULT_EFFORT, EFFORT_LINE, MODEL_LINE, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
 import { createPaneWatch, modelAvailable, stalledAlert, type StallOptions } from "./pane-watch.ts";
 import { paneCommand, splitSecrets } from "./pane-secrets.ts";
 import { copilotGuardProblem, copilotHooked } from "./copilot-guard.ts";
@@ -22,7 +23,7 @@ import { createPaneTalk } from "./pane-talk.ts";
 import { recordRunOutputs } from "./run-outputs.ts";
 import { handoverLines } from "./handover-prompt.ts";
 import { recordFallbacks, recordSession, resumableSession } from "./resume.ts";
-import { resumePrompt } from "./resume-prompt.ts";
+import { changedSince, resumePrompt } from "./resume-prompt.ts";
 import { agentPrompt, feedbackSinceSubmission, goCommentOf, slackRepliesSinceSubmission, sendWithdrawn } from "./prompt.ts";
 import { createChatTab, WORKSPACE } from "./chief-of-staff-tab.ts";
 import { closeEarlierTabs, closeFinishedTabs, forgetTab, hasTab, rememberTab, tabOfRun } from "./tabs.ts";
@@ -87,6 +88,8 @@ export interface RunnerOptions {
   only?: readonly string[];
   /** While Claude Code is usage-limited, start eligible tasks on Codex, then on Grok. Return along that chain as each limit lifts. */
   codexOnClaudeLimit?: boolean;
+  /** tools.json `runner.claudeOnCodexLimit`: while Codex is on its limit, its tasks start on Claude Code. */
+  claudeOnCodexLimit?: boolean;
   /** Max tasks running at once in this org. Default 4. */
   maxConcurrent?: number;
   /** Optional local model for short self-contained text tasks. */
@@ -472,7 +475,25 @@ export function createRunner(opts: RunnerOptions) {
       const files = listTaskFiles(opts.stateDir, task.id);
       const resume = earlier && {
         sessionId: earlier.sessionId,
-        prompt: resumePrompt({ task: claim.task, events, since: earlier.since, files: confined ? [] : files, approvedSend, withdrawnSend }),
+        prompt: resumePrompt({
+          task: claim.task,
+          events,
+          since: earlier.since,
+          files: confined ? [] : files,
+          approvedSend,
+          withdrawnSend,
+          // A confined pane is given no guide or org files, so it has none to read again.
+          changedGuides: confined
+            ? []
+            : changedSince(
+                [
+                  opts.agentGuide,
+                  orgSkillExtra(opts.orgsDir, org.key, "swarm-board-work")?.file,
+                  opts.orgsDir && join(opts.orgsDir, org.key.toLowerCase(), "instructions.md"),
+                ],
+                earlier.since,
+              ),
+        }),
         marker,
       };
       const prompt = agentPrompt({
@@ -541,27 +562,34 @@ export function createRunner(opts: RunnerOptions) {
   /** Claude Code's model for the task, away from a model on its usage limit. "held": every model it could use is. */
   async function modelFor(task: Task, agent: string): Promise<PaneModelChoice | null | "held"> {
     if (agent !== "claude-code") return heldUntil(opts.stateDir, agent, now()) ? "held" : null;
-    const choice = choosePaneModel(await store.listEvents(task.id));
+    const choice = choosePaneModel(await store.listEvents(task.id), task.labels.includes(EXPLORE_LABEL));
     const free = modelAvailable(opts.stateDir, choice.model, now());
     if (!free) return "held";
-    return free.note ? { ...choice, model: free.model as PaneModel, reason: `${choice.reason}。${free.note}` } : choice;
+    const effort = choice.effort ?? DEFAULT_EFFORT;
+    return free.note ? { ...choice, effort, model: free.model as PaneModel, reason: `${choice.reason}。${free.note}` } : { ...choice, effort };
   }
 
-  /** Codex while Claude is held, else Grok. Intake stays on Claude. Null: skip for the limit. */
-  function limitStandIn(preferred: string, held: boolean, intake: boolean): "codex" | "grok" | null {
+  /** Claude held: Codex, else Grok (intake stays on Claude). Codex held: Claude Code. Null: skip for the limit. */
+  function limitStandIn(preferred: string, held: boolean, intake: boolean): "codex" | "grok" | "claude-code" | null {
+    if (held && preferred === "codex" && opts.claudeOnCodexLimit === true) return "claude-code";
     if (!held || preferred !== "claude-code" || intake || opts.codexOnClaudeLimit !== true) return null;
     if (!heldUntil(opts.stateDir, "codex", now())) return "codex";
     if (cursorGuardInstalled(home) && !heldUntil(opts.stateDir, "grok", now())) return "grok";
     return null;
   }
 
-  /** Stop a Codex or Grok pane that is only covering for Claude, once a better agent in that chain is free. */
+  /** Stop a pane that is only covering for another agent's limit, once a better agent in that chain is free. */
   async function releaseStandIns(orgId: string): Promise<void> {
-    if (opts.codexOnClaudeLimit !== true) return;
+    if (opts.codexOnClaudeLimit !== true && opts.claudeOnCodexLimit !== true) return;
     const claudeFree = !claudeWorkersHeld(opts.stateDir, now());
     const codexFree = !heldUntil(opts.stateDir, "codex", now());
     for (const task of await store.listTasks(orgId, { states: ["In Progress"] })) {
       const agent = task.lease?.agent;
+      if (opts.claudeOnCodexLimit === true && codexFree && agent === "claude-code" && task.delegate === "codex" && mine(task)) {
+        await store.stop(task.id, { comment: "runner が止めて Todo に戻しました: Codex の利用上限が解けたので、Codex で起こし直します。", actor: RUNNER }).catch(() => undefined);
+        continue;
+      }
+      if (opts.codexOnClaudeLimit !== true) continue;
       // On the other machine, a delegate in runner.only names the machine: a stand-in is an agent not in its agents.
       const standIn = opts.only && (!task.delegate || opts.only.includes(task.delegate)) ? agents.includes("claude-code") && !agents.includes(agent!) : task.delegate === "claude-code";
       if (!standIn || (agent !== "codex" && agent !== "grok") || !mine(task)) continue;
@@ -653,9 +681,10 @@ export function createRunner(opts: RunnerOptions) {
         report.skipped.push({ task: task.identifier, reason: "launch_failed" });
         continue;
       }
-      const model = await modelFor(task, preferred);
-      const standIn = limitStandIn(preferred, model === "held", intake);
-      if (model === "held" && !standIn) {
+      const own = await modelFor(task, preferred);
+      const standIn = limitStandIn(preferred, own === "held", intake);
+      const model = standIn === "claude-code" ? await modelFor(task, standIn) : own;
+      if (model === "held" && (!standIn || standIn === "claude-code")) {
         report.skipped.push({ task: task.identifier, reason: "model_limit" });
         continue;
       }

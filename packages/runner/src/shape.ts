@@ -17,8 +17,8 @@ export interface Shape {
   /** Why a task without an initiative may still be High or Urgent. */
   highBecause: "due" | "outside" | null;
   work: Work;
-  /** The pane's model triage chose (null: picked from `work`). Fable is never taken. */
-  model: PaneModel | null;
+  /** The pane's model triage chose (null: picked from `work`). Fable is never taken from the reply: only an explore task gets it. */
+  model: Exclude<PaneModel, "fable"> | null;
   /** The pane's effort triage chose (null: Claude Code's default). */
   effort: Effort | null;
 }
@@ -79,9 +79,9 @@ const WORK_LABEL: Record<Work, string> = { implementation: "実装", "complex-do
 
 /** Triage's history lines for the pane: the model (its own choice, else Opus for implementation and complex
  * documents, Sonnet otherwise) and, when chosen, the effort. */
-export function paneLines(shape: Pick<Shape, "work" | "model" | "effort">): string[] {
-  const model = shape.model ?? (shape.work === "other" ? "sonnet" : "opus");
-  return [modelLine(model, WORK_LABEL[shape.work]), ...(shape.effort ? [effortLine(shape.effort, WORK_LABEL[shape.work])] : [])];
+export function paneLines(shape: Pick<Shape, "work" | "model" | "effort">, explore = false): string[] {
+  const model = explore ? "fable" : (shape.model ?? (shape.work === "other" ? "sonnet" : "opus"));
+  return [modelLine(model, explore ? "explore" : WORK_LABEL[shape.work]), ...(shape.effort ? [effortLine(shape.effort, WORK_LABEL[shape.work])] : [])];
 }
 
 /** Triage no longer splits. Parents split before that stay containers: the runner does not start an agent on them. */

@@ -48,6 +48,9 @@ export function attention(t: Task): Attention | null {
   if ((t.state.name === "In Progress" && !t.heldByHand) || (t.state.name === "Triage" && t.drafting)) return "work";
   return null;
 }
+/** How the task is worked, from its labels: the value of `kind=…` ("explore"), and a chore with its type ("chore:share"). */
+export const approachesOf = (t: Task): string[] => t.labels.flatMap((l) => (l.startsWith("kind=") ? [l.slice(5)] : l.startsWith("chore:") ? [l] : []));
+
 export function kindOf(t: Task): Kind | null {
   if (t.state.name === "In Progress" && openAsk(t)) return "ask";
   if (t.state.name === "In Review" && !t.landing) return "rev";
@@ -195,6 +198,8 @@ export function historyLines(events: readonly TaskEvent[]): HistoryLine[] {
 
 /** What a pane can be set to (runner's pane-model.ts, `sb tasks model` / `sb tasks effort`). */
 export const PANE_MODELS = ["sonnet", "opus"];
+/** An explore task (label kind=explore) can also run on Fable, and does unless the person picks another. */
+export const paneModelsOf = (labels: readonly string[]) => (labels.includes("kind=explore") ? ["fable", ...PANE_MODELS] : PANE_MODELS);
 export const PANE_EFFORTS = ["low", "medium", "high", "xhigh"];
 
 /** The latest `<prefix> <value>` line not written by an agent whose value is one of `values`. */
@@ -209,7 +214,12 @@ function paneSettingOf(events: TaskEvent[], prefix: string, values: string[]): s
 }
 
 /** The model of the task's next Claude Code pane. */
-export const paneModelOf = (events: TaskEvent[]): string => paneSettingOf(events, "pane のモデル", PANE_MODELS) ?? "sonnet";
+export function paneModelOf(events: TaskEvent[], labels: readonly string[]): string {
+  const explore = labels.includes("kind=explore");
+  // As the runner reads it: on an explore task only the person's line counts.
+  const lines = explore ? events.filter((e) => e.actor.kind === "human") : events;
+  return paneSettingOf(lines, "pane のモデル", paneModelsOf(labels)) ?? (explore ? "fable" : "sonnet");
+}
 /** Its effort; null: Claude Code's default. */
 export const paneEffortOf = (events: TaskEvent[]): string | null => paneSettingOf(events, "pane の effort", PANE_EFFORTS);
 

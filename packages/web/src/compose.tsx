@@ -11,7 +11,7 @@ import { type KeyboardEvent } from "react";
 import { useMessageDraft } from "./drafts.ts";
 import { ChatClip, Chips } from "./chat-files.tsx";
 import { currentItem, later, logLine, S, sayToChiefOfStaff, set, taskById } from "./store.ts";
-import { agentOf, openAsk } from "./view.ts";
+import { agentOf, stateLabel, openAsk } from "./view.ts";
 
 interface Target {
   id: string;
@@ -22,14 +22,14 @@ interface Target {
 function targets(): Target[] {
   const c = currentItem()?.task;
   const xs: Target[] = [{ id: "chief-of-staff", label: "Chief of Staff", sub: "依頼・指示・質問を振り分ける(既定)", stat: "待機中" }];
-  if (c) xs.push({ id: c.id, label: `今の件 → ${agentOf(c)}`, sub: c.title, stat: openAsk(c) ? "あなたの答え待ちで停止中" : c.state.name === "In Review" ? "レビュー待ち" : "定義の承認待ち" });
+  if (c) xs.push({ id: c.id, label: `今の件 → ${agentOf(c)}`, sub: c.title, stat: openAsk(c) ? "あなたの答え待ちで停止中" : stateLabel(c.state.name) });
   S.tasks
     .filter((t) => t.state.name === "In Progress" && t.id !== c?.id)
-    .forEach((t) => xs.push({ id: t.id, label: agentOf(t), sub: t.title, stat: openAsk(t) ? "あなた待ちで停止中" : "作業中" }));
+    .forEach((t) => xs.push({ id: t.id, label: agentOf(t), sub: t.title, stat: openAsk(t) ? "あなた待ちで停止中" : stateLabel(t.state.name) }));
   return xs;
 }
 // 「自動」: a light model answers a simple question on the spot, the Chief of Staff the rest (runner chief-of-staff-quick.ts).
-const MODELS = ["自動", "Fable 5.2", "Opus 5.5", "Sonnet 5.5"];
+const MODELS = ["自動", "Fable 5.2", "Opus 5.6", "Sonnet 5.6"];
 
 export function Compose({ orgId }: { orgId: string | null }) {
   const draft = useMessageDraft(orgId);

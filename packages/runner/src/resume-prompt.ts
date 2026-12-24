@@ -1,5 +1,6 @@
 // The first words to a resumed session: only what happened since its last run started. The task, the guide and the
-// org's rules are already in the conversation.
+// org's rules are already in the conversation, as they were then: the ones changed since are named, to be read again.
+import { statSync } from "node:fs";
 import type { EventType, Task, TaskEvent } from "@swarm-board/core";
 import { fromOutside, handoverLines, jst } from "./handover-prompt.ts";
 import { isPaneTalk } from "./pane-talk.ts";
@@ -19,6 +20,16 @@ const HAPPENED: readonly EventType[] = [
   "lease_expired",
 ];
 
+/** Of the files a first prompt names, those written since `since`. */
+export function changedSince(files: ReadonlyArray<string | null | undefined>, since: string): string[] {
+  const from = Date.parse(since);
+  return files.filter((f): f is string => {
+    if (!f) return false;
+    const stat = statSync(f, { throwIfNoEntry: false });
+    return stat !== undefined && stat.mtimeMs >= from;
+  });
+}
+
 export function resumePrompt(input: {
   task: Task;
   events: readonly TaskEvent[];
@@ -29,13 +40,19 @@ export function resumePrompt(input: {
   approvedSend?: string;
   /** From `sendWithdrawn`. */
   withdrawnSend?: boolean;
+  /** From `changedSince`. */
+  changedGuides?: readonly string[];
 }): string {
   const { task, since } = input;
   const recent = input.events.filter((e) => e.createdAt >= since);
   const feedback = feedbackSinceSubmission(input.events);
   const go = goCommentOf(recent);
+  const changed = input.changedGuides ?? [];
   const lines = [
-    `swarm-board task ${task.identifier} was started again, as a new run, and this is your earlier session on it. How to work on it is unchanged. Below is only what happened since your last run started.`,
+    `swarm-board task ${task.identifier} was started again, as a new run, and this is your earlier session on it.${changed.length ? "" : " How to work on it is unchanged."} Below is only what happened since your last run started.`,
+    ...(changed.length
+      ? ["These instructions changed since your last run started. What you read of them earlier may be out of date: read them again, in full, before you start the work.", ...changed.map((f) => `- ${f}`)]
+      : []),
     `State now: ${task.state.name}. For the task as it is now: sb tasks get ${task.identifier} --json`,
   ];
   const happened = recent.filter((e) => HAPPENED.includes(e.type));

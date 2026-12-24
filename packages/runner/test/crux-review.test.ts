@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createCruxReview, CRUX_LABEL, jobsFor } from "../src/index.ts";
 import { world, type World } from "./support.ts";
@@ -11,6 +13,14 @@ function job(w: World, opts: { hour?: number; project?: string } = {}) {
   return createCruxReview({ store: w.store, org: "EX", stateDir: `${w.fakes.root}/state`, now: () => w.clock.now, ...opts });
 }
 const reviews = async (w: World) => (await w.store.listTasks(w.org.id)).filter((t) => t.labels.includes(CRUX_LABEL));
+
+/** The env of an org whose tools.json runs only Codex. */
+function codexOnly(w: World) {
+  const dir = join(w.fakes.root, "codex-orgs");
+  mkdirSync(join(dir, "ex"), { recursive: true });
+  writeFileSync(join(dir, "ex", "tools.json"), JSON.stringify({ runner: { agents: ["codex"] } }));
+  return { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: dir };
+}
 
 describe("weekly crux review", () => {
   it("files one Todo task with a definition on Monday morning, once a week", async () => {
@@ -40,6 +50,13 @@ describe("weekly crux review", () => {
     const next = await crux.tick();
     expect(next).not.toBeNull();
     expect(next).not.toBe(filed);
+  });
+
+  it("goes to Codex in an org that runs only Codex", async () => {
+    const w = await world();
+    w.clock.advance(TO_MONDAY_8);
+    await createCruxReview({ store: w.store, org: "EX", stateDir: `${w.fakes.root}/state`, now: () => w.clock.now, env: codexOnly(w) }).tick();
+    expect((await reviews(w))[0]!.delegate).toBe("codex");
   });
 
   it("catches up on Tuesday when it was asleep on Monday, and not later", async () => {
@@ -90,5 +107,19 @@ describe("weekly crux review: no task for a goal itself", () => {
     expect(text).not.toContain("kr-task");
     expect(text).toContain("達成そのものを題や成果にしたタスクは起票していない");
     expect(text).toContain("アーカイブされた起票案");
+  });
+});
+
+describe("weekly crux review: what the person reads it for", () => {
+  it("asks for the whole organisation, the person's own work, the direction and the challenges to watch", async () => {
+    const w = await world();
+    w.clock.advance(TO_MONDAY_8);
+    await job(w).tick();
+    const [review] = await reviews(w);
+    const { acceptance, deliverableForm } = review!.definition!;
+    for (const section of ["組織全体の活動", "本人の仕事の履歴", "方針の確認", "課題の一覧"]) {
+      expect(acceptance.join("\n")).toContain(section);
+      expect(deliverableForm).toContain(section);
+    }
   });
 });

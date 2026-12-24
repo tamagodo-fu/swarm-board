@@ -629,11 +629,11 @@ export const COMMANDS: Record<string, Command> = {
   },
   "tasks model": {
     human: true,
-    usage: "<EX-8> sonnet|opus [--json]   (the model of the task's next Claude Code pane; Fable is not used for workers)",
+    usage: "<EX-8> sonnet|opus|fable [--json]   (the model of the task's next Claude Code pane; fable for explore tasks only)",
     run: async (a) => {
       const model = need(a, 1, "model");
-      if (model !== "sonnet" && model !== "opus") throw new SwarmBoardError("validation", `model must be sonnet or opus, got ${model}`);
       const t = await ops.getTask(a.ctx, need(a, 0, "task"));
+      if (model !== "sonnet" && model !== "opus" && !(model === "fable" && t.labels.includes("kind=explore"))) throw new SwarmBoardError("validation", `model must be sonnet or opus (fable: explore tasks only), got ${model}`);
       const e = await a.ctx.store.comment(t.id, `pane のモデル: ${model}`, undefined, { keepSend: true });
       return { value: e, text: `${t.identifier}: next pane on ${model}\n` };
     },

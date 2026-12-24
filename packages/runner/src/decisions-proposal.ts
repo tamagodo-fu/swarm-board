@@ -114,11 +114,11 @@ function sources(candidates: DecisionCandidate[], decisions: WeekDecision[]) {
 }
 
 /** One Triage task with the candidates. Moving it forward approves them; comments pick which ones. */
-export function fileProposalTask(store: Store, orgId: string, candidates: DecisionCandidate[], decisions: WeekDecision[]): Promise<Task> {
+export function fileProposalTask(store: Store, orgId: string, candidates: DecisionCandidate[], decisions: WeekDecision[], delegate: string): Promise<Task> {
   return store.createTask(orgId, {
     title: `今週の decisions 候補(${candidates.length} 件)`,
     state: "Triage",
-    delegate: "claude-code",
+    delegate,
     project: busiestProject(decisions),
     labels: [DECISIONS_LABEL],
     attachments: sources(candidates, decisions),

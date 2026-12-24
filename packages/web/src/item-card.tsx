@@ -6,6 +6,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { Link } from "@astryxdesign/core/Link";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { Token } from "@astryxdesign/core/Token";
 import { ActionBar } from "./actions.tsx";
 import { artifactsOf } from "./artifacts.tsx";
 import { Background } from "./background.tsx";
@@ -14,7 +15,7 @@ import { AskCard, DefinitionList, KindBadge, OutputCard } from "./detail.tsx";
 import { OrgMark } from "./org-mark.tsx";
 import { leadOf } from "./review-model.ts";
 import { keyedItem, loadEvents, S, set } from "./store.ts";
-import { agentOf, kindOf, openAsk } from "./view.ts";
+import { agentOf, approachesOf, kindOf, openAsk } from "./view.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
 
@@ -24,13 +25,19 @@ export async function openInBoard(id: string): Promise<void> {
   set({ view: "board", boardProj: "", cur: id });
 }
 
-/** Which task this is: its ID and project small, its title large. */
+/** How the task is worked (explore, …), in a color no state uses. */
+export function ApproachTags({ t }: { t: Task }) {
+  return approachesOf(t).map((a) => <Token key={a} size="sm" color="purple" label={a} {...tid("approach")} />);
+}
+
+/** Which task this is: its ID, project and how it is worked small, its title large. */
 export function CardTitle({ t }: { t: Task }) {
   return (
     <VStack gap={1} hAlign="start">
       <HStack gap={1.5} vAlign="center">
         <OrgMark orgId={t.orgId} />
         <Link type="supporting" color="secondary" onClick={() => void openInBoard(t.id)} {...tid("ref")}>{`${t.identifier}${t.project ? ` · ${t.project}` : ""}`}</Link>
+        <ApproachTags t={t} />
       </HStack>
       <Heading level={2}>{t.title}</Heading>
     </VStack>

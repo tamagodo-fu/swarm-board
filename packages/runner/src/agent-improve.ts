@@ -3,6 +3,7 @@
 // it, and the person judges the change before it is merged. The procedure is the skill
 // .agents/skills/swarm-board-improve/SKILL.md (label `kind=improve-agents`). One task at a time, and only when the
 // person's words are on two tasks or more since the last one.
+import { defaultDelegate } from "@swarm-board/cli";
 import { join } from "node:path";
 import { ERRAND_LABEL, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL } from "@swarm-board/cli";
 import type { Store, Task, TaskEvent } from "@swarm-board/core";
@@ -15,6 +16,7 @@ export const IMPROVE_LABEL = "kind=improve-agents";
 export interface AgentImproveOptions {
   store: Store;
   org: string;
+  env?: Record<string, string | undefined>;
   /** The repository's project: where the skills and prompts are. */
   project: string;
   /** The org's own folder (orgs/<key>/): where what holds for this org only is written. */
@@ -81,7 +83,7 @@ export async function fileAgentImprovement(o: AgentImproveOptions, notes: readon
   const task = await o.store.createTask(org.id, {
     title: `agent の skill とプロンプトの改善(${new Date(o.now().getTime() + 9 * 3600_000).toISOString().slice(0, 10)})`,
     state: "Todo",
-    delegate: "claude-code",
+    delegate: defaultDelegate(o.env ?? {}, org.key),
     project: o.project,
     labels: [IMPROVE_LABEL],
     definition: DEFINITION,

@@ -35,6 +35,39 @@ describe.each(["light", "dark"] as const)("status colours (%s)", (scheme) => {
   });
 });
 
+describe.each(["light", "dark"] as const)("the Inbox says the state as the board does (%s)", (scheme) => {
+  it("shows the board's label and colour on each row and card, and Draft stands apart from the greys", async () => {
+    let working = "";
+    h = await open(async (store) => {
+      s = await seed(store);
+      const t = await store.createTask(s.orgId, { title: "作業中のタスク", delegate: "codex", state: "Todo" });
+      await store.claimTask(t.id, { agent: "codex" });
+      working = t.identifier;
+    }, { colorScheme: scheme });
+    const page = h.page;
+    await page.locator(tid("nav-board")).click();
+    await card(working).waitFor();
+    const board = Object.fromEntries(await Promise.all(["define", "doing", "review", "todo", "backlog", "archive"].map(async (c) => [c, await laneColor(c)])));
+    expect([board.todo, board.backlog, board.archive, board.doing, board.review]).not.toContain(board.define);
+
+    const bg = (key: string) => card(key).getByRole("img", { name: /In Progress|あなた待ち/ }).evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(await bg(working)).toBe(board.doing);
+    expect(await bg(s.ask)).not.toBe(board.doing);
+
+    await page.locator(tid("nav-queue")).click();
+    for (const [testid, key, col, label] of [
+      ["inbox-row", s.def2, "define", "Draft"],
+      ["inbox-row", s.ask, "doing", "In Progress"],
+      ["inbox-row", s.review, "review", "In Review"],
+      ["task-row", working, "doing", "In Progress"],
+    ] as const) {
+      const badge = page.locator(tid(testid), { hasText: key }).locator(tid("state-label"));
+      expect(await badge.textContent()).toBe(label);
+      expect(await badge.locator(tid("status-icon")).evaluate((e) => getComputedStyle(e).color)).toBe(board[col]);
+    }
+  });
+});
+
 describe("priority", () => {
   it("shows a bar icon on the card named by its priority, and Urgent stands out in orange", async () => {
     await start();

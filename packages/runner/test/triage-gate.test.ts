@@ -150,6 +150,7 @@ describe("triage gate: just-do or define", () => {
     const after = (await w.store.getTask(t.id))!;
     expect(after.state.name).toBe("Triage");
     expect(after.labels).toContain("kind=explore");
+    expect(await bodies(w, t.id)).toMatch(/pane のモデル: fable — explore/);
     expect(await bodies(w, t.id)).toMatch(/explore.*本人がまだ論点を決めていない/);
     expect((await w.store.inboxQueue(w.org.id)).map((i) => i.task.id)).toEqual([t.id]);
   });

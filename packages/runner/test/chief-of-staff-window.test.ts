@@ -276,8 +276,9 @@ describe("the Chief of Staff's tab runs a Claude Code chat", () => {
     await runnerFor(w).tick();
 
     const { args, env } = chats(w)[0]!;
-    expect(valuesOf(args, "--model")).toEqual(["claude-fable-5-2"]);
-    expect(valuesOf(args, "--fallback-model")).toEqual(["opus"]);
+    expect(valuesOf(args, "--model")).toEqual(["claude-opus-5-6"]);
+    expect(valuesOf(args, "--effort")).toEqual(["low"]);
+    expect(valuesOf(args, "--fallback-model")).toEqual(["sonnet"]);
     expect(valuesOf(args, "--tools")).toEqual(["Bash,Read,Grep,Glob"]);
     const allowed = valuesOf(args, "--allowedTools");
     expect(allowed).toContain("Bash(sb tasks get *)");

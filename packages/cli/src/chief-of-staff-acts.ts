@@ -2,6 +2,7 @@
 // human's (actor "you"), marked as said through the Chief of Staff with the human's own words. A decision of the human's
 // (go, send back, approve, done, archive) is made too when their message asks for it: --said must quote those words.
 // Only a comment can also be the Chief of Staff's own: without --said, in its own name.
+import { defaultDelegate } from "./default-delegate.ts";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ALL_ORGS, SwarmBoardError, type Priority, type Task } from "@swarm-board/core";
@@ -160,7 +161,7 @@ export const chiefOfStaffCommands: Record<string, Command> = {
           title,
           description,
           labels: [ERRAND_LABEL, NOW_LABEL],
-          delegate: "claude-code",
+          delegate: defaultDelegate(a.io.env, org.key),
           state: "Todo",
           priority: 1,
           definition: { outcome: title, acceptance: ["agent が確かめる: 本人の頼んだことができている"], deliverableForm: "何をしたかの短い報告(URL や止め方があれば添える)" },

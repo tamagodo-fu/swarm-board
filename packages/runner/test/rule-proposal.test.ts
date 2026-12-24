@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { adoptRules, loadRuleProposals, saveRuleProposal } from "@swarm-board/cli";
@@ -33,6 +33,14 @@ const loopFor = (w: World, proposer: RuleProposer, stateDir = mkdtempSync(join(t
 });
 const proposalTasks = async (w: World) => (await w.store.listTasks(w.org.id, { includeCanceled: true })).filter((t) => t.labels.includes("rule-proposal"));
 
+/** The env of an org whose tools.json runs only Codex. */
+function codexOnly(w: World) {
+  const dir = join(w.fakes.root, "codex-orgs");
+  mkdirSync(join(dir, "ex"), { recursive: true });
+  writeFileSync(join(dir, "ex", "tools.json"), JSON.stringify({ runner: { agents: ["codex"] } }));
+  return { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: dir };
+}
+
 describe("decision rules proposed from the same kind of question", () => {
   it("files one Triage task when three questions of a kind were answered, and the Chief of Staff says so", async () => {
     const w = await world();
@@ -50,6 +58,13 @@ describe("decision rules proposed from the same kind of question", () => {
     const said = await w.store.listOrgMessages(w.org.id, { author: "chief-of-staff" });
     expect(said.at(-1)!.body).toContain(task!.identifier);
     expect(await w.store.listHandoffs(w.org.id)).toEqual([]);
+  });
+
+  it("delegates the proposal to Codex in an org that runs only Codex", async () => {
+    const w = await world();
+    for (const n of [1, 2, 3]) await asked(w, `main にマージしてよいですか (${n})`);
+    await createRuleProposals({ store: w.store, org: "EX", stateDir: mkdtempSync(join(tmpdir(), "sb-rules-")), proposer: oneGroup(), now: () => w.clock.now, env: codexOnly(w) }).tick();
+    expect((await proposalTasks(w))[0]!.delegate).toBe("codex");
   });
 
   it("counts questions only: a permission stays the person's each time", async () => {

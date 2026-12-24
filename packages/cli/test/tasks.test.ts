@@ -54,6 +54,13 @@ describe("sb tasks", () => {
     expect(r.stderr).toMatch(/sonnet or opus/);
   });
 
+  it("takes fable for an explore task only (tasks model)", async () => {
+    const { store, org, sb } = await board();
+    const t = await store.createTask(org.id, { title: "x", labels: ["kind=explore"] });
+    expect((await sb(["tasks", "model", t.identifier, "fable"])).code).toBe(0);
+    expect((await store.listEvents(t.id)).at(-1)!).toMatchObject({ body: "pane のモデル: fable" });
+  });
+
   it("sets the effort of the task's next Claude Code pane the same way (tasks effort), refusing max", async () => {
     const { store, org, sb } = await board();
     const t = await store.createTask(org.id, { title: "x" });

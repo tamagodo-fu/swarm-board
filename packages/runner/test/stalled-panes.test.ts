@@ -155,6 +155,43 @@ describe("runner: a pane stopped on a usage limit", () => {
     expect((await runnerFor(w, options).tick()).started[0]?.agent).toBe("claude-code");
   });
 
+  it("starts a Codex org's task on Claude Code while Codex is limited, and returns it to Codex", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    holdModel(join(w.fakes.root, "state"), "codex", new Date(w.clock.now.getTime() + 30 * 60_000));
+    const task = await w.todo();
+
+    // Without the setting the task waits.
+    const waiting = await runnerFor(w, { agents: ["codex"] }).tick();
+    expect(waiting.skipped).toContainEqual({ task: task.identifier, reason: "model_limit" });
+
+    const runner = runnerFor(w, { agents: ["codex"], claudeOnCodexLimit: true });
+    const covering = await runner.tick();
+    expect(covering.started.map(({ task: id, agent }) => ({ task: id, agent }))).toEqual([{ task: task.identifier, agent: "claude-code" }]);
+    expect((await w.store.getTask(task.id))!.delegate).toBe("codex");
+    expect(launchedModels(w).at(-1)).toBe("sonnet");
+    w.fakes.setAgent(covering.started[0]!.pane, "claude", "working");
+
+    w.clock.advance(31 * 60_000);
+    const back = await runner.tick();
+    expect(back.started.map(({ task: id, agent }) => ({ task: id, agent }))).toEqual([{ task: task.identifier, agent: "codex" }]);
+    const stopped = (await w.store.listEvents(task.id)).filter((e) => e.type === "stopped").at(-1);
+    expect(stopped?.body).toContain("Codex の利用上限が解けた");
+  });
+
+  it("waits when Codex and Claude are both limited", async () => {
+    const w = await world();
+    mkProject(w.home, "src", "legal-app");
+    const until = new Date(w.clock.now.getTime() + 3_600_000);
+    for (const model of ["codex", "sonnet", "opus"]) holdModel(join(w.fakes.root, "state"), model, until);
+    const task = await w.todo();
+
+    const report = await runnerFor(w, { agents: ["codex"], claudeOnCodexLimit: true }).tick();
+
+    expect(report.started).toEqual([]);
+    expect(report.skipped).toContainEqual({ task: task.identifier, reason: "model_limit" });
+  });
+
   it("waits for Claude on confined tasks and preserves Claude as the preferred agent for new tasks", async () => {
     const w = await world();
     mkProject(w.home, "src", "legal-app");

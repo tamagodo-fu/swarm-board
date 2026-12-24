@@ -27,10 +27,11 @@ import { KindBadge } from "./detail.tsx";
 import { draftWeeks } from "./initiative-model.ts";
 import { ReportCard, reportTitle } from "./report.tsx";
 import { currentItem, resumeFlow, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
-import { CardTitle, ItemCard, openInBoard } from "./item-card.tsx";
+import { ApproachTags, CardTitle, ItemCard, openInBoard } from "./item-card.tsx";
+import { StateLabel } from "./icons.tsx";
 import { TaskId } from "./org-mark.tsx";
 import { StartNote } from "./start.tsx";
-import { age, agentOf, attention, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, splitHistory, stampJst, stateLabel, who } from "./view.ts";
+import { age, agentOf, attention, colOf, historyLines, kindOf, mdhm, openAsk, permissionOf, questionOf, splitHistory, stampJst, stateLabel, who } from "./view.ts";
 
 const tid = (id: string) => ({ "data-testid": id }) as object;
 
@@ -42,7 +43,7 @@ function sub(t: Task): string {
   if (a === "wait") return "定義を下書きしました。この定義で進めてよいか";
   if (a === "land") return "承認済み。送信中";
   if (t.state.name === "Triage") return "定義を下書き中";
-  return t.lease ? `${agentOf(t)} が作業中` : t.state.name;
+  return t.lease ? `${agentOf(t)} が作業中` : stateLabel(t.state.name);
 }
 
 // ---- the list on the left ----
@@ -53,7 +54,12 @@ function Row({ t, testid, isCurrent, snoozed }: { t: Task; testid: string; isCur
       itemKey={t.id}
       isSelected={isCurrent}
       onClick={() => void showCard(t.id)}
-      startContent={k ? <KindBadge k={k} /> : <StatusDot variant={attention(t) === "land" ? "success" : "accent"} label={attention(t) === "land" ? "送信中" : "作業中"} />}
+      startContent={
+        <VStack gap={0.5} hAlign="start">
+          {k ? <KindBadge k={k} /> : attention(t) === "land" ? <StatusDot variant="success" label="送信中" /> : <StateLabel col={colOf(t)} />}
+          <ApproachTags t={t} />
+        </VStack>
+      }
       label={<Text maxLines={1}><TaskId t={t} /> {t.title}</Text>}
       description={`${snoozed ? "後回し · " : ""}${sub(t)}`}
       endContent={<Text type="supporting" color="secondary" hasTabularNumbers>{age(t.stateChangedAt)}</Text>}

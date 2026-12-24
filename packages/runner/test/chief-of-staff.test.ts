@@ -271,7 +271,7 @@ describe("chief-of-staff", () => {
 
     expect(w.fakes.calls("codex")).toEqual([]);
     const [call] = w.fakes.calls("claude");
-    expect(call!.args).toEqual(expect.arrayContaining(["--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--model", "claude-fable-5-2"]));
+    expect(call!.args).toEqual(expect.arrayContaining(["--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--model", "claude-opus-5-6"]));
     expect(call!.args).not.toContain("gpt-5.5");
     const bash = call!.args.filter((a) => a.startsWith("Bash("));
     expect(bash.length).toBeGreaterThan(0);
@@ -281,7 +281,7 @@ describe("chief-of-staff", () => {
     expect(call!.args).toContain(`Read(/${state}/board.db)`);
   });
 
-  it("asks Opus, not codex, when claude cannot answer and the fallback is set to codex", async () => {
+  it("asks Sonnet, not codex, when claude cannot answer and the fallback is set to codex", async () => {
     const w = await world();
     await twoWaiting(w);
     w.fakes.reply("claude", "-p", { exitCode: 1 });
@@ -289,7 +289,7 @@ describe("chief-of-staff", () => {
     await expect(chiefOfStaffFor(w, { fallback: { provider: "codex", model: "gpt-5.5" } }).run({ kind: "event" })).rejects.toThrow();
 
     expect(w.fakes.calls("codex")).toEqual([]);
-    expect(w.fakes.calls("claude").map((c) => valuesOf(c.args, "--model")[0])).toEqual(["claude-fable-5-2", "opus"]);
+    expect(w.fakes.calls("claude").map((c) => valuesOf(c.args, "--model")[0])).toEqual(["claude-opus-5-6", "sonnet"]);
   });
 
   it("runs on ledger events only when what waits on you changed", async () => {

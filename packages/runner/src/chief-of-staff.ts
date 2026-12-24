@@ -109,9 +109,10 @@ const WAITS = {
 };
 const SLOW = "Chief of Staff の tab で処理中です。終わり次第ここに答えます。";
 const LOST = (text: string) => `Chief of Staff の tab で答えが出ないまま終わりました。もう一度送ってください: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`;
-/** The Chief of Staff thinks on Fable 5.2; the latest Opus takes over when Fable is busy or at its limit. */
-export const CHIEF_OF_STAFF_MODEL = "claude-fable-5-2";
-const OPUS: ModelChoice = { provider: "claude", model: "opus" };
+/** The Chief of Staff thinks on Opus 5.6 at low effort; Sonnet takes over when Opus is busy or at its limit. */
+export const CHIEF_OF_STAFF_MODEL = "claude-opus-5-6";
+export const CHIEF_OF_STAFF_EFFORT = "low";
+export const CHIEF_OF_STAFF_FALLBACK = "sonnet";
 
 /** Messages of the org conversation given to a new day's session. */
 const RECENT = 30;
@@ -169,9 +170,11 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
     // A codex setting (llm.ts) gets claude's defaults: its model names are not claude's.
     const model = picked ?? (opts.provider === "codex" ? undefined : opts.model) ?? CHIEF_OF_STAFF_MODEL;
     // claude's --fallback-model covers a busy model only; a usage limit is an error, answered by `fallback` below.
-    const fallback = opts.fallback === undefined || opts.fallback?.provider === "codex" ? OPUS : opts.fallback;
+    const fallback = opts.fallback === undefined || opts.fallback?.provider === "codex" ? { provider: "claude" as const, model: CHIEF_OF_STAFF_FALLBACK } : opts.fallback;
     const backup = fallback && fallback.model !== model ? fallback.model : undefined;
-    const primary: ModelChoice = { provider: "claude", model, ...(backup ? { fallbackModel: backup } : {}) };
+    // A model picked in the compose box keeps claude's own effort.
+    const effort = picked ? {} : { effort: CHIEF_OF_STAFF_EFFORT };
+    const primary: ModelChoice = { provider: "claude", model, ...effort, ...(backup ? { fallbackModel: backup } : {}) };
     const resume = state?.date === today ? state.sessionId : null;
     // The model runs in the state dir (no repository, nothing to edit).
     mkdirSync(opts.stateDir, { recursive: true });
@@ -203,7 +206,7 @@ export function createChiefOfStaff(opts: ChiefOfStaffOptions) {
         throw err;
       }
       try {
-        return await callModel(fallback, prompt, null, callEnv, opts.stateDir, access);
+        return await callModel({ ...fallback, ...effort }, prompt, null, callEnv, opts.stateDir, access);
       } catch (backupError) {
         recordRateLimit(backupError);
         throw backupError;

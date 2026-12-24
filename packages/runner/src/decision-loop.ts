@@ -1,6 +1,7 @@
 // The improvement loop over the person's decisions (PRD §4.10):
 // once a day, distil each project's decision history (判断履歴) into decision rules (判断ルール);
 // once a week (Monday 09:00 in Japan), file the week's few important decisions as candidates for gbrain `decisions/`.
+import { defaultDelegate } from "@swarm-board/cli";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "@swarm-board/core";
@@ -12,6 +13,7 @@ export interface DecisionLoopOptions {
   store: Store;
   /** Org id or key. */
   org: string;
+  env?: Record<string, string | undefined>;
   /** The runner's state dir; the loop keeps `decision-loop/<org>.json` there. */
   stateDir: string;
   distiller: Distiller;
@@ -103,7 +105,7 @@ export function createDecisionLoop(opts: DecisionLoopOptions) {
       const input = { org: org.key, decisions, rules };
       const candidates = keepCandidates(await proposer(input), decisions);
       if (candidates.length) {
-        filed = (await fileProposalTask(store, org.id, candidates, decisions)).identifier;
+        filed = (await fileProposalTask(store, org.id, candidates, decisions, defaultDelegate(opts.env ?? {}, org.key))).identifier;
         logProposal(opts.stateDir, org.key, { task: filed, input, candidates });
       }
     }

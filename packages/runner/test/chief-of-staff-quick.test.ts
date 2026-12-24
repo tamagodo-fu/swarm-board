@@ -11,7 +11,7 @@ const chiefOfStaff = (w: World) => createChiefOfStaff({ store: w.store, org: "EX
 const QUICK = "claude-haiku-5-5";
 const models = (w: World) => w.fakes.calls("claude").filter((c) => c.args.includes("-p")).map((c) => c.args[c.args.indexOf("--model") + 1]);
 const quickSays = (w: World, out: object) => w.fakes.reply("claude", "-p", { contains: `--model ${QUICK}`, ...claudeResult(JSON.stringify(out)) });
-const chiefSays = (w: World, say: string) => w.fakes.reply("claude", "-p", { contains: "--model claude-fable-5-2", ...claudeResult(JSON.stringify({ order: [], say, route: { kind: "none" } })) });
+const chiefSays = (w: World, say: string) => w.fakes.reply("claude", "-p", { contains: "--model claude-opus-5-6", ...claudeResult(JSON.stringify({ order: [], say, route: { kind: "none" } })) });
 const lines = async (w: World) => (await w.store.listOrgMessages(w.org.id)).filter((m) => m.author === "chief-of-staff").map((m) => m.body);
 
 describe("quick answers", () => {
@@ -45,7 +45,7 @@ describe("quick answers", () => {
 
     await chiefOfStaff(w).catchUp();
 
-    expect(models(w)).toEqual([QUICK, "claude-fable-5-2"]);
+    expect(models(w)).toEqual([QUICK, "claude-opus-5-6"]);
     expect(await lines(w)).toEqual(["Chief of Staff が答えます"]);
   });
 
@@ -57,7 +57,7 @@ describe("quick answers", () => {
 
     await chiefOfStaff(w).catchUp();
 
-    expect(models(w)).toEqual([QUICK, "claude-fable-5-2"]);
+    expect(models(w)).toEqual([QUICK, "claude-opus-5-6"]);
     expect(await lines(w)).toEqual(["答えです"]);
   });
 
@@ -71,7 +71,7 @@ describe("quick answers", () => {
 
     await chiefOfStaff(w).catchUp();
 
-    expect(models(w)).toEqual(["claude-fable-5-2"]);
+    expect(models(w)).toEqual(["claude-opus-5-6"]);
   });
 
   it("a model picked in the compose box skips the light model and reaches claude by its id", async () => {
@@ -82,7 +82,7 @@ describe("quick answers", () => {
     expect(models(w)).toEqual(["claude-fable-5-2"]);
 
     await w.store.addOrgMessage(w.org.id, { author: "you", body: "EX-2 は?" });
-    await chiefOfStaff(w).catchUp({ model: "Sonnet 5.5" });
+    await chiefOfStaff(w).catchUp({ model: "Sonnet 5.6" });
     expect(models(w).at(-1)).toBe("sonnet");
   });
 

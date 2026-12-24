@@ -1,8 +1,7 @@
 // Triage (worker J): drafts the definition of tasks nobody defined, and judges their importance.
 // Medium and up go to the Inbox; Low goes to Backlog without asking. The reason stays in the history.
 import { loadOrgJudgment } from "./judgment-skill.ts";
-import { choreLabel, initiativeKeyOf, type Actor, type Definition, type Priority, type Store, type Task, type TaskEvent } from "@swarm-board/core";
-import { PROPOSAL_LABEL, RULE_PROPOSAL_LABEL } from "@swarm-board/cli";
+import { choreLabel, FIXED_DEFINITION_LABELS, initiativeKeyOf, type Actor, type Definition, type Priority, type Store, type Task, type TaskEvent } from "@swarm-board/core";
 import { claudeOnce } from "./claude-once.ts";
 import type { Env } from "./exec.ts";
 import { parseJsonReply } from "./llm.ts";
@@ -38,7 +37,6 @@ export interface Judged {
 const TRIAGE: Actor = { kind: "system", name: "triage" };
 const LABEL: Record<number, string> = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
 /** A task whose triage failed is tried again after this long. */
-const NOT_JUDGED: string[] = ["learning-review", "decisions-proposal", LABELS.review, PROPOSAL_LABEL, RULE_PROPOSAL_LABEL];
 const RETRY_MS = 30 * 60_000;
 const MAX = { reason: 200 };
 const RETRY_MODEL = "sonnet";
@@ -184,7 +182,7 @@ export function createTriage(opts: TriageOptions) {
       ...(v.project ? [`Project: ${v.project}`] : []),
       ...(add.includes(EXPLORE_LABEL) ? [`ルート: explore(作りながらゴールを固める) — ${v.routeReason}`] : []),
     ];
-    for (const line of paneLines(shape)) await store.comment(task.id, line, TRIAGE);
+    for (const line of paneLines(shape, task.labels.includes(EXPLORE_LABEL) || add.includes(EXPLORE_LABEL))) await store.comment(task.id, line, TRIAGE);
     const park = !!toBacklog && task.state.name !== "Backlog" && !putBackByPerson(await store.listEvents(task.id));
     if (park) await store.move(task.id, "Backlog", { comment: `${lines.join("\n")}\n(${toBacklog})`, actor: TRIAGE });
     else await store.comment(task.id, lines.join("\n"), TRIAGE);
@@ -223,7 +221,7 @@ export function createTriage(opts: TriageOptions) {
 
   /** Tasks filed for the person to see as they are (the weekly decisions proposal, the shaping review): never
    * judged or sent to Backlog. */
-  const judgeable = (t: Task) => !t.labels.some((l) => NOT_JUDGED.includes(l));
+  const judgeable = (t: Task) => !t.labels.some((l) => FIXED_DEFINITION_LABELS.includes(l));
   /** Due soonest first (no due date last), then the newest: a fresh request matters more than an old leftover. */
   const byUrgency = (a: Task, b: Task) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || b.createdAt.localeCompare(a.createdAt) || b.number - a.number;
 
@@ -233,6 +231,8 @@ export function createTriage(opts: TriageOptions) {
     /** Drafts / judges a few Triage tasks that have no definition or no priority yet (due soonest, then newest). */
     async draft(): Promise<Judged[]> {
       const triage = await store.listTasks(await orgId(), { states: ["Triage"] });
+      // Nobody redrafts a fixed definition: one left drafting would show as being worked on for good.
+      for (const t of triage) if (t.drafting && t.definition && !judgeable(t)) await store.updateTask(t.id, { definition: t.definition }, TRIAGE);
       const pending = triage.filter((t) => (t.drafting || t.priority === 0) && judgeable(t) && retryable(t)).sort(byUrgency);
       return judgeAll(pending.slice(0, opts.perTick ?? 3));
     },

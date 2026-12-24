@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Distiller, DistillInput } from "@swarm-board/handoff";
@@ -140,6 +140,19 @@ describe("weekly decisions proposal", () => {
     await make().tick();
     await loop.tick();
     expect(proposalCalls(w)).toHaveLength(1);
+  });
+
+  it("delegates the candidates to Codex in an org that runs only Codex", async () => {
+    const w = await world();
+    const orgs = join(w.fakes.root, "codex-orgs");
+    mkdirSync(join(orgs, "ex"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "tools.json"), JSON.stringify({ runner: { agents: ["codex"] } }));
+    const a = await feedback(w, "web", "Drop the old template for good");
+    proposes(w, [{ title: "drop-old-template", decision: "旧テンプレートを廃止する", reason: "二重管理になる", alternatives: [], taskIds: [a.identifier] }]);
+    w.clock.now = MONDAY_9_JST;
+    const env = { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: orgs };
+    await createDecisionLoop({ store: w.store, org: "EX", stateDir: stateDir(), distiller: async () => [], proposer: claudeDecisionProposer({ env }), now: () => w.clock.now, env }).tick();
+    expect((await w.store.listTasks(w.org.id, { states: ["Triage"] })).map((t) => t.delegate)).toEqual(["codex"]);
   });
 
   it("files nothing when there are no candidates", async () => {

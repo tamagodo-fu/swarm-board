@@ -19,5 +19,6 @@ export { queuePath, readStartQueue, startLine, startStatus, writeStartQueue, typ
 export { COPILOT_MODELS, CURSOR_MODELS, DEFAULT_AGENTS, launchFor, NO_KEY, NO_RESUME_DIALOG, paneCommand, readRunVars, resumeOrFresh, splitSecrets, writeRunVars, type Launch, type LaunchInput } from "./launch.ts";
 export { askAboutTask } from "./task-question.ts";
 export { helperPrompt, startHelper, type HelperInput, type HelperStarted, type HerdrCall } from "./helper.ts";
+export { defaultDelegate } from "./default-delegate.ts";
 export { deliveryProblems, sendKinds, sendsOnApprovalFor, type DeliveryConfig, type DeliveryMode } from "./delivery.ts";
 export { waitForWake, wakeRunner } from "./runner-wake.ts";

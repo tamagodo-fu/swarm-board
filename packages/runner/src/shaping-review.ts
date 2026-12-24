@@ -158,7 +158,7 @@ export function createShapingReview(opts: ShapingReviewOptions) {
       let agents: string | null = null;
       if (seq !== agentSeq) {
         agents = await fileAgentImprovement({
-          store, org: opts.org, project: opts.project ?? REPO_NAME, orgDir: orgDir && dirname(orgDir), now,
+          store, org: opts.org, project: opts.project ?? REPO_NAME, env: opts.env, orgDir: orgDir && dirname(orgDir), now,
         }, []);
         agentSeq = seq;
         if (agents) opts.onAgentTask?.(agents);

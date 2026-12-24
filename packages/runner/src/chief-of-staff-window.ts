@@ -28,14 +28,12 @@ import { SLACK_GUIDE, SLACK_READ_TOOLS, SLACK_SERVER } from "./chief-of-staff-sl
 import { afterActs, applyRoute, notFiled, parseRoute, type Route } from "./chief-of-staff-route.ts";
 import { ACT_TOOLS, actAccess, lookupTools, rootsText, humanTurnBash, unattendedBash, shellSyntax, SLACK_DRAFT_TRUTH, TASK_TITLE_TRUTH } from "./chief-of-staff-tools.ts";
 import { markSaidInWindow } from "./window-said.ts";
+import { CHIEF_OF_STAFF_EFFORT, CHIEF_OF_STAFF_FALLBACK, CHIEF_OF_STAFF_MODEL } from "./chief-of-staff.ts";
 import { CHIEF_OF_STAFF_LIMIT, claudeWorkersHeld, heldUntil, holdModel, resetTime } from "./model-limits.ts";
 import { transcriptPath } from "./run-outputs.ts";
 import { newestTranscriptLines } from "./transcript-lines.ts";
 
 export const CHIEF_OF_STAFF_TAB = "Chief of Staff";
-/** Same models as the Inbox Chief of Staff (chief-of-staff.ts): Fable 5.2, then Opus when Fable is busy or unavailable. */
-const MODEL = "claude-fable-5-2";
-const FALLBACK = "opus";
 /** Lines of the conversation handed to a chat that has seen none yet. */
 const RECENT = 30;
 /** Claude Code caps a hook's additionalContext at 10,000 characters. */
@@ -124,8 +122,9 @@ export function chiefOfStaffChatLaunch(o: { org: Org; orgs?: Org[]; stateDir: st
   const args = [
     "--session-id", sessionId,
     "--name", `${CHIEF_OF_STAFF_TAB} ${o.org.key}`,
-    "--model", MODEL,
-    "--fallback-model", FALLBACK,
+    "--model", CHIEF_OF_STAFF_MODEL,
+    "--effort", CHIEF_OF_STAFF_EFFORT,
+    "--fallback-model", CHIEF_OF_STAFF_FALLBACK,
     "--restricted",
     "--permission-mode", "auto",
     ...(slack ? [] : ["--strict-mcp-config"]),

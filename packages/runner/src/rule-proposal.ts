@@ -3,6 +3,7 @@
 // A group of three or more, from two tasks or more, is a candidate. The candidates are filed as one Triage task
 // and the Chief of Staff says so; nothing becomes a rule before the person goes ahead (`sb rules adopt`).
 // Permissions are not counted: a send, a publish or a delete stays the person's each time.
+import { defaultDelegate } from "@swarm-board/cli";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadRuleProposals, RULE_PROPOSAL_LABEL, candidateLine, saveRuleProposal, type RuleCandidate, type RuleProposal } from "@swarm-board/cli";
@@ -147,7 +148,7 @@ function render(candidates: RuleCandidate[], questions: AskedQuestion[]): string
     .join("\n");
 }
 
-function fileTask(store: Store, orgId: string, id: string, candidates: RuleCandidate[], questions: AskedQuestion[]): Promise<Task> {
+function fileTask(store: Store, orgId: string, id: string, candidates: RuleCandidate[], questions: AskedQuestion[], delegate: string): Promise<Task> {
   const cited = new Set(candidates.flatMap((c) => c.askIds));
   const sources = new Map(questions.filter((q) => cited.has(q.askId)).map((q) => [q.task, q]));
   const list = render(candidates, questions);
@@ -156,7 +157,7 @@ function fileTask(store: Store, orgId: string, id: string, candidates: RuleCandi
     {
       title: `判断ルールの案(${candidates.length} 件): 同じ種類の質問に何度も答えている`,
       state: "Triage",
-      delegate: "claude-code",
+      delegate,
       project: candidates[0]!.project,
       labels: [RULE_PROPOSAL_LABEL],
       attachments: [...sources.values()].map((q) => ({ url: `swarm-board:task/${q.task}`, title: `${q.task} ${q.taskTitle}`, quote: q.question })),
@@ -195,6 +196,7 @@ export interface RuleProposalOptions {
   store: Store;
   /** Org id or key. */
   org: string;
+  env?: Record<string, string | undefined>;
   stateDir: string;
   proposer: RuleProposer;
   now?: () => Date;
@@ -234,7 +236,7 @@ export function createRuleProposals(opts: RuleProposalOptions) {
     if (!candidates.length) return null;
 
     const id = `${today}-${candidates[0]!.askIds[0]!.slice(0, 8)}`;
-    const task = await fileTask(opts.store, org.id, id, candidates, questions);
+    const task = await fileTask(opts.store, org.id, id, candidates, questions, defaultDelegate(opts.env ?? {}, org.key));
     saveRuleProposal(opts.stateDir, { id, org: org.key, createdAt: now().toISOString(), task: task.identifier, status: "open", candidates });
     await opts.store.addOrgMessage(org.id, {
       author: "chief-of-staff",

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { addTaskFile, resumeOrFresh } from "@swarm-board/cli";
@@ -8,8 +8,8 @@ import { lastAgentText } from "../src/run-outputs.ts";
 import { cursorGuard, launchScripts, mkProject, world, type World } from "./support.ts";
 
 const stateDir = (w: World) => `${w.fakes.root}/state`;
-const runnerFor = (w: World) =>
-  createRunner({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath }, stateDir: stateDir(w), now: () => w.clock.now });
+const runnerFor = (w: World, extra: { agentGuide?: string; orgsDir?: string } = {}) =>
+  createRunner({ store: w.store, org: "EX", env: { ...w.fakes.env, SWARM_BOARD_DB: w.dbPath }, stateDir: stateDir(w), now: () => w.clock.now, ...extra });
 const put = (path: string, text: string) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
@@ -22,10 +22,10 @@ const signedIn = (w: World, accountUuid: string) => put(join(w.home, ".claude.js
 const ownedBy = (accountUuid: string) => `${JSON.stringify({ type: "session-owner", accountUuid, organizationUuid: `org-of-${accountUuid}` })}\n`;
 
 /** One run, submitted and sent back with feedback. */
-async function sentBack(w: World, delegate: string) {
+async function sentBack(w: World, delegate: string, extra: Parameters<typeof runnerFor>[1] = {}) {
   const dir = mkProject(w.home, "src", "legal-app");
   const t = await w.todo({ delegate });
-  const runner = runnerFor(w);
+  const runner = runnerFor(w, extra);
   await runner.tick();
   await w.store.comment(t.id, "前からあるコメント");
   const first = (await w.store.getTask(t.id))!.runs[0]!;
@@ -69,6 +69,51 @@ describe("runner: a task that starts again resumes the earlier session", () => {
     expect(runs).toHaveLength(2);
     expect(runs[1]!.sessionId).toBe(first.sessionId);
     expect(runs[1]!.id).not.toBe(first.id);
+  });
+
+  it("names the guide files that changed since its last run, to be read again", async () => {
+    const w = await world();
+    const agentGuide = join(w.fakes.root, "guide", "SKILL.md");
+    const orgsDir = join(w.fakes.root, "orgs");
+    const extra = join(orgsDir, "ex", "skills", "swarm-board-work", "SKILL.md");
+    const instructions = join(orgsDir, "ex", "instructions.md");
+    const writtenAt = (path: string, at: Date) => {
+      put(path, "---\nname: swarm-board-work\n---\n\ntext\n");
+      utimesSync(path, at, at);
+    };
+    const before = new Date(w.clock.now.getTime() - 3_600_000);
+    for (const f of [agentGuide, extra, instructions]) writtenAt(f, before);
+    const { dir, runner, first, sendBack } = await sentBack(w, "claude-code", { agentGuide, orgsDir });
+    claudeSession(w, dir, first.sessionId!);
+    w.clock.advance(60_000);
+    for (const f of [agentGuide, extra]) writtenAt(f, w.clock.now);
+    await sendBack();
+
+    await runner.tick();
+
+    const [resume] = launchScripts(w).at(-1)!.split(" || ");
+    expect(resume).toContain("read them again");
+    expect(resume).toContain(agentGuide);
+    expect(resume).toContain(extra);
+    expect(resume).not.toContain(instructions);
+  });
+
+  it("says the way of working is unchanged when no guide file changed", async () => {
+    const w = await world();
+    const agentGuide = join(w.fakes.root, "guide", "SKILL.md");
+    put(agentGuide, "guide\n");
+    const before = new Date(w.clock.now.getTime() - 3_600_000);
+    utimesSync(agentGuide, before, before);
+    const { dir, runner, first, sendBack } = await sentBack(w, "claude-code", { agentGuide });
+    claudeSession(w, dir, first.sessionId!);
+    await sendBack();
+
+    await runner.tick();
+
+    const [resume] = launchScripts(w).at(-1)!.split(" || ");
+    expect(resume).toContain("claude --resume");
+    expect(resume).toContain("How to work on it is unchanged");
+    expect(resume).not.toContain("read them again");
   });
 
   it("starts a new session when the session file is gone", async () => {

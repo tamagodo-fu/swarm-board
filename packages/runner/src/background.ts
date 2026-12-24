@@ -75,9 +75,9 @@ export function createBackground(opts: BackgroundOptions) {
   const review = opts.shapingReview ? createShapingReview({ ...common, ...opts.shapingReview, onAgentTask: id => log("agent improvement: " + id) }) : null;
   const orders = opts.commentOrders === null ? null : createCommentOrders({ ...common, ...opts.commentOrders });
   const drafts = opts.initiativeDrafts ? createInitiativeDrafts({ ...common, ...opts.initiativeDrafts }) : null;
-  const crux = opts.cruxReview ? createCruxReview({ store: opts.store, org: opts.org, stateDir: opts.stateDir, ...opts.cruxReview }) : null;
+  const crux = opts.cruxReview ? createCruxReview({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, ...opts.cruxReview }) : null;
   const ruleProposals = opts.ruleProposals
-    ? createRuleProposals({ store: opts.store, org: opts.org, stateDir: opts.stateDir, proposer: claudeRuleProposer({ env: opts.env, cwd: join(opts.stateDir, "rule-proposals", "work"), model: opts.ruleProposals.model }) })
+    ? createRuleProposals({ store: opts.store, org: opts.org, env: opts.env, stateDir: opts.stateDir, proposer: claudeRuleProposer({ env: opts.env, cwd: join(opts.stateDir, "rule-proposals", "work"), model: opts.ruleProposals.model }) })
     : null;
   let busy = false;
 

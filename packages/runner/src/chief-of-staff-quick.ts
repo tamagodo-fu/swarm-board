@@ -14,7 +14,8 @@ const QUICK_TIMEOUT_MS = 15_000;
 const RECENT_LINE = 600;
 
 /** The compose box's model names, as claude takes them. "自動" (or none): quick answer first, then the default. */
-const PICKED: Record<string, string | null> = { 自動: null, "Fable 5.2": "claude-fable-5-2", "Opus 5.5": "opus", "Sonnet 5.5": "sonnet" };
+// The 5.5 names are what a page opened before the rename still sends.
+const PICKED: Record<string, string | null> = { 自動: null, "Fable 5.2": "claude-fable-5-2", "Opus 5.6": "opus", "Sonnet 5.6": "sonnet", "Opus 5.5": "opus", "Sonnet 5.5": "sonnet" };
 
 export function pickedModel(name: string | null | undefined): string | null {
   if (!name) return null;

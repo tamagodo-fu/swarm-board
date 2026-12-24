@@ -64,6 +64,19 @@ describe("triage: drafting the definition and judging importance", () => {
     expect(w.fakes.calls("claude").some((c) => c.args.join(" ").includes("already scored"))).toBe(false);
   });
 
+  it("a proposal task left drafting goes back to the person: no model redrafts it, so nobody else would", async () => {
+    const w = await world();
+    const t = await w.store.createTask(w.org.id, { title: "週次の提案", definition: DEF });
+    await w.store.act(t.id, "go", { comment: "直して" });
+    await w.store.updateTask(t.id, { labels: ["learning-review"] });
+
+    await triageFor(w).triage.draft();
+
+    expect((await w.store.getTask(t.id))!).toMatchObject({ drafting: false, definition: DEF, state: { name: "Triage" } });
+    expect(await titles(w)).toEqual(["週次の提案"]);
+    expect(w.fakes.calls("claude")).toEqual([]);
+  });
+
   it("a failed draft becomes an alert, leaves the task drafting, and the next task still gets done", async () => {
     const w = await world();
     const bad = await w.store.createTask(w.org.id, { title: "壊れた返事" });

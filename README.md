@@ -1,6 +1,6 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.6.0-informational.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.7.0-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
@@ -182,13 +182,13 @@ Initiative は、Linear の [Initiatives](https://linear.app/docs/initiatives) �
 
 画面のほか、`sb initiatives` と MCP からも作成・編集できます。他の場所で管理している目標は、`tools.json` の `initiatives.import.command` に「JSON を出力するコマンド」を書くと取り込めます。形は `orgs/example/initiatives.json` を見てください。取り込んだものは読み取り専用で、取り込み元へは何も書きません。
 
-毎週日曜の 18 時(日本時間)に Chief of Staff が、その週(月曜からの)タスクの進み方から、各 Initiative の更新(健康度と本文)を下書きします。時刻は `tools.json` の `initiatives.updates.hour` で変えられます。日曜の夜に Mac が眠っていた時は、月曜のうちに作ります。下書きは Inbox に「今週の weekly report」として 1 件にまとまり、まとめて承認するか、1 つずつ直す・棄却します。承認した更新は毎週積み上がり、Pulse の画面で新しい順に読めます。承認・直し・棄却の結果は、下書きの規則(`agents/judgment/weekly-report.md`)の改善に使います。
+毎週日曜の 18 時(日本時間)に Chief of Staff が、その週(月曜からの)タスクの進み方から、各 Initiative の更新(健康度と本文)を下書きします。時刻は `tools.json` の `initiatives.updates.hour` で変えられ、`initiatives.updates.enabled` を `false` にすると下書きを作りません(目標の達成がチームの成果で決まり、本人のタスクからは健康度を言えない Org 向け)。日曜の夜に Mac が眠っていた時は、月曜のうちに作ります。下書きは Inbox に「今週の weekly report」として 1 件にまとまり、まとめて承認するか、1 つずつ直す・棄却します。承認した更新は毎週積み上がり、Pulse の画面で新しい順に読めます。承認・直し・棄却の結果は、下書きの規則(`agents/judgment/weekly-report.md`)の改善に使います。
 
 ## crux review: 依頼で埋まる週に、目標に効く仕事を差し込む
 
 取り込みが拾うのは、メール・チャット・会議で頼まれた仕事です。誰も頼んでこないが目標に効く仕事は、board に並びません。`cruxReview` を有効にすると、runner が毎週月曜の朝(日本時間)に「今週の crux review」のタスクを Todo で立てます。
 
-agent は Org の `context/crux.md` に書いた「正とするもの」(ビジョンと目標)と事実の場所を読み、Rumelt の言う crux(最も重要で、手を付けられる難所)を 1 つに絞って診断します。どの目標にも効かない仕事は「やめる」候補に挙げ、今週しっかり取り組むタスクを 3 件まで Triage に提案します。日曜の夜に下書きされる Initiative の更新も入力にします。
+agent は Org の `context/crux.md` に書いた「正とするもの」(ビジョンと目標)と事実の場所を読み、Rumelt の言う crux(最も重要で、手を付けられる難所)を 1 つに絞って診断します。どの目標にも効かない仕事は「やめる」候補に挙げ、今週しっかり取り組むタスクを 3 件まで Triage に提案します。レビューでは、組織全体の活動と本人の仕事の履歴(直近 4 週の Done)の現状、方針を保つか直すか、解くべき課題の一覧と今週の crux を示します。Initiative の更新の下書きを止めていても動きます。
 
 KR や Initiative の達成そのものを題や成果にしたタスクは起票しません。タスクは目標を動かす具体的な 1 つの仕事にします。定点の指標(直近 7 日の Done のうち Initiative 付き・run が 2 回以上の割合、In Review の在庫)は `sb crux facts` で数えます。
 
@@ -236,7 +236,7 @@ runner は 1 日 1 回、直近 14 日の質問と答えを読み、「〜の時
 
 ### 判断の規則は事例が変わった時に採点する
 
-Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `chief-of-staff.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。定義と優先度は、Claude Code に「EX-12 の定義を書いて」「優先度を付けて」と頼んで単独でも使えます(skill `swarm-board-define`・`swarm-board-prioritize`)。skill は triage と同じ規則の文を読み、定義は下書きとして書くので、承認するのはあなたです。
+Chief of Staff と triage がどう判断するかは、`agents/judgment/` の規則ファイルに書いてあります。週次の更新の下書き(`weekly-report.md`)の規則も同じ場所にあり、あなたが直して承認した健康度と本文を正解に、同じ手順で直します。Chief of Staff の規則は `chief-of-staff.md` で、発言をどのタスクに振り分けるかと、判断待ちをどの順に並べるかを決めます。triage の規則は、ルーティング・定義の下書き・優先度・Initiative・大きさ・モデルと effort を決めます。モデルは Sonnet か Opus で、explore のタスク(ラベル `kind=explore`)の agent だけは Fable で起こします。定義と優先度は、Claude Code に「EX-12 の定義を書いて」「優先度を付けて」と頼んで単独でも使えます(skill `swarm-board-define`・`swarm-board-prioritize`)。skill は triage と同じ規則の文を読み、定義は下書きとして書くので、承認するのはあなたです。
 
 取り込みで起票するか(`intake.md`)、自動クローズで終わったとみなすか(`auto-close.md`)、decisions の候補に選ぶか(`decisions.md`)の規則も同じ場所にあり、同じ手順で直します。
 
@@ -386,6 +386,8 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `cruxReview` | 毎週月曜の朝、目標に照らした crux review のタスクを立てる。agent が事実で診断し、今週のタスクを Triage に 3 件まで 提案する(下の「crux review」) | `.agents/skills/swarm-board-crux/` |
 | `systemProject` | 判断の規則の改善案、システムへの FB、Chief of Staff に話した swarm-board への要望を起票する project。要望がはっきりしていれば定義の承認を待たずに Todo になり、runner の次の確認で agent が起きる(あいまいなら聞き返すか Triage)。既定はこのリポジトリのフォルダ名。このフォルダが `projectRoots` の下に無いと、そのタスクは起動しない | `packages/runner/src/org-config.ts` |
 | `projects.<project>.worktree` | `true` の project は、runner がタスクごとに git worktree(checkout の隣の `<checkout>.wt/<識別子の小文字>`、ブランチ `wk/<同じ名前>`、`main` から)を作り、agent をそこで起こす。同じタスクの次の起動は同じ worktree を使う。Done になり変更が残っていなければ worktree を外す(ブランチは残る)。`systemProject` は既定で `true`。`true` でない project でも、agent は repo の本体を直すタスクでは `swarm-board-work` の手順で自分で worktree を作るかを判断する(agent が作った worktree は runner が消さない) | `packages/runner/src/worktree.ts` |
+| `runner.agents` | その Org で担当の決まっていないタスクを起動する agent(例 `["codex"]`)。swarm-board が自分で起票するタスク(Chief of Staff の雑務、skill の改善、判断ルールの案、crux review、decisions 候補)は Claude Code が担当し、ここに `claude-code` が無い Org では先頭の agent が担当します。担当を指定したタスクは指定が優先します | `packages/cli/src/default-delegate.ts` |
+| `runner.claudeOnCodexLimit` | `true` にすると、Codex が利用上限の間は、Codex が担当のタスクを Claude Code で起こします。担当は Codex のままで、上限が解けると止めて Codex で起こし直します。Claude も上限の間は待ちます | `packages/runner/src/runner.ts` |
 | `runner.codexOnClaudeLimit` | `true` にすると、Sonnet と Opus の両方が利用上限の間は、通常のタスクを Codex に引き継ぎます。Codex も上限の間は、タスクを Grok に引き継ぎます(Cursor の CLI の Grok モデル。Cursor の guard の hook が無い間は引き継がず待ちます)。Chief of Staff は Grok に切り替えません。Claude Code の上限が解けると Claude Code に戻し、Codex だけが先に解けると Grok を止めて Codex に戻します。Chief of Staff の会話タブは、その会話で上限を検知すると Codex に切り替わります。ChatGPT にログイン済みの Codex CLI が必要です | `packages/runner/src/runner.ts` |
 | `runner.elsewhere` | 別のマシンの runner に回す担当名か project(例 `["claude-code-mac", "my-repo"]`)。そのタスクを runner は起動せず Todo のまま残し、その pane を見張らず、同時実行の枠にも数えない。開始待ちの理由には「別のマシンの runner に回っている」と出る。ブラウザが要るタスクや、手元にしか無い repo のタスクを手元のマシンに回す時に使う | `packages/runner/src/runner.ts` |
 | `runner.localTextModel` | 本文だけで済む短い要約・翻訳・箇条書き・敬語への書き換えを、Pi SDK 経由でインストール済みの Ollama モデルに任せます。省略時は無効です。 | [設定と対象条件](docs/local-text.md) |

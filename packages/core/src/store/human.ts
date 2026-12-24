@@ -3,6 +3,7 @@ import type { Sql } from "../db/sql.ts";
 import { fail } from "../errors.ts";
 import { contentHash, shownHash } from "../hash.ts";
 import { HUMAN_MOVES, STATE_NAMES } from "../states.ts";
+import { FIXED_DEFINITION_LABELS } from "../types.ts";
 import type { ActOptions, Actor, Ask, EventType, HumanAction, StateName, Task } from "../types.ts";
 import { addMs, appendEvent, type Ctx, insert, newId, newTracker, SYSTEM, type Tracker, toJson, update, updateTaskRow, YOU } from "./context.ts";
 import { mustTask } from "./load.ts";
@@ -209,7 +210,10 @@ export function humanApi(ctx: Ctx) {
         if (t.state.name === "Triage") {
           const actor = o.actor ?? YOU;
           // A comment on a go is a question or a correction: the definition is redrafted with it, not started.
-          if (action === "go" && !(c && actor.kind === "human")) return approveDefinition(ctx, tx, t, tr, c, actor);
+          // A fixed definition has nobody to redraft it: go approves it with the comment, reject discards it.
+          const fixed = t.labels.some((l) => FIXED_DEFINITION_LABELS.includes(l));
+          if (action === "go" && !(c && actor.kind === "human" && !fixed)) return approveDefinition(ctx, tx, t, tr, c, actor);
+          if (fixed) return archive(ctx, tx, t, tr, c);
           await updateTaskRow(ctx, tx, t, { drafting: 1 }, tr);
           return { type: action === "go" ? "feedback" : "rejected", body: c };
         }

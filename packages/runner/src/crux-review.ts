@@ -4,7 +4,9 @@
 // most three tasks in Triage. It never files a task whose title or outcome is a goal itself being attained. The procedure is the skill .agents/skills/swarm-board-crux/SKILL.md (label `kind=crux-review`); what counts
 // as the goals and where the facts are is the org's own file, orgs/<key>/context/crux.md. Nothing it proposes runs
 // before the person moves it on in the Inbox, and its diagnosis comes back as the task's output for review.
-// It reads the initiatives' weekly updates drafted on Sunday evening, so it runs after them.
+// It judges how each goal is going from the facts itself (the team's results, not only the person's tasks), so it does
+// not need the initiatives' weekly update drafts.
+import { defaultDelegate } from "@swarm-board/cli";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "@swarm-board/core";
@@ -14,6 +16,8 @@ export const CRUX_LABEL = "kind=crux-review";
 export interface CruxReviewOptions {
   store: Store;
   org: string;
+  /** Where the org's settings are looked up (default delegate). */
+  env?: Record<string, string | undefined>;
   stateDir: string;
   /** Hour (Japan time) on Monday. Default 8. */
   hour?: number;
@@ -37,16 +41,20 @@ function dueMonday(now: Date, hour: number): string | null {
 
 const DEFINITION = {
   outcome:
-    "本人が、Org の目標に照らした今週の診断(最も重要で手を付けられる難所 1 つと、その根拠)と、今週しっかり取り組むタスク 3 件までを読んで、進めるかどうかを決められる。",
+    "本人が、組織全体の活動と自分の仕事の履歴の現状、方針を保つか直すか、解くべき課題の動き(最も重要で手を付けられる難所 1 つと根拠)と、今週しっかり取り組むタスク 3 件までを読んで、進めるかどうかを決められる。",
   acceptance: [
     "agent が確かめる: 手順(kind=crux-review)の 4 段(事実 → 診断 → 削る → 一貫した行動)を踏み、各主張に出典(ファイル・タスク ID・メッセージの日付)がある",
+    "agent が確かめる: 組織全体の活動の現状を、本人のタスクだけでなくチームの成果から目標ごとに書いた。事実が読めない目標は「読めていない」と書いた",
+    "agent が確かめる: 本人の仕事の履歴(直近 4 週の Done)が、どの目標にどれだけ向いていたかを件数で書いた",
+    "agent が確かめる: 方針の確認として、今の仮説ごとに「保つ・直す・捨てる」と根拠を書いた",
+    "agent が確かめる: 課題の一覧を前回から引き継ぎ、課題ごとに状態(新規・進んだ・変わらない・解消)を書いて、今週の crux を 1 つ選んだ",
     "agent が確かめる: Org の目標(context/crux.md が正とするもの)のどれに効くかを、提案するタスクごとに書いた",
     "agent が確かめる: 今週のタスクとして新しく提案するものは Triage に 3 件まで起票し、同じことを扱う未完了のタスクが無いことを tasks list で確かめた。既存のタスクの状態・優先度・定義は変えていない",
     "agent が確かめる: KR や Initiative の達成そのものを題や成果にしたタスクは起票していない(各タスクは、目標を動かす具体的な 1 つの仕事の粒度)。アーカイブされた起票案を、言い換えて出し直していない",
     "agent が確かめる: 前回の crux review が提案したタスクを、本人がどう扱ったか(進めた・棄却・アーカイブ)と、進んだかを最初に書いた",
     "人が判断する: 診断と、今週のタスクの選び方が合っているか",
   ],
-  deliverableForm: "提出の本文に、結論(3 行まで)・診断・今週のタスク(identifier と効く目標)・やめる候補・定点の指標。起票したタスクは Triage に並ぶ",
+  deliverableForm: "提出の本文に、結論(3 行まで)・組織全体の活動・本人の仕事の履歴・方針の確認・課題の一覧・今週のタスク(identifier と効く目標)・やめる候補・定点の指標。起票したタスクは Triage に並ぶ",
 };
 
 export function createCruxReview(opts: CruxReviewOptions) {
@@ -84,7 +92,7 @@ export function createCruxReview(opts: CruxReviewOptions) {
       const task = await store.createTask(org.id, {
         title: `今週の crux review(${monday})`,
         state: "Todo",
-        delegate: "claude-code",
+        delegate: defaultDelegate(opts.env ?? {}, org.key),
         project: opts.project ?? null,
         labels: [CRUX_LABEL],
         description:

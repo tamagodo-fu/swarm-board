@@ -37,6 +37,9 @@ describe(".agents/skills/swarm-board-work: one guide, for every agent kind", () 
   it("tells the agent to settle the level of the question before it works through the examples it was given", () => {
     expect(read()).toMatch(/それらに共通する仕組みや、それを一例として含む大きな選択/);
   });
+  it("tells the agent, asked what the issues are, to answer what decides the proposal before the objections to it", () => {
+    expect(read()).toMatch(/採るかどうかを分ける問い\(効くのか、できるのか\)に先に答え/);
+  });
   it("tells the agent to write only what the reader can follow and needs", () => {
     expect(read()).toMatch(/読み手がその資料だけで分かることを書く/);
   });
@@ -55,6 +58,13 @@ describe(".agents/skills/swarm-board-work: one guide, for every agent kind", () 
   });
   it("tells the agent to write a question or permission request in what changes for the person, not in code names", () => {
     expect(read()).toMatch(/最初の 1〜2 文に、何が変わり、選ぶとどうなるかを/);
+  });
+  it("tells the agent to settle who pays and who approves before it asks to send a request that costs money", () => {
+    expect(read()).toMatch(/誰の予算で払うか、誰がなぜ承認するか、本人が何を指定するか/);
+  });
+  it("tells the agent to run an error or a reported symptom down to its cause before it asks or calls the work finished", () => {
+    expect(read()).toMatch(/原因を突き止めてから、聞くか提出する/);
+    expect(read()).toMatch(/原因まで分からなかった件は「終わった」にせず/);
   });
   it("says that archiving a task nobody holds needs no words of the person", () => {
     expect(read()).toMatch(/誰も持っていないタスクのアーカイブは、本人の言葉が要らない/);

@@ -60,4 +60,37 @@ describe("activity-based feedback", () => {
     ).toBe(0);
     expect(JSON.parse(stdout).activity.groups[0].corrected).toBe(3);
   });
+  it("files at most one review a week, and the group that waited goes first", async () => {
+    const w = await world();
+    const monitor = createFeedbackMonitor({ store: w.store, org: "EX", stateDir: join(w.fakes.root, "state"), now: () => w.clock.now });
+    const correct = async (kind: string, count: number) => {
+      for (let i = 0; i < count; i++) {
+        const t = await w.todo({ labels: ["kind=" + kind] });
+        await w.store.claimTask(t.id, { agent: "local-text" });
+        await w.store.submitForReview(t.id, "local-text", { output: { body: "draft" } });
+        await w.store.act(t.id, "reject", { comment: "fix" });
+      }
+    };
+    const cards = async () =>
+      (await w.store.listTasks(w.org.id, { includeCanceled: true })).filter((t) => t.labels.includes("learning-review"));
+    const tick = async () => {
+      w.clock.advance(600_000);
+      return monitor.tick();
+    };
+
+    await correct("reply", 4);
+    await correct("explore", 3);
+    expect(await tick()).toHaveLength(1);
+    const first = (await cards())[0]!;
+    expect(first.labels).toContain("learning:reply:local-text");
+
+    await w.store.act(first.id, "archive");
+    await correct("reply", 5);
+    w.clock.advance(5 * 86_400_000);
+    expect(await tick()).toEqual([]);
+
+    w.clock.advance(2 * 86_400_000);
+    expect(await tick()).toHaveLength(1);
+    expect((await cards()).filter((t) => t.id !== first.id).map((t) => t.labels[1])).toEqual(["learning:explore:local-text"]);
+  });
 });

@@ -5,6 +5,8 @@ import type { Store, Task, TaskEvent } from "@swarm-board/core";
 import { REPO_NAME } from "./workdir.ts";
 
 const DAY = 86_400_000;
+/** Each review card asks the person for a decision: an org gets one in this long, however many groups qualify. */
+const BETWEEN_REVIEWS = 7 * DAY;
 export const LEARNING_LABEL = "learning-review";
 
 export function outcomes(task: Task, events: TaskEvent[]) {
@@ -57,6 +59,7 @@ export function createFeedbackMonitor(o: {
       const since = new Date(now.getTime() - 14 * DAY).toISOString();
       const tasks = await o.store.listTasks(org.id, { includeCanceled: true });
       const filed: string[] = [];
+      const due: { kind: string; agent: string; key: string; fresh: Sample[]; lastFiled: string }[] = [];
       const groups = new Map<string, Sample[]>();
       for (const task of tasks) {
         if (
@@ -99,6 +102,13 @@ export function createFeedbackMonitor(o: {
         );
         const fresh = failures.filter((f) => f.reviewSeq! > cutoff);
         if (fresh.length < 3) continue;
+        due.push({ kind, agent, key, fresh, lastFiled: previous.map((t) => t.createdAt).sort().at(-1) ?? "" });
+      }
+      const quietAfter = new Date(now.getTime() - BETWEEN_REVIEWS).toISOString();
+      const recent = tasks.some((t) => t.labels.includes(LEARNING_LABEL) && t.createdAt > quietAfter);
+      // The group that has waited longest goes first, so the busiest one does not take every week.
+      due.sort((a, b) => a.lastFiled.localeCompare(b.lastFiled) || b.fresh.length - a.fresh.length);
+      for (const { kind, agent, key, fresh } of recent ? [] : due.slice(0, 1)) {
         const through = Math.max(...fresh.map((f) => f.reviewSeq!));
         const task = await o.store.createTask(
           org.id,

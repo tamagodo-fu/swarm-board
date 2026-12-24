@@ -10,7 +10,7 @@ Inbox の入力欄と Slack の DM に書いた発言は、どちらも Chief of
 
 | tab | 答えるもの | モデル | セッション |
 |---|---|---|---|
-| 開いている | tab の中の対話の Claude Code(`chief-of-staff-window.ts`)。runner が発言を打ち込む | Fable 5.2(使えない時は Opus) | tab を開いた時からずっと同じ。日をまたいで続く |
+| 開いている | tab の中の対話の Claude Code(`chief-of-staff-window.ts`)。runner が発言を打ち込む | Opus 5.6 の effort low(使えない時は Sonnet) | tab を開いた時からずっと同じ。日をまたいで続く |
 | 閉じている | `claude -p`(`chief-of-staff.ts`) | 同上 | その日のセッションを再開する。Inbox の並べ替え(台帳が変わるたびの呼び出し)と共用 |
 
 どちらも、答えられる質問は `route none` で答える決まりです(`chief-of-staff-window.ts` の規則「A question you can answer by looking things up is answered on the spot, not filed as a task」)。タスクを作らずに答えることは、今もできています。遅いのは、答えるまでの道のりです。
@@ -107,7 +107,7 @@ Haiku 5.5 を既定にするのは、速さが Sonnet 5.5 と変わらず、境�
 | 起きたこと | 戻り方 |
 |---|---|
 | 速答が答えたが、本人は作業を頼みたかった | 次の発言で「タスクにして」「やって」と言う。それは頼みごとなので Chief of Staff に届き、速答の答えを含む直近の会話から続ける。ボタンは増やさない |
-| 速答の答えが浅い・違う | 「ちゃんと調べて」と言う。速答はこの言い方の発言を Chief of Staff に回す。入力欄で Fable を選んで送り直してもよい |
+| 速答の答えが浅い・違う | 「ちゃんと調べて」と言う。速答はこの言い方の発言を Chief of Staff に回す。入力欄で Fable を選んで送り直してもよい(Chief of Staff の既定は 2026-12-23 に Opus 5.6 の low へ変えた。以下の Fable の計測はそれより前のもの) |
 | 速答が答えられるのに Chief of Staff に回した | 今と同じ Chief of Staff の答えになり、速答の数秒だけ遅れる。本人がすることは無い |
 | 速答が失敗した(15 秒の時間切れ、モデルの上限) | 黙って Chief of Staff に回す |
 
@@ -137,7 +137,7 @@ Slack の DM でも同じ速答を通します。添え書きは答えの末尾�
 - 速答の答えは Chief of Staff の発言として会話に書き、判断の記録には `route: none` と `quick`(答えたモデル)を残す。
 - 先に Chief of Staff へ回した発言がまだ答えを待っている間は、次の発言も速答を通さない。速答が先に答えると、画面は答えを古い方の発言への答えとして並べてしまうからだ。
 - Inbox の発言は、server が受けた時にその場で速答を呼ぶ(`createChiefOfStaffIntake`)。答えはすぐ会話に入る。回す発言は、選んだモデルと一緒に Chief of Staff の待ち行列に入れ、runner の次の確認で Chief of Staff が答える。
-- 入力欄のモデルの選択は、claude の受け付ける名前に直して渡す(`Fable 5.2` → `claude-fable-5-2` など)。「自動」と、モデルを選ばない Slack の DM は速答を通す。
+- 入力欄のモデルの選択は、claude の受け付ける名前に直して渡す(`Fable 5.2` → `claude-fable-5-2`、`Opus 5.6` → `opus` など)。「自動」と、モデルを選ばない Slack の DM は速答を通す。
 - server と Slack の bot は、発言を受けると runner を起こす印(状態フォルダの `chief-of-staff/wake`)を書く。runner は確認と確認の間の待ちでこの印を見て、すぐ次の確認を始める。Slack の DM の速答と、Chief of Staff に回した発言は、15 秒の待ちを経ずに動く。ただし runner が並べ替えなど別の処理の途中なら、それが終わるまでは待つ。
 - 先に `claude` を起動して待たせておく方式も測ったが、縮むのは 0.5〜1 秒だったので入れていない。速答 1 回のうち、`claude` の起動が約 1.5 秒、モデルの応答が 2.5〜3 秒を占める。台帳の要点を先にプロンプトへ入れて道具の往復を無くす案も、入力が増える分で相殺され、速くならなかった。
 - 速答の答えの後に本人が「ちゃんと調べて」と言った割合は、まだ数えていない。判断の記録の `quick` から数えられる。

@@ -2,13 +2,16 @@
 // there is room; alone (cards, rows) the icon is named for screen readers.
 // Colours: #bec2c8 / #f2c94c / #5e6ad2 are the state colours of Linear's own importer (linear/linear
 // packages/import/src/importIssues.ts); the rest are close picks. Light mode uses darker shades to stay readable.
+// Draft is orange, not Linear's grey: it waits for you to approve a definition.
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
-import { PRIO, type Col } from "./view.ts";
+import { PRIO, STATE_OF, stateLabel, type Col } from "./view.ts";
 
 const styles = stylex.create({
   icon: { flexShrink: 0, verticalAlign: "middle" },
-  define: { color: "light-dark(#6b6f76, #95a2b3)" },
+  define: { color: "light-dark(#d9480f, #ff8a4c)" },
   backlog: { color: "light-dark(#80858f, #bec2c8)" },
   todo: { color: "light-dark(#5f636b, #e2e2e2)" },
   doing: { color: "light-dark(#a67c00, #f2c94c)" },
@@ -17,6 +20,12 @@ const styles = stylex.create({
   archive: { color: "light-dark(#7a8290, #8a94a3)" },
   urgent: { color: "light-dark(#c2600c, #f2994a)" },
   level: { color: "light-dark(#5f636b, #b4b8bf)" },
+});
+
+/** The same colours as fills, for the card's status dot: working is In Progress's yellow, a question to you is Draft's orange. */
+export const dotStyles = stylex.create({
+  working: { backgroundColor: "light-dark(#a67c00, #f2c94c)" },
+  yourTurn: { backgroundColor: "light-dark(#d9480f, #ff8a4c)" },
 });
 
 const ring = <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" />;
@@ -39,6 +48,16 @@ export function StatusIcon({ col }: { col: Col }) {
     <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" data-testid="status-icon" data-state={col} {...stylex.props(styles.icon, styles[col])}>
       {STATUS[col]}
     </svg>
+  );
+}
+
+/** A state as the board names it: its icon, then its word. */
+export function StateLabel({ col }: { col: Col }) {
+  return (
+    <HStack gap={1} vAlign="center" {...({ "data-testid": "state-label" } as object)}>
+      <StatusIcon col={col} />
+      <Text type="supporting">{stateLabel(STATE_OF[col])}</Text>
+    </HStack>
   );
 }
 

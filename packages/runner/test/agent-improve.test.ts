@@ -1,4 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { fileAgentImprovement } from "../src/agent-improve.ts";
 import { createShapingReview, IMPROVE_LABEL } from "../src/index.ts";
 import { claudeResult, PROPOSING, world, type World } from "./support.ts";
 
@@ -22,6 +25,14 @@ async function sentBack(w: World, title: string, feedback: string, labels: strin
 
 const improveTasks = async (w: World) => (await w.store.listTasks(w.org.id, { includeCanceled: true })).filter((t) => t.labels.includes(IMPROVE_LABEL));
 
+/** The env of an org whose tools.json runs only Codex. */
+function codexOnly(w: World) {
+  const dir = join(w.fakes.root, "codex-orgs");
+  mkdirSync(join(dir, "ex"), { recursive: true });
+  writeFileSync(join(dir, "ex", "tools.json"), JSON.stringify({ runner: { agents: ["codex"] } }));
+  return { ...w.fakes.env, SWARM_BOARD_ORGS_DIR: dir };
+}
+
 describe("feedback-driven improvement of the agents' skills and prompts", () => {
   it("files one Todo task quoting what the person said about the agents' work", async () => {
     const w = await world();
@@ -41,6 +52,15 @@ describe("feedback-driven improvement of the agents' skills and prompts", () => 
     expect(task!.description).toContain("後処理を私に残さないで");
     expect(task!.description).toContain(`${w.fakes.root}/orgs/ex/instructions.md`);
     expect(task!.description).toContain(`${w.fakes.root}/orgs/ex/skills/<skill の名前>/SKILL.md`);
+  });
+
+  it("delegates it to Codex in an org that runs only Codex", async () => {
+    const w = await world();
+    await sentBack(w, "集計", "反映まで自分で済ませて");
+    await sentBack(w, "下書き", "後処理を私に残さないで");
+    w.clock.advance(LATER);
+    await fileAgentImprovement({ store: w.store, org: "EX", project: "board-app", orgDir: null, now: () => w.clock.now, env: codexOnly(w) }, []);
+    expect((await improveTasks(w))[0]!.delegate).toBe("codex");
   });
 
   it("leaves out words said before any agent worked, comments on tasks never sent back, and its own tasks", async () => {

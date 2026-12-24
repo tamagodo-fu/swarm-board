@@ -7,7 +7,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import * as stylex from "@stylexjs/stylex";
 import type { MouseEvent, PointerEvent, ReactNode } from "react";
-import { PriorityIcon } from "./icons.tsx";
+import { dotStyles, PriorityIcon } from "./icons.tsx";
 import { StateMenu } from "./state-menu.tsx";
 import { TaskId } from "./org-mark.tsx";
 import { S } from "./store.ts";
@@ -24,9 +24,9 @@ const styles = stylex.create({
 /** The one signal worth a dot on the first line. */
 function Signal({ t }: { t: Task }) {
   const ask = openAsk(t);
-  if (colOf(t) === "doing" && ask) return <StatusDot variant="warning" label={`あなた待ち: ${ask.kind === "permission" ? "許可の依頼" : "質問"}`} tooltip={`あなた待ち: ${ask.kind === "permission" ? "許可の依頼" : "質問"}`} />;
+  if (colOf(t) === "doing" && ask) return <StatusDot variant="warning" xstyle={dotStyles.yourTurn} label={`あなた待ち: ${ask.kind === "permission" ? "許可の依頼" : "質問"}`} tooltip={`あなた待ち: ${ask.kind === "permission" ? "許可の依頼" : "質問"}`} />;
   if (colOf(t) === "doing" && !t.lease) return <StatusDot variant="error" label="確保が切れた" tooltip="確保が切れた(runner が回す)" />;
-  if (colOf(t) === "doing") return <StatusDot variant="success" label="作業中" isPulsing />;
+  if (colOf(t) === "doing") return <StatusDot variant="warning" xstyle={dotStyles.working} label="In Progress" isPulsing />;
   if (t.landing) return <StatusDot variant="accent" label="送信中" tooltip="承認済み。送信中" />;
   return null;
 }

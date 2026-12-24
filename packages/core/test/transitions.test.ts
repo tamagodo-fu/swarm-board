@@ -58,6 +58,23 @@ describe.each(backends)("state transitions ($name)", (b) => {
     expect(ev?.body).toBe("is this a duplicate?");
   });
 
+  it_("go with a comment on a proposal task approves it: its definition is fixed, so nothing redrafts it", async () => {
+    const s = await b.open();
+    const org = await setup(s);
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, labels: ["rule-proposal"] });
+    const after = await s.act(t.id, "go", { comment: "leave out number 2" });
+    expect(after).toMatchObject({ state: { name: "Todo" }, drafting: false });
+    expect((await s.listEvents(t.id)).map((e) => e.body)).toContain("leave out number 2");
+  });
+
+  it_("rejecting a proposal task discards it", async () => {
+    const s = await b.open();
+    const org = await setup(s);
+    const t = await s.createTask(org.id, { title: "x", definition: DEF, labels: ["decisions-proposal"] });
+    const after = await s.act(t.id, "reject", { comment: "not useful" });
+    expect(after).toMatchObject({ state: { name: "Canceled" }, drafting: false });
+  });
+
   it_("archives and restores, with the timestamps of each", async () => {
     const s = await b.open();
     const org = await setup(s);

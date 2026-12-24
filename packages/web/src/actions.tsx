@@ -1,6 +1,6 @@
 // What you can do to a task that waits on you: answer / go with a comment, reject, done, archive, later.
 // Shared by the Inbox's current item and the board's peek.
-import type { Task } from "@swarm-board/core/types";
+import { FIXED_DEFINITION_LABELS, type Task } from "@swarm-board/core/types";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Kbd } from "@astryxdesign/core/Kbd";
@@ -21,7 +21,7 @@ export function goLabel(t: Task, has: boolean): string {
   if (k === "ask" && a?.kind === "permission") return "許可する";
   if (k === "ask") return "答える";
   if (k === "rev") return has ? "修正" : "完了";
-  if (k === "def" && has) return "修正"; // the definition is redrafted with the comment, not started
+  if (k === "def" && has && !t.labels.some((l) => FIXED_DEFINITION_LABELS.includes(l))) return "修正"; // the definition is redrafted with the comment, not started
   return "進める"; // the comment, if any, is kept on the task with the decision
 }
 

@@ -9,6 +9,8 @@ export type Provider = "claude" | "codex";
 export interface ModelChoice {
   provider: Provider;
   model?: string;
+  /** claude only: `--effort` (none: claude's own). */
+  effort?: string;
   /** claude only: `--fallback-model`, used when the model is busy or unavailable (not at a usage limit). */
   fallbackModel?: string;
 }
@@ -68,7 +70,8 @@ export async function callModel(choice: ModelChoice, prompt: string, resume: str
   const model = choice.model ? ["--model", choice.model] : [];
   const fallback = choice.fallbackModel ? ["--fallback-model", choice.fallbackModel] : [];
   const input = Buffer.byteLength(prompt) > MAX_INLINE_PROMPT_BYTES ? prompt : undefined;
-  const args = ["-p", ...session, ...model, ...fallback, "--output-format", "json", ...toolArgs(access), ...(access?.connectors ? [] : ["--strict-mcp-config"]), ...(input === undefined ? ["--", prompt] : [])];
+  const effort = choice.effort ? ["--effort", choice.effort] : [];
+  const args = ["-p", ...session, ...model, ...effort, ...fallback, "--output-format", "json", ...toolArgs(access), ...(access?.connectors ? [] : ["--strict-mcp-config"]), ...(input === undefined ? ["--", prompt] : [])];
   // Without MCP_CONNECTION_NONBLOCKING=false, claude -p starts before the connectors are there.
   const own = access?.connectors ? { ...env, MCP_CONNECTION_NONBLOCKING: "false" } : env;
   return claudeResult(await run("claude", args, own, { cwd, timeoutMs, input }));
