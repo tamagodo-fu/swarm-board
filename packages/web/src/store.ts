@@ -7,7 +7,7 @@ import { draftWeeks, refOf, type DraftWeek } from "./initiative-model.ts";
 import { pushedIn, resumedAt } from "./chat-cards.ts";
 import type { Outgoing } from "./chat-model.ts";
 import { parseRoute, routeUrl, type Route } from "./route.ts";
-import { kindOf, openAsk, type Col } from "./view.ts";
+import { attention, kindOf, openAsk, type Col } from "./view.ts";
 
 export type View = "queue" | "board" | "initiatives" | "pulse";
 export interface LogEntry {
@@ -189,7 +189,18 @@ export const taskById = (id: string) => S.tasks.find((t) => t.id === id);
 export const currentItem = (): InboxItem | undefined => S.inbox[0];
 /** What the keys decide in the Inbox, and the only card that shows them: the one you picked from the list
  * while it waits on you, else the head of the flow; nothing while a weekly report is on screen. */
-export const keyedItem = (): InboxItem | undefined => (shownReport() ? undefined : (S.inbox.find((i) => i.task.id === S.picked) ?? currentItem()));
+export function keyedItem(): InboxItem | undefined {
+  const picked = S.picked ? taskById(S.picked) : undefined;
+  // a picked task an agent has in hand takes no decision, and the keys must not fall through to another card
+  if (shownReport() || (picked && ["work", "land"].includes(attention(picked) ?? ""))) return undefined;
+  return S.inbox.find((i) => i.task.id === S.picked) ?? currentItem();
+}
+/** The tasks of the Inbox's list, from the top: what waits on you, what an agent has in hand, what is being sent. */
+export const listedTasks = (): Task[] => [
+  ...S.inbox.map((i) => i.task),
+  ...S.tasks.filter((t) => attention(t) === "work"),
+  ...S.tasks.filter((t) => attention(t) === "land"),
+];
 /** The weekly report on screen in the Inbox: the one you picked, or the newest once no task waits on you. */
 export function shownReport(): DraftWeek | undefined {
   const weeks = draftWeeks(S.drafts);
@@ -256,10 +267,12 @@ export async function openInitiative(orgId: string, key: string): Promise<void> 
 
 /** A task picked in the Inbox: its card goes to the end of the conversation (once, however often you pick it). */
 export async function showCard(id: string): Promise<void> {
+  // the keys move to it at once: the next press may come before its history has loaded
+  set({ report: null, picked: id });
   await loadEvents(id);
   const at = new Date().toISOString();
   const seq = S.conversation.at(-1)?.seq ?? 0;
-  set({ report: null, picked: id, chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
+  set({ chatFrom: S.chatFrom ?? { seq, at }, log: [...S.log.filter((e) => e.w !== "card" || e.task !== id), { w: "card", h: "", at, seq, task: id }] });
 }
 
 /** Brings the one-at-a-time flow to the end of the conversation (after each decision, or from its button). */

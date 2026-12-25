@@ -9,6 +9,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
+import { draftKey, useDraft } from "./drafts.ts";
 import { FoldedMarkdown } from "./fold.tsx";
 import { UpdateForm } from "./initiative-form.tsx";
 import { draftWeeks, findInitiative, initiativeName, type DraftWeek } from "./initiative-model.ts";
@@ -27,7 +28,8 @@ export function reportTitle(week: string, now = Date.now()): string {
 
 function Draft({ d }: { d: InitiativeUpdate }) {
   const [editing, setEditing] = useState(false);
-  const [comment, setComment] = useState("");
+  // kept in the browser: leaving the report (a row, a shortcut) does not lose it
+  const [comment, setComment] = useDraft(draftKey("reject-reason", d.id));
   const imported = findInitiative(S.initiatives, d.orgId, d.initiativeKey)?.imported;
   return (
     <Card variant="muted" padding={3} {...tid("draft", { "data-initiative": d.initiativeKey })}>

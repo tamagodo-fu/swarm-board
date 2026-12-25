@@ -22,3 +22,4 @@ export { helperPrompt, startHelper, type HelperInput, type HelperStarted, type H
 export { defaultDelegate } from "./default-delegate.ts";
 export { deliveryProblems, sendKinds, sendsOnApprovalFor, type DeliveryConfig, type DeliveryMode } from "./delivery.ts";
 export { waitForWake, wakeRunner } from "./runner-wake.ts";
+export { clearRemoteComment, leaveRemoteComment, listRemoteComments, type RemoteComment } from "./remote-comments.ts";

@@ -2,7 +2,8 @@
 // or on the task open in the board's peek.
 import { useEffect } from "react";
 import { pressMain } from "./actions.tsx";
-import { act, keyedItem, later, S, set, taskById, undo } from "./store.ts";
+import { openView, VIEWS } from "./rail.tsx";
+import { act, keyedItem, later, listedTasks, S, set, showCard, taskById, undo } from "./store.ts";
 import { focusSearch } from "./search.tsx";
 import { kindOf, openAsk, questionOf } from "./view.ts";
 
@@ -14,10 +15,36 @@ function keyTask() {
 
 const isField = (el: HTMLElement) => ["TEXTAREA", "INPUT", "SELECT"].includes(el.tagName) || el.isContentEditable;
 
+/**
+ * ⌥1…⌥4: the places of the side bar. ⌃1…⌃9: the n-th task of the Inbox's list. Read by the physical key, as ⌥
+ * turns a digit into a symbol on a Mac. In a field ⌥ is left to typing that symbol; ⌃ types nothing, so it works.
+ */
+function onDigit(e: KeyboardEvent, el: HTMLElement): boolean {
+  const n = Number(/^Digit([1-9])$/.exec(e.code)?.[1]);
+  if (!n || e.altKey === e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return false;
+  // under a dialog, and while a report's draft is being corrected (that text lives only on screen), nothing moves
+  if (document.querySelector('dialog[open], [data-testid="report"] textarea')) return false;
+  if (e.altKey) {
+    const view = VIEWS[n - 1];
+    if (!view || isField(el)) return false;
+    openView(view);
+  } else {
+    const t = S.view === "queue" ? listedTasks()[n - 1] : undefined;
+    if (!t) return false;
+    // the focus leaves where it was, so that Enter is the main button of the picked task
+    el.blur();
+    document.querySelectorAll('[data-testid="inbox-row"], [data-testid="task-row"]')[n - 1]?.scrollIntoView({ block: "nearest" });
+    void showCard(t.id);
+  }
+  e.preventDefault();
+  return true;
+}
+
 function onKey(e: KeyboardEvent): void {
   const el = e.target as HTMLElement;
   // ⌘F / Ctrl+F: the search box, instead of the browser's find, wherever the cursor is
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") return e.preventDefault(), focusSearch();
+  if (onDigit(e, el)) return;
   // ⌘↵ is Enter under another name here; no other key takes a modifier
   if (isField(el) || e.altKey || ((e.metaKey || e.ctrlKey) && e.key !== "Enter")) return;
   if (e.key === "?") return set({ helpOpen: !S.helpOpen });

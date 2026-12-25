@@ -73,7 +73,11 @@ sb org export ALL ~/all-out --only FX --only GX
 
 `ledgers.json` で `ssh://<host>` にした Org は、移した先の runner が動かします。元のマシンの runner は、その Org のタスクの成果物と起動待ちの列を取ってきて、画面で付けた添付を送ります。送り取りはその Org のタスクのフォルダだけです。ssh の設定は README の「起動する」と同じです。
 
-元のマシンでも一部のタスクを動かしたい時は、その Org の `tools.json` に `runner.only` を書きます。
+元のマシンの画面で書いたコメントは、移した先の runner が、作業中の agent の pane に打ち込みます。「止める」も、移した先の runner が tab を閉じます。どちらも runner の次の確認(既定で 15 秒ごと)で届きます。
+
+移した先の `tools.json` には `"chiefOfStaff": { "elsewhere": true }` を書きます。全 Org の Chief of Staff は元のマシンにあるので、移した先の runner は自分の Chief of Staff の tab を開かず、Inbox も並べません。その Org の Slack の DM にだけ答えます。
+
+元のマシンでも一部のタスクを動かしたい時は、元のマシンの `tools.json` に `runner.only` を、移した先の `tools.json` に同じ名前で `runner.elsewhere` を書きます。
 
 ## 移せる状態を週に 1 回確かめる: `sb org practice`
 

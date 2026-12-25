@@ -219,3 +219,22 @@ describe.each(layouts)("the runner of a board with several orgs: %s", (layout) =
     expect(await said(b, ALL_ORGS)).toEqual(["you: 全部の状況は?", "chief-of-staff: 見ました"]);
   });
 });
+
+describe("the runner of a machine that holds one org for another machine's board (chiefOfStaff.elsewhere)", () => {
+  it("answers the org's own conversation, and opens no chat tab nor orders the Inbox", async () => {
+    const b = await board("a ledger per org");
+    writeFileSync(join(b.stateDir, "ledgers.json"), JSON.stringify({ orgs: { EX: "ledgers/ex.db" } }));
+    b.tools("EX", { chiefOfStaff: { elsewhere: true, arrangeInbox: true } });
+    await b.inFile("EX", (s) => s.addOrgMessage(b.orgs.EX.id, { author: "you", body: "EX の状況は?" }));
+    reply(b, { say: "見ました", order: ["EX-1"] });
+    const once = () => promisify(execFile)(process.execPath, [RUNNER, "--once"], { env: b.env });
+
+    await once();
+    await once();
+
+    expect(await said(b, "EX")).toEqual(["you: EX の状況は?", "chief-of-staff: 見ました"]);
+    expect(b.fakes.herdr().tabs.map((t) => t.label)).not.toContain("Chief of Staff");
+    expect(b.fakes.calls("claude")).toHaveLength(2); // the quick answer, then the Chief of Staff: no look of its own
+    expect(readChiefOfStaffOrder(b.stateDir, "EX")?.arranged).not.toBe(true);
+  });
+});

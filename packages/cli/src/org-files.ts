@@ -262,6 +262,9 @@ export async function importOrg(env: Env, dir: string): Promise<OrgExport> {
     for (const p of made) rmSync(p, { recursive: true, force: true });
     throw e;
   }
+  // The other machine of a ledger over ssh fetches from these at once (runner/src/remote-files.ts): one that is missing
+  // stops the exchange.
+  for (const dir of ["artifacts", "files", "queue"]) mkdirSync(join(stateDir, dir), { recursive: true });
   return { ...m, warnings: [...m.warnings, ...commandsOf(readTools(join(source, "config")))] };
 }
 

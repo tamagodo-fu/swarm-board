@@ -213,6 +213,16 @@ describe("sb org export", () => {
 });
 
 describe("sb org import", () => {
+  it("leaves the folders the machine beside it exchanges files with, for an org that has no files yet", async () => {
+    const from = place();
+    mkdirSync(from.stateDir, { recursive: true });
+    await (await opened(from.env)).createOrg({ key: "EX", name: "Example" });
+    await from.ok(["org", "export", "EX", from.dir("out")]);
+    const to = place();
+    await to.ok(["org", "import", from.dir("out")]);
+    expect(["artifacts", "files", "queue"].filter((d) => !existsSync(join(to.stateDir, d)))).toEqual([]);
+  });
+
   it("brings the org up on another machine with the same counts, states, attachments and artifacts", async () => {
     const from = await exported();
     const to = place();

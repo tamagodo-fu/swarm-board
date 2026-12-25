@@ -9,6 +9,9 @@ import { connect } from "./live.ts";
 import { isAll, ownOrgs, S, set, switchOrg, type View } from "./store.ts";
 
 export const VIEW_NAME: Record<View, string> = { queue: "Inbox", board: "Board", initiatives: "Initiatives", pulse: "Pulse" };
+/** The places of the side bar, from the top: ⌥1, ⌥2, … open them in this order. */
+export const VIEWS: View[] = ["queue", "board", "initiatives", "pulse"];
+export const openView = (v: View): void => set({ view: v, initiative: null });
 const ICON = { queue: InboxIcon, board: ViewColumnsIcon, initiatives: FlagIcon, pulse: SignalIcon };
 
 function OrgSwitch() {
@@ -37,7 +40,7 @@ export function Rail() {
       label={VIEW_NAME[v]}
       icon={ICON[v]}
       isSelected={S.view === v}
-      onClick={() => set({ view: v, initiative: null })}
+      onClick={() => openView(v)}
       endContent={v === "queue" && S.org!.waiting ? <Badge label={S.org!.waiting} /> : undefined}
       {...({ "data-testid": `nav-${v}` } as object)}
     />
@@ -47,7 +50,7 @@ export function Rail() {
       topContent={<OrgSwitch />}
     >
       <SideNavSection title="Menu" isHeaderHidden>
-        {(["queue", "board", "initiatives", "pulse"] as View[]).map(item)}
+        {VIEWS.map(item)}
       </SideNavSection>
     </SideNav>
   );

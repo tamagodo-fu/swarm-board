@@ -213,7 +213,9 @@ sudo systemctl enable --now swarm-board-herdr swarm-board-server swarm-board-run
 
 手元の agent の pane では、guard が台帳のホストへの ssh・scp・rsync・git などを断る。ただし guard は 1 行ずつ照らす多重防御の 1 段で、スクリプトのファイルを書いて動かす形は通る。固くするなら、台帳の接続にだけ使う ssh の鍵を作り、台帳のマシンの `authorized_keys` でその鍵に `command=` を付けて `sb ledger-serve` と成果物の rsync だけを許す。本人がマシンの管理に使う鍵は、agent が読めない場所に置く。
 
-本人が入力欄や Chief of Staff で別のマシンのタスクに話しかけると、言葉はタスクの経緯に残るが、そのマシンの pane には届かない(止めるも効かない)。急ぐ時は、そのマシンの herdr の pane で直接伝える。
+手元の画面や Chief of Staff で、台帳のマシンで動くタスクに話しかけると、言葉は経緯に残り、そのマシンの runner が次の確認で pane に打ち込む。「止める」も、そのマシンの runner が tab を閉じる。逆向き(台帳のマシンの画面や Slack の DM から、手元のマシンの runner に回したタスクへ)は pane に届かず、経緯にだけ残る。
+
+全 Org の Chief of Staff を手元に残し、1 つの Org だけを台帳のマシンに置いた時は、そのマシンの `tools.json` に `"chiefOfStaff": { "elsewhere": true }` を書く。書かないと、そのマシンの runner も自分の Chief of Staff の tab を開き、Inbox を並べる。
 
 ## 7. 使う人だけ: 機能を足す
 

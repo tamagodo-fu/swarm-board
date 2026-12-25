@@ -10,6 +10,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ALL_ORGS, connectStore, joinLedgers, openPostgresStore, openSqliteStore, SwarmBoardError, type LedgerShelf, type Link, type Store } from "@swarm-board/core";
+import { unassignedArchiveNeedsWordsFor } from "./agent-archive.ts";
 import { sendsOnApprovalFor } from "./delivery.ts";
 import { isSsh, ownLedgerPath, readLedgerTable, tablePath, tableReader, touchLedger, updateLedgerTable, type LedgerTable } from "./ledger-table.ts";
 
@@ -125,11 +126,11 @@ function shelfOf(env: Env, ledger: Ledger): LedgerShelf {
 
 async function openLedger(env: Env, ledger: Ledger): Promise<Store> {
   if (ledger.kind === "ssh") return connectStore(() => sshLink(ledger), { where: ledger.host });
-  const sendsOnApproval = sendsOnApprovalFor(env);
-  if (ledger.kind === "postgres") return openPostgresStore(ledger.url, { sendsOnApproval, ...(ledger.schema ? { schema: ledger.schema } : {}) });
+  const settings = { sendsOnApproval: sendsOnApprovalFor(env), unassignedArchiveNeedsWords: unassignedArchiveNeedsWordsFor(env) };
+  if (ledger.kind === "postgres") return openPostgresStore(ledger.url, { ...settings, ...(ledger.schema ? { schema: ledger.schema } : {}) });
   // An existing file is not opened here: closing another descriptor would drop this process's SQLite locks.
   if (ledger.path !== ":memory:") touchLedger(ledger.path);
-  return openSqliteStore(ledger.path, { sendsOnApproval });
+  return openSqliteStore(ledger.path, settings);
 }
 
 /** ssh that never prompts (a hook cannot answer), notices a dead link, and shares one connection between calls. */

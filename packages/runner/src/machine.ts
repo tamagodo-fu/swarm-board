@@ -14,8 +14,21 @@ export interface Machine {
   only?: readonly string[];
 }
 
-export const ELSEWHERE_NOTICE =
+const ELSEWHERE_NOTICE =
   "この agent は別のマシンで動いているので、pane には届けていません。タスクの経緯には残っています。急ぐ時は、そのマシンの herdr の pane で直接伝えてください";
+
+/** For an org whose ledger is on the other machine: the runner there takes what is written in it to the pane. */
+const PASSED_ON = {
+  say: "この agent は別のマシンで動いています。そのマシンの runner が、まもなく pane に届けます",
+  stop: "止めました。この agent は別のマシンで動いているので、そのマシンの runner が、まもなく tab を閉じます",
+};
+
+/** What the person is told of words or a stop for a task that runs on another machine. */
+export function elsewhereNotice(env: Env, task: Pick<Task, "identifier">, kind: "say" | "stop"): string {
+  return ledgerOf(env, orgKeyOf(task))?.kind === "ssh" ? PASSED_ON[kind] : ELSEWHERE_NOTICE;
+}
+
+const orgKeyOf = (task: Pick<Task, "identifier">) => task.identifier.slice(0, task.identifier.lastIndexOf("-"));
 
 export function runsHere(task: Pick<Task, "delegate" | "project">, m: Machine): boolean {
   const names = [task.delegate, task.project].filter((n): n is string => !!n);
@@ -30,7 +43,7 @@ export function paneHere(task: Task, m: Machine): string | null {
 /** What this machine runs of the task's org, from the org's tools.json. An org whose ledger is on another machine is run
  * over there: here, only what `runner.only` names. */
 export function machineOf(env: Env, task: Pick<Task, "identifier">): Machine {
-  const key = task.identifier.slice(0, task.identifier.lastIndexOf("-"));
+  const key = orgKeyOf(task);
   const { elsewhere, only } = runnerConfig(env, key);
   return { elsewhere, ...(ledgerOf(env, key)?.kind === "ssh" ? { only: only ?? [] } : {}) };
 }

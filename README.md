@@ -1,6 +1,6 @@
 # swarm-board
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.7.0-informational.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-0.7.1-informational.svg)](CHANGELOG.md)
 
 **Claude Code や Codex を何十体並べても、人が見る場所は Inbox の 1 つで済みます。** swarm-board は、手元の Mac で動く agent 用の DB と Inbox です。agent は判断が要る時だけ Inbox に来ます。あなたの答え方は記録され、次から同じことを聞かずに済む規則に育ちます。
 
@@ -169,6 +169,8 @@ agent が自分の依頼を自分で承認できないように、guard は pane
 `tools.json` の `"chiefOfStaff": { "arrangeInbox": true }` を足すと(試験的な機能。runner の再起動が要ります)、画面と Slack の DM は Chief of Staff の順番で出します。Chief of Staff は、どこで流れが詰まっているか(agent の空き、Todo の数、待っている種類ごとの件数)、期限、タスク同士の関連を見て並べます。並べ方は `agents/judgment/chief-of-staff.md`(Org の上書きは `orgs/<key>/judgment/`)の文で変えられ、直すと次の runner の確認から並べ直します。いま見ているカードは先頭のままです。Chief of Staff が答えられない時は、基本の順番に戻ります。`sb inbox next` は常に基本の順番です。
 
 Chief of Staff(Slack の DM と Inbox のチャット)も、本人の発言が頼んだ時は、定義の承認、レビューの承認と差し戻し、完了、アーカイブ、後回し、agent の質問への回答まで行います(許可・送信・削除は本人だけです)。簡単な質問には、Chief of Staff より先に軽いモデル(Haiku 5.5)が台帳を読むだけで数秒で答えます(速答。[案と計測](docs/quick-answer-routing.md))。頼みごとや判断を求める発言、ファイル付きの発言、入力欄でモデルを選んだ発言は Chief of Staff が答えます。Chief of Staff は Claude Code でだけ動きます。Codex は実行できるコマンドを絞れないため、`tools.json` の `chiefOfStaff` に `codex` を指定しても claude が答えます。本人の名前での書き込みは、本人の発言の言葉を引用できる時だけ通り、Chief of Staff が自分の判断で決めることはありません。引用なしで書けるのはタスクへのコメントだけで、Chief of Staff の名前で残り、本人の指示としては扱われません。発言にタスクの番号が無くても、直前に話していたタスクや成果物、タイトルの言い回しで 1 件に決まる時は、Chief of Staff がそのタスクを操作し、番号の指定が無かったことをタスクのコメントに残します。決まらない時だけ聞き返します。引用した発言が別のタスクの番号だけを含む操作は通りません。runner が行える移動は、図のルートのままです。
+
+agent は、誰も作業していないタスクを、本人の言葉なしでアーカイブできます。担当の無いタスクに自分の仕事を置いている場合は、Org の `tools.json` に `"agentArchive": { "unassignedNeedsWords": true }` を足すと、担当の無いタスクのアーカイブに本人の言葉の引用が要るようになります(下の表)。
 
 ### 担当の agent も状態を動かす
 
@@ -380,6 +382,7 @@ Web UI でタスクを作るか、`sb tasks create` で起票します。根拠(
 | `shapingReview.enabled` | `true` で5分間隔の確認を有効にします。判断事例が変わると Org ごとに24時間に1回まで採点します。条件を満たす指摘があれば、採点とは独立して agent の改善タスクを立てます。 | [判断の規則と agent の改善](docs/learning-loop.md) |
 | `intake.person` | 本人の名前・メール・別名。取り込みと Slack の返信の判定で、本人を見分けるのに使う | 同上 |
 | `delivery.afterApproval`・`delivery.byKind` | 承認の後に agent が送る(`send`)か、送らずに Done にして本人が送る(`draft`)か。`byKind` は送り先の種類ごとの上書きで、種類は `slack-internal`・`slack-external`・`email-internal`・`email-external`・`github`・`other`(agent が `sb submit --send-kind` で付けます。省くと `other`)。送る中身と送り先に `internalDomains` の外のメールアドレスや Slack Connect のチャンネル ID があれば社外にも数え、チャンネル ID の無い `slack-internal` も社外に数えます。数えた種類がすべて `send` の時だけ送ります。`delivery` が無ければ `send`、`sb init` で作る Org は `draft`、読めない値は `draft` | `packages/cli/src/delivery.ts` |
+| `agentArchive.unassignedNeedsWords` | `true` にすると、agent は担当の無いタスクを、そのタスクに残る本人の言葉を `--said` に引いた時だけアーカイブできます。引けるのは、本人がそのタスクを最後に動かした時より後の言葉です。担当のあるタスクと、本人の操作は変わりません。agent が取得した Todo は担当が付くので、対象は本人が置いた On Hold と Draft、まだ誰も取っていないタスクです。agent の誤った片付けを防ぐ設定で、環境変数を書き換える agent までは防ぎません。省くか `false` なら、誰も作業していないタスクは言葉なしでアーカイブできます。`tools.json` やこの設定が読めない形の時は、言葉を求めます。台帳を開くマシンの `tools.json` を読みます | `packages/cli/src/agent-archive.ts` |
 | `slack.autoSend`・`slack.prefix` | agent が社内の Slack に許可なしで送れるようにする(省くと送信のたびに許可を取る)。送る時は `prefix` の文を文頭に付ける(既定「AIアシスタントによる代理の連絡です」) | `packages/runner/src/org-config.ts` |
 | `initiatives.import` | `command` が出力する JSON を Initiative として取り込む(起動時と 1 時間ごと) | `orgs/example/` |
 | `initiatives.updates` | 週次の更新の下書き(既定で有効。`enabled: false` で止める) | `packages/runner/src/org-config.ts` |

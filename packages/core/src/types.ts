@@ -692,6 +692,8 @@ export interface StoreOptions {
   effectExecutor?: boolean;
   /** Whether approving `output` (it has a `send`) lets an agent send it, for the org of this key. Default: it does. */
   sendsOnApproval?: (orgKey: string, output: Output) => boolean;
+  /** Whether archiving an unassigned task takes an agent the person's words, for the org of this key. Default: it does not. */
+  unassignedArchiveNeedsWords?: (orgKey: string) => boolean;
   /** Postgres only: schema to use (created if missing). */
   schema?: string;
   /** Override the migrations folder (default: <repo>/migrations). */

@@ -1,7 +1,7 @@
 // An agent moves the task it works on by itself. Where the move would stand for the person's decision, it has to
 // quote what the person said on the task.
 import { describe, expect, it } from "vitest";
-import type { StateName, Store } from "../src/types.ts";
+import type { StateName, Store, StoreOptions } from "../src/types.ts";
 import { backends } from "./support/backends.ts";
 
 const DEF = { outcome: "an updated list is shared", acceptance: ["matches the chart"], deliverableForm: "1 reply" };
@@ -10,8 +10,8 @@ const YOU = { kind: "human", name: "you" } as const;
 describe.each(backends)("moves by the agent holding the task ($name)", (b) => {
   const it_ = b.skip ? it.skip : it;
 
-  async function working() {
-    const s = await b.open();
+  async function working(opts: StoreOptions = {}) {
+    const s = await b.open(opts);
     const org = await s.createOrg({ key: "EX", name: "Example" });
     const t = await s.createTask(org.id, { title: "x", definition: DEF, state: "Todo" });
     const { run } = await s.claimTask(t.id, { agent: "codex", herdrPane: "p1" });
@@ -94,6 +94,28 @@ describe.each(backends)("moves by the agent holding the task ($name)", (b) => {
     await expect(move(s, id, to, run, { said: "完" })).rejects.toMatchObject({ code: "validation" });
     expect((await move(s, id, to, run, { said: "完了にして" })).state.name).toBe(to);
     expect((await s.listEvents(id)).at(-1)!.data).toMatchObject({ said: "完了にして" });
+  });
+
+  it_("keeps an unassigned task for the person's words when the org asks for that", async () => {
+    const s = await b.open({ unassignedArchiveNeedsWords: (key) => key === "EX" });
+    const org = await s.createOrg({ key: "EX", name: "Example" });
+    const t = await s.createTask(org.id, { title: "mine", state: "Backlog" });
+    const archive = (said?: string) => s.agentMove(t.id, "Canceled", { agent: "codex", reason: "tidying up", said });
+    await expect(archive()).rejects.toMatchObject({ code: "validation" });
+    expect((await s.getTask(t.id))!.state.name).toBe("Backlog");
+    // Words from before the person last moved the task were about something else.
+    await s.comment(t.id, "これは片付けて", YOU);
+    await s.move(t.id, "Triage");
+    await s.move(t.id, "Backlog");
+    await expect(archive("片付けて")).rejects.toMatchObject({ code: "validation" });
+    await s.comment(t.id, "もう要らないから片付けて", YOU);
+    expect((await archive("片付けて")).state.name).toBe("Canceled");
+  });
+
+  it_("still archives an assigned task without words when the org keeps unassigned ones", async () => {
+    const { s, id, run } = await working({ unassignedArchiveNeedsWords: () => true });
+    await move(s, id, "Backlog", run);
+    expect((await move(s, id, "Canceled", run)).state.name).toBe("Canceled");
   });
 
   it_("archives a task nobody holds, without the person's words, but not one another run holds", async () => {

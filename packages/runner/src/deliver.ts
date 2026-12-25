@@ -6,7 +6,7 @@ import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { SEND_REVOKED_NOTICE } from "./prompt.ts";
 import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
-import { ELSEWHERE_NOTICE, machineOf, paneHere, runsHere } from "./machine.ts";
+import { elsewhereNotice, machineOf, paneHere, runsHere } from "./machine.ts";
 
 export type MessageTo = { kind: "chief-of-staff" } | { kind: "task"; task: string };
 export interface Message {
@@ -78,7 +78,7 @@ export function createDelivery(opts: DeliveryOptions) {
     const said = await store.comment(task.id, msg.text, HUMAN);
     const pane = await toAgent(task, said.data.revokedSend ? `${msg.text}\n${SEND_REVOKED_NOTICE}` : msg.text);
     if (pane) return { delivered: "pane", task: task.identifier, pane };
-    return runsHere(task, machineOf(opts.env, task)) ? { delivered: "ledger", task: task.identifier } : { delivered: "ledger", task: task.identifier, notice: ELSEWHERE_NOTICE };
+    return runsHere(task, machineOf(opts.env, task)) ? { delivered: "ledger", task: task.identifier } : { delivered: "ledger", task: task.identifier, notice: elsewhereNotice(opts.env, task, "say") };
   }
 
   return { send, chiefOfStaff };

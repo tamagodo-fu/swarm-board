@@ -117,8 +117,13 @@ export function agentMoveApi(ctx: Ctx) {
         const waits = o.resumeOn !== undefined || o.resumeAfter !== undefined;
         // The one thing an agent may do to a task it never held: the day of an On Hold one nobody holds, on the person's words.
         const onlyDay = from === "Backlog" && to === "Backlog" && waits && !t.lease && !!said;
-        // Archiving is the one move any agent may make without the person's words, on a task nobody holds.
+        // Archiving is the one move any agent may make, on a task nobody holds: without the person's words, unless the
+        // org keeps its unassigned tasks (the person's own) for them.
         const archivesFree = to === "Canceled" && from !== "Done" && !t.lease;
+        const orgKey = t.identifier.slice(0, t.identifier.lastIndexOf("-"));
+        if (archivesFree && !t.delegate && ctx.opts.unassignedArchiveNeedsWords(orgKey) && !(said && (await saidSinceTheirMove(tx, t.id, said)))) {
+          fail("validation", `${t.identifier} is assigned to no one: archiving it is the person's to decide: pass their words (said), said since they last moved it`);
+        }
         const run = onlyDay || archivesFree ? null : await callersRun(tx, t, o.agent, o.run ?? {}, !!said);
         if (onlyDay) {
           if (!(await saidSinceTheirMove(tx, t.id, said))) fail("validation", `the person said "${said}" before they last moved ${t.identifier} or its day`);

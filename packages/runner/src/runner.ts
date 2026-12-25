@@ -10,6 +10,7 @@ import type { Person } from "./intake-sources.ts";
 import { createHerdr, type Herdr, type HerdrPlace } from "./herdr.ts";
 import { writeClaudeSettings } from "./hooks-settings.ts";
 import { relayLateAnswers } from "./late-answers.ts";
+import { relayRemoteComments } from "./remote-comments.ts";
 import { claudeWorkersHeld, heldUntil } from "./model-limits.ts";
 import { EXPLORE_LABEL } from "./triage.ts";
 import { choosePaneModel, launchedLine, DEFAULT_EFFORT, EFFORT_LINE, MODEL_LINE, type PaneModel, type PaneModelChoice } from "./pane-model.ts";
@@ -184,7 +185,7 @@ function localHistory(task: Task, events: TaskEvent[], work: LocalWork): boolean
   });
 }
 
-const PASSED_ENV = ["SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_ONLY_ORG"] as const;
+const PASSED_ENV = ["SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_PG_SCHEMA", "SWARM_BOARD_ONLY_ORG", "SWARM_BOARD_ORGS_DIR"] as const;
 
 const SB_BIN = fileURLToPath(new URL("../../cli/src/bin.ts", import.meta.url));
 
@@ -625,7 +626,7 @@ export function createRunner(opts: RunnerOptions) {
     if (watched.stalled.length) alert(stalledAlert(watched.stalled));
     report.expired = (await store.expireLeases(org.id)).map((t) => t.identifier);
     report.resumed = (await store.resumeDue(org.id)).map((t) => t.identifier);
-    report.relayed = await relayLateAnswers(store, herdr, opts.stateDir, org.id);
+    report.relayed = [...(await relayLateAnswers(store, herdr, opts.stateDir, org.id)), ...(await relayRemoteComments(store, herdr, opts.stateDir, org.id, mine))];
     await recordFallbacks(store, opts.stateDir);
     report.talk = await paneTalk.tick(org.id).catch((err: unknown) => {
       alert(`could not copy what was said in panes: ${err instanceof Error ? err.message : String(err)}`);

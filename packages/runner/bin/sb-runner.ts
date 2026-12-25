@@ -207,6 +207,8 @@ async function main() {
     // The runner of another machine than the ledger's: only the tasks it is named for. The org-wide work (intake,
     // the Chief of Staff, the judgement loops) is the main runner's, or it would run twice.
     const satellite = !!cfg.runner?.only?.length;
+    // Beside the one over every org, here or on the machine whose board this org is on.
+    const besideChief = !!everyOrg || cfg.chiefOfStaff?.elsewhere === true;
     const link = remote && { host: remote.host, stateDir, remoteStateDir: env.SWARM_BOARD_REMOTE_STATE_DIR, run: (bin: string, args: string[]) => run(bin, args, env, { timeoutMs: 120_000 }), onAlert: (m: string) => log(`[${key}] ALERT ${m}`) };
     // A table: this machine has other orgs' files too, and only this org's may go there.
     const files = !link ? null : table ? createOrgFiles({ ...link, key, runsHere: satellite, tasks: () => taskIds(key), others: async () => (await Promise.all(Object.keys(tableOf(env)?.orgs ?? table.orgs).filter((k) => k !== key).map(taskIds))).flat() }) : createRemoteFiles(link);
@@ -255,7 +257,7 @@ async function main() {
         idleMs: cfg.runner?.idleMinutes ? cfg.runner.idleMinutes * 60_000 : undefined,
         afterNudgeMs: cfg.runner?.afterNudgeMinutes ? cfg.runner.afterNudgeMinutes * 60_000 : undefined,
       },
-      chiefOfStaffTab: !satellite && !everyOrg,
+      chiefOfStaffTab: !satellite && !besideChief,
       onAlert: (m) => log(`[${key}] ALERT ${m}`),
     });
     const tickRunner = async () => {
@@ -270,7 +272,7 @@ async function main() {
         await tickRunner();
       };
     }
-    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, ...chiefOfStaffOf(cfg), ...(everyOrg ? { ownOnly: true, arrangeInbox: false } : {}), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
+    const { chiefOfStaff } = createDelivery({ store, org: key, env, stateDir, ...chiefOfStaffOf(cfg), ...(besideChief ? { ownOnly: true, arrangeInbox: false } : {}), projectRoots: cfg.projectRoots, codexOnClaudeLimit: cfg.runner?.codexOnClaudeLimit === true });
     const decisions = createDecisionLoop({
       store,
       org: key,
@@ -307,7 +309,7 @@ async function main() {
       const r = await tickRunner();
       if (!r.stopped) {
         if (!values.once) background.kick();
-        tell(key, everyOrg ? await chiefOfStaff.catchUp() : [await chiefOfStaff.onLedgerChange()]);
+        tell(key, besideChief ? await chiefOfStaff.catchUp() : [await chiefOfStaff.onLedgerChange()]);
       }
       if (decisionLoopOn) await decisions.tick();
     };

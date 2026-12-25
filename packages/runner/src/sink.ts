@@ -6,7 +6,7 @@ import { ASK_NOTICE, answerOpenAsk } from "./ask-answer.ts";
 import type { Env } from "./exec.ts";
 import { createHerdr, type Herdr } from "./herdr.ts";
 import { createChiefOfStaff, type ChiefOfStaffOptions } from "./chief-of-staff.ts";
-import { ELSEWHERE_NOTICE, machineOf, runsHere } from "./machine.ts";
+import { elsewhereNotice, machineOf, runsHere } from "./machine.ts";
 
 export type MessageTarget =
   | { kind: "chief-of-staff" }
@@ -95,7 +95,7 @@ export function createMessageSink(opts: SinkOptions) {
       }
       const task = await orgTask(m.orgId, m.to.taskId);
       const elsewhere = !here(task);
-      if (elsewhere && m.kind === "stop") return { delivered: "ledger", notice: ELSEWHERE_NOTICE };
+      if (elsewhere && m.kind === "stop") return { delivered: "ledger", notice: elsewhereNotice(opts.env, task, "stop") };
       if (m.kind === "stop") {
         const pane = latestPane(task, false);
         if (pane) await herdr.sendKeys(pane, "esc");
@@ -103,7 +103,7 @@ export function createMessageSink(opts: SinkOptions) {
       }
       // The server has already written the message to the task history.
       if (await answerOpenAsk(store, task, m.body)) return { delivered: "ask", notice: ASK_NOTICE };
-      if (elsewhere) return { delivered: "ledger", notice: ELSEWHERE_NOTICE };
+      if (elsewhere) return { delivered: "ledger", notice: elsewhereNotice(opts.env, task, "say") };
       const pane = latestPane(task, true);
       if (pane) await herdr.prompt(pane, m.body);
       return { delivered: pane ? "pane" : "ledger" };

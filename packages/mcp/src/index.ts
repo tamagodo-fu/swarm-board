@@ -20,7 +20,7 @@ const state = z.enum(STATE_NAMES as [string, ...string[]]);
 type Handler<A> = (args: A) => Promise<unknown>;
 
 export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
-  const server = new McpServer({ name: "swarm-board", version: "0.7.0" });
+  const server = new McpServer({ name: "swarm-board", version: "0.7.1" });
   const claimed = new Map<string, string>();
   const ctx = (o?: string): ops.OpsContext => ({ store, org: o ?? env.SWARM_BOARD_ORG, run: env.SWARM_BOARD_RUN, task: env.SWARM_BOARD_TASK, pane: env.HERDR_PANE_ID, claimed });
   const who = (a?: string) => ops.agentName(a ?? env.SWARM_BOARD_AGENT);
@@ -115,7 +115,7 @@ export function createServer({ store, env, pollMs }: ServerOptions): McpServer {
   );
   tool(
     "tasks_state",
-    "Move the task you work on: Backlog (shown On Hold), Triage (Draft), Todo, In Progress, In Review on your own. Done, reopening or leaving Draft only with `said`; Canceled (Archived) needs no words on a task nobody holds. Moving out of In Progress ends your run.",
+    "Move the task you work on: Backlog (shown On Hold), Triage (Draft), Todo, In Progress, In Review on your own. Done, reopening or leaving Draft only with `said`; Canceled (Archived) needs no words on a task nobody holds (an org may still ask for them on an unassigned one). Moving out of In Progress ends your run.",
     {
       task,
       agent,

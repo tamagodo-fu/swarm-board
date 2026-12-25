@@ -47,8 +47,9 @@ export interface OrgConfig {
     localReplyDrafts?: boolean;
     localBrowserUrls?: string[];
   };
-  /** The Chief of Staff's model. `arrangeInbox: true`: the screen and the Slack DM show what waits on you in its order. Off by default. */
-  chiefOfStaff?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback" | "arrangeInbox">;
+  /** The Chief of Staff's model. `arrangeInbox: true`: the screen and the Slack DM show what waits on you in its order. Off by default.
+   * `elsewhere: true`: the board with the Chief of Staff is on another machine; this one's runner only answers the org's Slack DM. */
+  chiefOfStaff?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback" | "arrangeInbox"> & { elsewhere?: boolean };
   /** The old name of `chiefOfStaff` (its model only), still read; `chiefOfStaff` wins where both say. */
   secretary?: Pick<ChiefOfStaffOptions, "provider" | "model" | "fallback">;
   triage?: { model?: string; perTick?: number };

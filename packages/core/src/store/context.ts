@@ -23,6 +23,7 @@ export function makeCtx(db: Db, o: StoreOptions = {}): Ctx {
       undoDepth: o.undoDepth ?? 30,
       effectExecutor: o.effectExecutor ?? false,
       sendsOnApproval: o.sendsOnApproval ?? (() => true),
+      unassignedArchiveNeedsWords: o.unassignedArchiveNeedsWords ?? (() => false),
     },
   };
 }

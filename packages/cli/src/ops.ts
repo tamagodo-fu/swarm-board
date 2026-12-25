@@ -150,8 +150,7 @@ export async function move(ctx: OpsContext, task: string, to: StateName, comment
 
 export async function snooze(ctx: OpsContext, task: string, clear: boolean, comment?: string) {
   const t = await getTask(ctx, task);
-  if (clear) return decided(ctx, await ctx.store.unsnooze(t.id), comment);
-  return decided(ctx, await ctx.store.snooze(t.id), comment, { keepPutOff: true });
+  return decided(ctx, await (clear ? ctx.store.unsnooze(t.id) : ctx.store.snooze(t.id)), comment, { keepPutOff: true });
 }
 
 /** A decision's comment also stays on the task as the person's comment, right after the decision (nothing when empty). */

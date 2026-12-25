@@ -8,6 +8,7 @@ import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
+import { Kbd } from "@astryxdesign/core/Kbd";
 import { Layout, LayoutContent, LayoutFooter, LayoutPanel } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
@@ -26,7 +27,7 @@ import { Compose } from "./compose.tsx";
 import { KindBadge } from "./detail.tsx";
 import { draftWeeks } from "./initiative-model.ts";
 import { ReportCard, reportTitle } from "./report.tsx";
-import { currentItem, resumeFlow, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
+import { currentItem, listedTasks, resumeFlow, S, set, showCard, shownReport, type LogEntry } from "./store.ts";
 import { ApproachTags, CardTitle, ItemCard, openInBoard } from "./item-card.tsx";
 import { StateLabel } from "./icons.tsx";
 import { TaskId } from "./org-mark.tsx";
@@ -47,7 +48,7 @@ function sub(t: Task): string {
 }
 
 // ---- the list on the left ----
-function Row({ t, testid, isCurrent, snoozed }: { t: Task; testid: string; isCurrent: boolean; snoozed: boolean }) {
+function Row({ t, n, testid, isCurrent, snoozed }: { t: Task; n: number; testid: string; isCurrent: boolean; snoozed: boolean }) {
   const k = kindOf(t);
   return (
     <ListItem
@@ -62,7 +63,12 @@ function Row({ t, testid, isCurrent, snoozed }: { t: Task; testid: string; isCur
       }
       label={<Text maxLines={1}><TaskId t={t} /> {t.title}</Text>}
       description={`${snoozed ? "後回し · " : ""}${sub(t)}`}
-      endContent={<Text type="supporting" color="secondary" hasTabularNumbers>{age(t.stateChangedAt)}</Text>}
+      endContent={
+        <VStack gap={0.5} hAlign="end">
+          <Text type="supporting" color="secondary" hasTabularNumbers>{age(t.stateChangedAt)}</Text>
+          {n <= 9 ? <Kbd keys={`ctrl+${n}`} /> : null}
+        </VStack>
+      }
       {...tid(testid)}
     />
   );
@@ -75,16 +81,22 @@ function Queue() {
   const head = (title: string, n: number) => <Text type="label" color="secondary">{title} · {n}</Text>;
   const reports = draftWeeks(S.drafts);
   const report = shownReport();
+  // the row marked and numbered is the one the keys of that number pick (`listedTasks`)
+  const listed = listedTasks();
+  const chosen = report ? undefined : (listed.find((t) => t.id === S.picked) ?? cur?.task)?.id;
+  const row = (t: Task, testid: string, key: string, snoozed = false) => (
+    <Row key={key} t={t} n={listed.indexOf(t) + 1} testid={testid} isCurrent={t.id === chosen} snoozed={snoozed} />
+  );
   return (
     <VStack gap={4}>
       <List density="compact" header={head("あなた待ち", S.inbox.length + reports.length)}>
         {reports.map((r) => (
           <ListItem key={r.week} itemKey={r.week} isSelected={report?.week === r.week} onClick={() => set({ report: r.week, picked: null, flowAt: new Date().toISOString() })} label={reportTitle(r.week)} description={`${r.drafts.length} 件の下書き`} {...tid("report-row")} />
         ))}
-        {S.inbox.map((i) => <Row key={`${i.task.id}-${i.kind}`} t={i.task} testid="inbox-row" isCurrent={i === cur && !report} snoozed={i.snoozed} />)}
+        {S.inbox.map((i) => row(i.task, "inbox-row", `${i.task.id}-${i.kind}`, i.snoozed))}
       </List>
-      {working.length ? <List density="compact" header={head("作業中", working.length)}>{working.map((t) => <Row key={t.id} t={t} testid="task-row" isCurrent={false} snoozed={false} />)}</List> : null}
-      {landing.length ? <List density="compact" header={head("送信中", landing.length)}>{landing.map((t) => <Row key={t.id} t={t} testid="task-row" isCurrent={false} snoozed={false} />)}</List> : null}
+      {working.length ? <List density="compact" header={head("作業中", working.length)}>{working.map((t) => row(t, "task-row", t.id))}</List> : null}
+      {landing.length ? <List density="compact" header={head("送信中", landing.length)}>{landing.map((t) => row(t, "task-row", t.id))}</List> : null}
     </VStack>
   );
 }

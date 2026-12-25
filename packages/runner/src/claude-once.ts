@@ -6,6 +6,25 @@ import { assertNoApiKey } from "./llm.ts";
 
 const TIMEOUT_MS = 10 * 60_000;
 
+/** Where each claude.ai connector the runner's calls use is served, by its name in `mcp__claude_ai_<name>__<tool>`. */
+const CONNECTOR_URLS: Record<string, string> = {
+  Gmail: "https://gmailmcp.googleapis.com/mcp/v1",
+  Google_Calendar: "https://calendarmcp.googleapis.com/mcp/v1",
+  Google_Docs: "https://docsmcp.googleapis.com/mcp/v1",
+  Google_Drive: "https://drivemcp.googleapis.com/mcp/v1",
+  Slack: "https://mcp.slack.com/mcp",
+};
+
+/** `--settings` that load only the connectors `allowedTools` names. Without them every connector of the account loads,
+ * and the descriptions of all their tools (some 200k tokens) are sent with each call. A server not listed above: null,
+ * so that everything loads and the call still works. */
+function connectorSettings(allowedTools: readonly string[]): string | null {
+  const names = new Set(allowedTools.filter((t) => t.startsWith("mcp__")).map((t) => /^mcp__claude_ai_(.+?)__/.exec(t)?.[1] ?? ""));
+  const urls = [...names].map((n) => CONNECTOR_URLS[n]);
+  if (!urls.length || urls.some((u) => !u)) return null;
+  return JSON.stringify({ allowedMcpServers: urls.map((serverUrl) => ({ serverUrl })) });
+}
+
 export interface ClaudeOnceOptions {
   env: Env;
   cwd: string;
@@ -13,7 +32,7 @@ export interface ClaudeOnceOptions {
   tools: readonly string[];
   /** Tools that run without asking (built-in or `mcp__server__tool`). Anything else is denied in -p mode. */
   allowedTools: readonly string[];
-  /** True: no MCP servers at all. False: the logged-in account's MCP connectors are loaded (still only `allowedTools` run). */
+  /** True: no MCP servers at all. False: of the logged-in account's MCP connectors, those `allowedTools` names are loaded. */
   noMcp: boolean;
   model?: string;
   /** What the call used, when claude reports it (also for a reply that is an error). */
@@ -31,6 +50,7 @@ export async function claudeOnce(prompt: string, o: ClaudeOnceOptions): Promise<
   mkdirSync(o.cwd, { recursive: true });
   const env = { ...o.env };
   delete env.ANTHROPIC_API_KEY;
+  const settings = o.noMcp ? null : connectorSettings(o.allowedTools);
   const args = [
     "-p",
     "--session-id",
@@ -44,6 +64,7 @@ export async function claudeOnce(prompt: string, o: ClaudeOnceOptions): Promise<
     o.tools.join(","),
     ...(o.allowedTools.length ? ["--allowedTools", o.allowedTools.join(",")] : []),
     ...(o.noMcp ? ["--strict-mcp-config"] : []),
+    ...(settings ? ["--settings", settings] : []),
     "--",
     prompt,
   ];

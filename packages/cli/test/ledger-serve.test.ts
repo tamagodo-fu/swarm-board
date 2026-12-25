@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectStore, openSqliteStore } from "@swarm-board/core";
+import * as ops from "../src/ops.ts";
 import { ledgerServe } from "../src/ledger-serve.ts";
+import { listRemoteComments } from "../src/remote-comments.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -33,6 +35,30 @@ describe("sb ledger-serve", () => {
     await client.close();
     await serving;
     expect(readdirSync(join(dir, "resident"))).toEqual([]);
+  });
+
+  it("leaves the runner here a note of what the person says on a task, and of no other comment", async () => {
+    const dir = tmp();
+    const db = join(dir, "board.db");
+    const made = await openSqliteStore(db);
+    const org = await made.createOrg({ key: "EX", name: "Example" });
+    const task = await made.createTask(org.id, { title: "a task" });
+    await made.close();
+    const up = new PassThrough();
+    const down = new PassThrough();
+    const serving = ledgerServe({ SWARM_BOARD_DB: db, SWARM_BOARD_STATE_DIR: dir }, up, down);
+    const client = connectStore(() => ({ readable: down, writable: up, end: () => up.end() }), { where: "test" });
+
+    const said = await client.comment(task.id, "use the 11/12 thread");
+    await client.comment(task.id, "done so far", { kind: "agent", name: "codex" });
+    await client.comment(task.id, "priority 3 → 1", undefined, { keepSend: true });
+    await ops.snooze({ store: client } as ops.OpsContext, task.id, false, "later, after lunch");
+    await ops.snooze({ store: client } as ops.OpsContext, task.id, true, "not later after all");
+    await client.comment(task.id, "said last week", { kind: "human", name: "you" }, { createdAt: "2026-11-01T00:00:00.000Z" });
+    await client.close();
+    await serving;
+
+    expect(listRemoteComments(dir)).toEqual([{ id: said.id, seq: said.seq, taskId: task.id, text: "use the 11/12 thread", at: said.createdAt, revokedSend: false }]);
   });
 
   it("never makes a ledger: a wrong path on that machine must not look like an empty board", async () => {

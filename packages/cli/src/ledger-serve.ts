@@ -6,6 +6,7 @@ import { serveStore, SwarmBoardError } from "@swarm-board/core";
 import { defaultStateDir } from "./artifacts.ts";
 import { tablePath } from "./ledger-table.ts";
 import { ledgerFromEnv, openStoreFromEnv } from "./open.ts";
+import { notingComments } from "./remote-comments.ts";
 import { markResident } from "./resident.ts";
 
 export async function ledgerServe(env: Record<string, string | undefined>, input: Readable, output: Writable): Promise<void> {
@@ -18,9 +19,10 @@ export async function ledgerServe(env: Record<string, string | undefined>, input
   if (ledger.kind === "sqlite" && !existsSync(ledger.path) && !existsSync(tablePath(ledger.path))) throw new SwarmBoardError("validation", `no ledger at ${ledger.path}: set SWARM_BOARD_DB as the server has it`);
   const store = await openStoreFromEnv(env);
   // Restoring a backup refuses while another machine is using the ledger.
-  const unmark = markResident(defaultStateDir(env), "ledger");
+  const stateDir = defaultStateDir(env);
+  const unmark = markResident(stateDir, "ledger");
   try {
-    await serveStore(store, input, output);
+    await serveStore(notingComments(store, stateDir), input, output);
   } finally {
     unmark();
     await store.close();
