@@ -2,6 +2,7 @@
 // longest file of a package. A package's own config still decides its setup, and still runs alone:
 // `pnpm --filter @swarm-board/<package> exec vitest run`.
 import { statSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 
@@ -18,8 +19,10 @@ class LongestFirst extends BaseSequencer {
 
 // Two stages. The tests of the guard, the runner and the command line start thousands of processes; beside them, steps
 // of the browser tests ran out of time. So the browser tests come after them, and share the machine only with the
-// packages whose tests stay in their own process. More than six workers are not faster there.
+// packages whose tests stay in their own process. More than six workers are not faster there; a small machine (CI) gets
+// vitest's usual number, one less than its cores.
 const SECOND = ["core", "handoff", "mcp", "server", "slack", "web"];
+const maxWorkers = Math.max(1, Math.min(6, availableParallelism() - 1));
 
 export default defineConfig({
   test: {
@@ -28,7 +31,7 @@ export default defineConfig({
       ...SECOND.map((name) => ({
         extends: `./packages/${name}/vitest.config.ts`,
         root: `./packages/${name}`,
-        test: { name: `@swarm-board/${name}`, maxWorkers: 6, sequence: { groupOrder: 1 } },
+        test: { name: `@swarm-board/${name}`, maxWorkers, sequence: { groupOrder: 1 } },
       })),
     ],
     globalSetup: ["./test-turn.ts"],
