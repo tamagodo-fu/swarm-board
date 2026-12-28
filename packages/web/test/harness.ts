@@ -20,7 +20,9 @@ export interface Harness {
 
 let browser: Browser | null = null;
 export async function getBrowser(): Promise<Browser> {
-  browser ??= await chromium.launch({ channel: "chrome", headless: true });
+  // The tests share the Chrome of build.ts; the scripts that take screenshots start their own.
+  const shared = process.env.SWARM_BOARD_TEST_CHROME;
+  browser ??= await (shared ? chromium.connect(shared) : chromium.launch({ channel: "chrome", headless: true }));
   return browser;
 }
 export async function closeBrowser(): Promise<void> {

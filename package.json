@@ -6,9 +6,12 @@
   "packageManager": "pnpm@11.4.0",
   "engines": { "node": ">=22.18" },
   "scripts": {
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "typecheck": "pnpm -r --parallel typecheck",
     "check:repo": "node scripts/check-private.ts && node scripts/check-test-isolation.ts",
     "check": "pnpm check:repo && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.1"
   }
 }

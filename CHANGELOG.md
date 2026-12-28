@@ -4,6 +4,8 @@ version は [Semantic Versioning](https://semver.org/lang/ja/) に従います�
 
 ## 未リリース
 
+- **`pnpm check` の待ち時間を減らしました。** 全パッケージの試験を 1 つの実行にまとめ、長いファイルから順に、並べて流します。画面の試験は、時間切れを避けるため、最後にほかと重ねず流します。複数の checkout で同時に流した時は、重ねずに 1 本ずつ順番に動きます。試験の数と中身は変えていません。反映には `pnpm install` が要ります。
+
 ## 0.7.1(2026-12-25)
 
 - **担当の無いタスクを、agent のアーカイブから守れます。** Org の `tools.json` に `"agentArchive": { "unassignedNeedsWords": true }` を足すと、agent が担当の無いタスクをアーカイブする時に、本人の言葉の引用が要ります。自分の仕事を担当なしで置く使い方向けです。既定は今までどおりです。`sb` と MCP の次の起動から効きます。`SWARM_BOARD_ORGS_DIR` を標準の場所から変えている場合は、runner の再起動も要ります。
