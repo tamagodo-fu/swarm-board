@@ -204,8 +204,9 @@ my ($dir, $bin) = $0 =~ m{^(.*)/([^/]+)$};
 my $s;
 socket($s, PF_UNIX, SOCK_STREAM, 0) && connect($s, sockaddr_un('${socket}')) or die "fake $bin: $!";
 # Like the real one, claude reads its prompt from stdin when it is not an argument (after "--").
+# With --input-format its stdin is a conversation the caller keeps open: this one leaves without reading it.
 my %given = map { $_ => 1 } @ARGV;
-my $stdin = $bin eq "claude" && $given{"-p"} && !$given{"--"} ? do { local $/; <STDIN> } : "";
+my $stdin = $bin eq "claude" && $given{"-p"} && !$given{"--"} && !$given{"--input-format"} ? do { local $/; <STDIN> } : "";
 my $call = join("\\0", $bin, $dir, $stdin, scalar(@ARGV), @ARGV, map { "$_=$ENV{$_}" } keys %ENV);
 while (length $call) { my $n = syswrite($s, $call) or die "fake $bin: $!"; substr($call, 0, $n) = ""; }
 shutdown($s, 1);

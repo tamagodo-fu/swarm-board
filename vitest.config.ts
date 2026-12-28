@@ -16,9 +16,21 @@ class LongestFirst extends BaseSequencer {
   }
 }
 
+// Two stages. The tests of the guard, the runner and the command line start thousands of processes; beside them, steps
+// of the browser tests ran out of time. So the browser tests come after them, and share the machine only with the
+// packages whose tests stay in their own process. More than six workers are not faster there.
+const SECOND = ["core", "handoff", "mcp", "server", "slack", "web"];
+
 export default defineConfig({
   test: {
-    projects: ["packages/*/vitest.config.ts"],
+    projects: [
+      `packages/!(${SECOND.join("|")})/vitest.config.ts`, // every other package, a new one too
+      ...SECOND.map((name) => ({
+        extends: `./packages/${name}/vitest.config.ts`,
+        root: `./packages/${name}`,
+        test: { name: `@swarm-board/${name}`, maxWorkers: 6, sequence: { groupOrder: 1 } },
+      })),
+    ],
     globalSetup: ["./test-turn.ts"],
     sequence: { sequencer: LongestFirst },
   },
