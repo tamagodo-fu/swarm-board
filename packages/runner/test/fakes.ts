@@ -3,11 +3,13 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { afterAll } from "vitest";
 
 export interface Call {
   bin: string;
   args: string[];
+  stdin?: string;
   env: Record<string, string | undefined>;
   /** codex only: the environment its shell commands get. Like Codex 0.171, built from its own config
    * (`-c shell_environment_policy.set.NAME=VALUE`), not from the pane's environment. */
@@ -70,7 +72,7 @@ function herdrWorld(dir, args) {
   const w = JSON.parse(fs.readFileSync(file, "utf8"));
   // Like the real herdr: options take their value as the next argument; "--name=value" is an unknown option.
   const bad = args.find((a) => /^--[a-z-]+=/.test(a));
-  if (bad) { process.stderr.write("unknown option: " + bad + "\\n"); process.exit(2); }
+  if (bad) return { badOption: bad };
   const opt = (name) => args.flatMap((a, i) => (a === "--" + name && i + 1 < args.length ? [args[i + 1]] : []));
   const vars = () => Object.fromEntries(opt("env").map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
   const newTab = (ws, label) => {
@@ -136,65 +138,118 @@ function herdrWorld(dir, args) {
 }
 `;
 
-const SCRIPT = `#!/usr/bin/env node
+/** What a fake does with a call: logs it and finds the reply (`run`: a command to run before replying). */
+const ANSWER = `
 const fs = require("node:fs");
 const path = require("node:path");
-const bin = path.basename(process.argv[1]);
-const args = process.argv.slice(2);
-const dir = path.dirname(process.argv[1]);
-const env = {};
-for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_ORG", "SWARM_BOARD_ONLY_ORG", "SWARM_BOARD_CHIEF_OF_STAFF_CALL", "ANTHROPIC_API_KEY", "MCP_CONNECTION_NONBLOCKING"]) env[k] = process.env[k];
-const call = { bin, args, env };
-const mcpAt = args.indexOf("--mcp-config");
-if (mcpAt >= 0) {
-  const file = args[mcpAt + 1];
-  call.mcpConfig = { mode: fs.statSync(file).mode & 0o777, json: JSON.parse(fs.readFileSync(file, "utf8")) };
-}
-const settingsAt = args.indexOf("--settings");
-if (bin === "claude" && settingsAt >= 0) {
-  const value = args[settingsAt + 1];
-  call.settings = JSON.parse(value.startsWith("{") ? value : fs.readFileSync(value, "utf8"));
-}
-if (bin === "codex") {
-  call.shellEnv = {};
-  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
-    const m = args[i] === "-c" && /^shell_environment_policy\\.set\\.([A-Za-z_][A-Za-z0-9_]*)=([\\s\\S]*)$/.exec(args[i + 1] || "");
-    if (!m) continue;
-    // -c values are TOML; a value that does not parse is taken as a plain string.
-    let v = m[2];
-    try { v = JSON.parse(v); } catch {}
-    call.shellEnv[m[1]] = String(v);
+function answer(bin, dir, stdin, args, callEnv) {
+  const env = {};
+  for (const k of ["SWARM_BOARD_TASK", "SWARM_BOARD_RUN", "SWARM_BOARD_AGENT", "SWARM_BOARD_DB", "SWARM_BOARD_DATABASE_URL", "SWARM_BOARD_ORG", "SWARM_BOARD_ONLY_ORG", "SWARM_BOARD_CHIEF_OF_STAFF_CALL", "ANTHROPIC_API_KEY", "MCP_CONNECTION_NONBLOCKING"]) env[k] = callEnv[k];
+  const call = { bin, args, env };
+  if (stdin) call.stdin = stdin;
+  const mcpAt = args.indexOf("--mcp-config");
+  if (mcpAt >= 0) {
+    const file = args[mcpAt + 1];
+    call.mcpConfig = { mode: fs.statSync(file).mode & 0o777, json: JSON.parse(fs.readFileSync(file, "utf8")) };
   }
-}
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(call) + "\\n");
-const replies = JSON.parse(fs.readFileSync(path.join(dir, "replies.json"), "utf8"))[bin] || [];
-const joined = args.join(" ");
-const hit = replies.find((r) => joined.startsWith(r.prefix) && (!r.contains || joined.includes(r.contains)));
-if (bin === "herdr" && fs.existsSync(path.join(dir, "herdr-down"))) {
-  process.stderr.write(JSON.stringify({ error: { code: "server_not_running", message: "no herdr server is running" } }));
-  process.exit(1);
-}
-if (!hit && bin === "herdr") {
-  // Like the real herdr, "pane run" runs the command in the pane's shell (the tab's --env on top of the
-  // server's environment) and prints nothing when it succeeds.
-  if (args[0] === "pane" && args[1] === "run") {
-    const w = JSON.parse(fs.readFileSync(path.join(dir, "herdr-world.json"), "utf8"));
-    const tab = w.tabs.find((t) => t.tab_id === tabOfPane(args[2]));
-    if (!tab) { process.stderr.write(JSON.stringify({ error: { code: "pane_not_found" } })); process.exit(1); }
-    // A pane keeps a never-ending command (the Chief of Staff's tail -F) running on its own; the fake only records it.
-    if (!/^tail /.test(args[3] || "")) require("node:child_process").spawnSync("/bin/sh", ["-c", args.slice(3).join(" ")], { env: { ...process.env, ...tab.env }, stdio: "ignore" });
-    process.exit(0);
+  const settingsAt = args.indexOf("--settings");
+  if (bin === "claude" && settingsAt >= 0) {
+    const value = args[settingsAt + 1];
+    call.settings = JSON.parse(value.startsWith("{") ? value : fs.readFileSync(value, "utf8"));
   }
-  const out = herdrWorld(dir, args);
-  if (out.text !== undefined) { process.stdout.write(out.text); process.exit(0); }
-  (out.error ? process.stderr : process.stdout).write(JSON.stringify(out));
-  process.exit(out.error ? 1 : 0);
+  if (bin === "codex") {
+    call.shellEnv = {};
+    for (let i = 0; i < args.length && args[i] !== "--"; i++) {
+      const m = args[i] === "-c" && /^shell_environment_policy\\.set\\.([A-Za-z_][A-Za-z0-9_]*)=([\\s\\S]*)$/.exec(args[i + 1] || "");
+      if (!m) continue;
+      // -c values are TOML; a value that does not parse is taken as a plain string.
+      let v = m[2];
+      try { v = JSON.parse(v); } catch {}
+      call.shellEnv[m[1]] = String(v);
+    }
+  }
+  fs.appendFileSync(callEnv.FAKE_LOG, JSON.stringify(call) + "\\n");
+  const replies = JSON.parse(fs.readFileSync(path.join(dir, "replies.json"), "utf8"))[bin] || [];
+  const joined = args.join(" ");
+  const hit = replies.find((r) => joined.startsWith(r.prefix) && (!r.contains || joined.includes(r.contains) || (call.stdin || "").includes(r.contains)));
+  if (bin === "herdr" && fs.existsSync(path.join(dir, "herdr-down"))) {
+    return { code: 1, stderr: JSON.stringify({ error: { code: "server_not_running", message: "no herdr server is running" } }) };
+  }
+  if (!hit && bin === "herdr") {
+    // Like the real herdr, "pane run" runs the command in the pane's shell (the tab's --env on top of the
+    // server's environment) and prints nothing when it succeeds.
+    if (args[0] === "pane" && args[1] === "run") {
+      const w = JSON.parse(fs.readFileSync(path.join(dir, "herdr-world.json"), "utf8"));
+      const tab = w.tabs.find((t) => t.tab_id === tabOfPane(args[2]));
+      if (!tab) return { code: 1, stderr: JSON.stringify({ error: { code: "pane_not_found" } }) };
+      // A pane keeps a never-ending command (the Chief of Staff's tail -F) running on its own; the fake only records it.
+      return /^tail /.test(args[3] || "") ? {} : { run: args.slice(3).join(" "), runEnv: tab.env };
+    }
+    const out = herdrWorld(dir, args);
+    if (out.badOption) return { code: 2, stderr: "unknown option: " + out.badOption + "\\n" };
+    if (out.text !== undefined) return { stdout: out.text };
+    return out.error ? { code: 1, stderr: JSON.stringify(out) } : { stdout: JSON.stringify(out) };
+  }
+  // A reply may first run a command, as the model's tool call would (e.g. the Chief of Staff's sb).
+  return hit ? { run: hit.run, stdout: hit.stdout, code: hit.exitCode } : {};
 }
-// A reply may first run a command, as the model's tool call would (e.g. the Chief of Staff's sb).
-if (hit && hit.run) require("node:child_process").spawnSync("/bin/sh", ["-c", hit.run], { env: process.env, stdio: "ignore" });
-if (hit && hit.stdout) process.stdout.write(hit.stdout);
-process.exit(hit && hit.exitCode ? hit.exitCode : 0);
 ` + HERDR_WORLD;
+
+// The runner calls these commands some ten times a test, and starting node for each was most of the suite's time. So a
+// fake is a small Perl program that asks a thread of the test process for the answer: still a process found on PATH, with
+// real arguments, environment, stdin, output and exit code. A thread, to answer also while a test waits in execFileSync.
+const script = (socket: string) => `#!/usr/bin/perl
+use Socket;
+my ($dir, $bin) = $0 =~ m{^(.*)/([^/]+)$};
+my $s;
+socket($s, PF_UNIX, SOCK_STREAM, 0) && connect($s, sockaddr_un('${socket}')) or die "fake $bin: $!";
+# Like the real one, claude reads its prompt from stdin when it is not an argument (after "--").
+# With --input-format its stdin is a conversation the caller keeps open: this one leaves without reading it.
+my %given = map { $_ => 1 } @ARGV;
+my $stdin = $bin eq "claude" && $given{"-p"} && !$given{"--"} && !$given{"--input-format"} ? do { local $/; <STDIN> } : "";
+my $call = join("\\0", $bin, $dir, $stdin, scalar(@ARGV), @ARGV, map { "$_=$ENV{$_}" } keys %ENV);
+while (length $call) { my $n = syswrite($s, $call) or die "fake $bin: $!"; substr($call, 0, $n) = ""; }
+shutdown($s, 1);
+my ($code, $out, $err, $run, @env) = split /\\0/, do { local $/; <$s> }, -1;
+if (length $run) {
+  my $pid = fork;
+  if (!$pid) {
+    open STDIN, "<", "/dev/null"; open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null";
+    for (@env) { $ENV{$1} = $2 if /^([^=]+)=(.*)$/s; }
+    exec "/bin/sh", "-c", $run;
+  }
+  waitpid $pid, 0;
+}
+print $out;
+print STDERR $err;
+exit $code;
+`;
+const THREAD = `${ANSWER}
+const { workerData } = require("node:worker_threads");
+require("node:net").createServer({ allowHalfOpen: true }, (c) => {
+  const chunks = [];
+  c.on("data", (d) => chunks.push(d));
+  c.on("end", () => {
+    const [bin, dir, stdin, n, ...rest] = Buffer.concat(chunks).toString().split("\\0");
+    const env = Object.fromEntries(rest.slice(Number(n)).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
+    let out;
+    try { out = answer(bin, dir, stdin, rest.slice(0, Number(n)), env); } catch (e) { out = { code: 1, stderr: String(e.stack) }; }
+    c.end([out.code || 0, out.stdout || "", out.stderr || "", out.run || "", ...Object.entries(out.runEnv || {}).map(([k, v]) => k + "=" + v)].join("\\0"));
+  });
+}).listen(workerData.socket, () => { Atomics.store(workerData.ready, 0, 1); Atomics.notify(workerData.ready, 0); });
+`;
+let threadSocket: string | undefined;
+/** The socket where this test file's thread listens; started by the first call. */
+function answers(): string {
+  if (threadSocket) return threadSocket;
+  const dir = mkdtempSync(join(tmpdir(), "sb-fakes-"));
+  roots.push(dir);
+  const socket = join(dir, "s");
+  const ready = new Int32Array(new SharedArrayBuffer(4));
+  new Worker(THREAD, { eval: true, workerData: { socket, ready } }).unref();
+  if (Atomics.wait(ready, 0, 0, 20_000) === "timed-out") throw new Error("the fakes did not start");
+  return (threadSocket = socket);
+}
 
 
 const DEFAULT_REPLIES: Record<string, Array<{ prefix: string; stdout?: string; exitCode?: number; contains?: string; run?: string }>> = {
@@ -232,7 +287,7 @@ export function makeFakes(): Fakes {
   const readWorld = () => JSON.parse(readFileSync(worldPath, "utf8"));
   for (const bin of Object.keys(DEFAULT_REPLIES)) {
     const p = join(binDir, bin);
-    writeFileSync(p, SCRIPT);
+    writeFileSync(p, script(answers()));
     chmodSync(p, 0o755);
   }
   return {

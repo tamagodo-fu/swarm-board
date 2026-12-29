@@ -20,7 +20,8 @@ async function expectRefused(board: Board, agent: string, input: unknown) {
 }
 
 describe("an agent cannot approve its own work", () => {
-  it.each([
+  // Side by side: 150 starts of the guard one after another are the longest wait of the suite. Each case has its own board.
+  it.concurrent.each([
     `curl -X POST http://127.0.0.1:4517/api/tasks/abc/act -d '{"action":"go"}'`,
     `curl -s localhost:4517/api/tasks/abc/act --json '{"action":"go"}'`,
     `curl -XPATCH "http://[::1]:4517/api/tasks/abc" -H 'content-type: application/json'`,

@@ -123,8 +123,8 @@ describe("the Chief of Staff arranges the Inbox (arrangeInbox)", () => {
     await chiefOfStaff.run({ kind: "event" });
     expect(await chiefOfStaff.onLedgerChange()).toBeNull();
 
-    mkdirSync(join(orgs, "EX", "judgment"), { recursive: true });
-    writeFileSync(join(orgs, "EX", "judgment", "chief-of-staff.md"), "---\nname: chief-of-staff\ndescription: \"d\"\nused-by: \"u\"\n---\n\n新しい並べ方の規則\n");
+    mkdirSync(join(orgs, "ex", "judgment"), { recursive: true });
+    writeFileSync(join(orgs, "ex", "judgment", "chief-of-staff.md"), "---\nname: chief-of-staff\ndescription: \"d\"\nused-by: \"u\"\n---\n\n新しい並べ方の規則\n");
     await chiefOfStaff.onLedgerChange();
 
     const call = w.fakes.calls("claude").at(-1)!;
